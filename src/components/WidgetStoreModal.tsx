@@ -1,0 +1,977 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowUpDown,
+  Check,
+  Eye,
+  Plus,
+  Search,
+  Sparkles,
+  Star,
+  Trash2,
+} from 'lucide-react';
+import { WIDGET_CATALOG, WIDGET_CATEGORIES, WidgetCatalogItem } from '../data/catalog';
+import { CustomWidgetDefinition, WidgetCategory, WidgetTypeId } from '../types';
+import { searchWidgetsByName } from '../utils/cppUtils';
+import { createId } from '../utils/storage';
+import { IconResolver, SELECTABLE_ICONS } from './IconResolver';
+
+interface WidgetStoreModalProps {
+  open: boolean;
+  returnLabel?: string;
+  favoriteIds: WidgetTypeId[];
+  addOrder: WidgetTypeId[];
+  usageCounts: Record<string, number>;
+  customWidgets: CustomWidgetDefinition[];
+  onClose: () => void;
+  onAddWidget: (type: WidgetTypeId) => void;
+  onAddCustomWidget: (def: CustomWidgetDefinition) => void;
+  onCreateCustomWidget: (def: CustomWidgetDefinition) => void;
+  onDeleteCustomWidget: (id: string) => void;
+  onToggleFavorite: (type: WidgetTypeId) => void;
+}
+
+type StoreSort = 'category' | 'name' | 'added' | 'popular';
+type StoreSubView = 'browse' | 'detail' | 'creator';
+
+function MiniWidgetPreview({ item }: { item: WidgetCatalogItem }) {
+  return (
+    <div
+      className="w-full overflow-hidden border select-none shadow-xs flex flex-col"
+      style={{
+        backgroundColor: 'var(--yuzu-bg)',
+        borderColor: 'var(--yuzu-hairline)',
+        height: 126,
+        borderRadius: 'var(--yuzu-control-radius)',
+      }}
+    >
+      {/* Mini Panel Header */}
+      <div
+        className="px-2.5 h-6 border-b flex items-center justify-between gap-2 shrink-0"
+        style={{
+          backgroundColor: 'var(--yuzu-header-bg)',
+          borderColor: 'var(--yuzu-hairline)',
+        }}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <IconResolver name={item.icon} className="w-3 h-3 shrink-0" style={{ color: 'var(--yuzu-accent)' }} />
+          <span className="font-display font-semibold text-[10px] truncate">{item.name}</span>
+        </div>
+        <span className="text-[9px] font-mono tabular-nums shrink-0" style={{ color: 'var(--yuzu-text-subtle)' }}>
+          {item.defaultColSpan}×{item.defaultRowSpan}
+        </span>
+      </div>
+
+      {/* Mini Highlights Body */}
+      <div className="flex-1 p-2.5 flex flex-col justify-center gap-1.5 overflow-hidden">
+        {item.previewHighlights.slice(0, 3).map((hl) => (
+          <div key={hl} className="flex items-center gap-2 text-[10px] min-w-0">
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{ backgroundColor: 'var(--yuzu-accent)' }}
+              aria-hidden="true"
+            />
+            <span className="truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
+              {hl}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function WidgetStoreModal({
+  open,
+  returnLabel = 'Back to Workspace',
+  favoriteIds,
+  addOrder,
+  usageCounts,
+  customWidgets,
+  onClose,
+  onAddWidget,
+  onAddCustomWidget,
+  onCreateCustomWidget,
+  onDeleteCustomWidget,
+  onToggleFavorite,
+}: WidgetStoreModalProps) {
+  const [selectedCategory, setSelectedCategory] = useState<WidgetCategory | 'All' | 'Custom'>('All');
+  const [query, setQuery] = useState('');
+  const [sortBy, setSortBy] = useState<StoreSort>('category');
+  const [subView, setSubView] = useState<StoreSubView>('browse');
+  const [selectedWidgetType, setSelectedWidgetType] = useState<WidgetTypeId>('code-editor');
+  const [isDraggingWidget, setIsDraggingWidget] = useState(false);
+  const [justAddedKey, setJustAddedKey] = useState<string | null>(null);
+
+  const [customForm, setCustomForm] = useState<{
+    name: string;
+    description: string;
+    category: Exclude<WidgetCategory, 'Favorites'>;
+    icon: string;
+    template: CustomWidgetDefinition['template'];
+    defaultContent: string;
+    defaultColSpan: number;
+    defaultRowSpan: number;
+  }>({
+    name: '',
+    description: '',
+    category: 'Notes & Documents',
+    icon: 'Sparkles',
+    template: 'note',
+    defaultContent: '',
+    defaultColSpan: 4,
+    defaultRowSpan: 4,
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (subView !== 'browse') {
+          setSubView('browse');
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, subView, onClose]);
+
+  useEffect(() => {
+    if (!justAddedKey) return;
+    const t = window.setTimeout(() => setJustAddedKey(null), 1200);
+    return () => window.clearTimeout(t);
+  }, [justAddedKey]);
+
+  const filteredItems = useMemo(() => {
+    let list = searchWidgetsByName(WIDGET_CATALOG, query);
+
+    if (selectedCategory === 'Favorites') {
+      list = list.filter((item) => favoriteIds.includes(item.type));
+    } else if (selectedCategory === 'Custom') {
+      list = [];
+    } else if (selectedCategory !== 'All') {
+      list = list.filter((item) => item.category === selectedCategory);
+    }
+
+    const sorted = [...list];
+    if (sortBy === 'name') {
+      sorted.sort((a, b) => a.name.localeCompare(b.name));
+    } else if (sortBy === 'added') {
+      sorted.sort((a, b) => {
+        const idxA = addOrder.lastIndexOf(a.type);
+        const idxB = addOrder.lastIndexOf(b.type);
+        if (idxA === -1 && idxB === -1) return a.name.localeCompare(b.name);
+        if (idxA === -1) return 1;
+        if (idxB === -1) return -1;
+        return idxB - idxA;
+      });
+    } else if (sortBy === 'popular') {
+      sorted.sort((a, b) => {
+        const diff = (usageCounts[b.type] || 0) - (usageCounts[a.type] || 0);
+        return diff !== 0 ? diff : a.name.localeCompare(b.name);
+      });
+    } else {
+      sorted.sort((a, b) => {
+        const catDiff =
+          WIDGET_CATEGORIES.indexOf(a.category) - WIDGET_CATEGORIES.indexOf(b.category);
+        return catDiff !== 0 ? catDiff : a.name.localeCompare(b.name);
+      });
+    }
+    return sorted;
+  }, [query, selectedCategory, favoriteIds, sortBy, addOrder, usageCounts]);
+
+  const filteredCustomWidgets = useMemo(() => {
+    if (selectedCategory !== 'All' && selectedCategory !== 'Custom') return [];
+    const q = query.trim().toLowerCase();
+    return q
+      ? customWidgets.filter((cw) => cw.name.toLowerCase().includes(q))
+      : customWidgets;
+  }, [customWidgets, selectedCategory, query]);
+
+  const selectedWidget = useMemo(
+    () => WIDGET_CATALOG.find((w) => w.type === selectedWidgetType) || WIDGET_CATALOG[0],
+    [selectedWidgetType]
+  );
+
+  if (!open) return null;
+
+  const triggerAddBuiltIn = (type: WidgetTypeId) => {
+    onAddWidget(type);
+    setJustAddedKey(type);
+  };
+
+  const triggerAddCustom = (cw: CustomWidgetDefinition) => {
+    onAddCustomWidget(cw);
+    setJustAddedKey(cw.id);
+  };
+
+  const handleSubmitCreator = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customForm.name.trim()) return;
+    const def: CustomWidgetDefinition = {
+      id: createId('cwidget'),
+      name: customForm.name.trim(),
+      description: customForm.description.trim() || 'User-created custom workspace widget.',
+      category: customForm.category,
+      icon: customForm.icon,
+      template: customForm.template,
+      defaultContent: customForm.defaultContent,
+      defaultColSpan: Math.max(2, Math.min(12, customForm.defaultColSpan)),
+      defaultRowSpan: Math.max(2, Math.min(10, customForm.defaultRowSpan)),
+    };
+    onCreateCustomWidget(def);
+    setSubView('browse');
+    setSelectedCategory('Custom');
+    setCustomForm({
+      name: '',
+      description: '',
+      category: 'Notes & Documents',
+      icon: 'Sparkles',
+      template: 'note',
+      defaultContent: '',
+      defaultColSpan: 4,
+      defaultRowSpan: 4,
+    });
+  };
+
+  return (
+    <div
+      className={`fixed inset-0 z-40 h-dvh w-screen flex flex-col overflow-hidden transition-opacity ${
+        isDraggingWidget ? 'pointer-events-none opacity-10' : 'opacity-100'
+      }`}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="widget-store-title"
+      style={{ backgroundColor: 'var(--yuzu-bg)', color: 'var(--yuzu-text)' }}
+    >
+      {/* Store Top Header — Matches ThemeStoreView */}
+      <header
+        className="h-13 px-4 md:px-8 border-b flex items-center justify-between gap-3 shrink-0 backdrop-blur-md"
+        style={{
+          backgroundColor: 'var(--yuzu-glass-header)',
+          borderColor: 'var(--yuzu-hairline)',
+        }}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (subView !== 'browse') {
+                setSubView('browse');
+              } else {
+                onClose();
+              }
+            }}
+            className="px-2.5 py-1 text-xs font-medium flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+            style={{ color: 'var(--yuzu-text-muted)' }}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{subView === 'browse' ? returnLabel : 'All Widgets'}</span>
+          </button>
+
+          <span className="h-4 w-px shrink-0" style={{ backgroundColor: 'var(--yuzu-hairline)' }} aria-hidden="true" />
+
+          <div className="min-w-0 flex items-baseline gap-2.5">
+            <h1 id="widget-store-title" className="font-display font-semibold text-sm md:text-base tracking-tight truncate">
+              {subView === 'creator'
+                ? 'Custom Widget Studio'
+                : subView === 'detail' && selectedWidget
+                ? selectedWidget.name
+                : 'Widget Store'}
+            </h1>
+            <span className="hidden lg:inline text-[11px] truncate" style={{ color: 'var(--yuzu-text-subtle)' }}>
+              {subView === 'creator'
+                ? 'Create reusable notes, checklists, or snippet pads'
+                : 'Click Add or drag any widget onto your workspace'}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {subView !== 'creator' && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setSubView('browse');
+                  setSelectedCategory((prev) => (prev === 'Favorites' ? 'All' : 'Favorites'));
+                }}
+                aria-pressed={selectedCategory === 'Favorites'}
+                className="px-2.5 py-1.5 border text-xs font-medium cursor-pointer whitespace-nowrap hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                style={{
+                  backgroundColor: selectedCategory === 'Favorites' ? 'var(--yuzu-active-tint)' : 'transparent',
+                  borderColor: selectedCategory === 'Favorites' ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                  color: selectedCategory === 'Favorites' ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)',
+                }}
+              >
+                Favorites ({favoriteIds.length})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSubView('creator')}
+                className="px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs hover:brightness-95 rounded-[var(--yuzu-control-radius)]"
+                style={{
+                  backgroundColor: 'var(--yuzu-accent)',
+                  color: 'var(--yuzu-accent-text)',
+                }}
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Create Widget</span>
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {/* ============================================================ */}
+      {/* SUBVIEW 1: BROWSE CATALOG                                    */}
+      {/* ============================================================ */}
+      {subView === 'browse' && (
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+          {/* Categories Rail */}
+          <nav
+            className="md:w-52 border-b md:border-b-0 md:border-r p-2.5 md:p-3 flex md:flex-col gap-0.5 overflow-x-auto md:overflow-y-auto shrink-0 text-xs"
+            style={{
+              backgroundColor: 'var(--yuzu-sidebar-bg)',
+              borderColor: 'var(--yuzu-hairline)',
+            }}
+            aria-label="Widget categories"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('All')}
+              className="px-3 py-1.5 text-left font-medium cursor-pointer flex items-center justify-between gap-2 shrink-0 whitespace-nowrap transition-colors hover:bg-[var(--yuzu-hover-tint)]"
+              style={{
+                backgroundColor: selectedCategory === 'All' ? 'var(--yuzu-active-tint)' : 'transparent',
+                color: selectedCategory === 'All' ? 'var(--yuzu-text)' : 'var(--yuzu-text-muted)',
+                borderRadius: 'var(--yuzu-control-radius)',
+              }}
+            >
+              <span>All Widgets</span>
+              <span
+                className="tabular-nums text-[11px]"
+                style={{ color: selectedCategory === 'All' ? 'var(--yuzu-accent)' : 'var(--yuzu-text-subtle)' }}
+              >
+                {WIDGET_CATALOG.length + customWidgets.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('Custom')}
+              className="px-3 py-1.5 text-left font-medium cursor-pointer flex items-center justify-between gap-2 shrink-0 whitespace-nowrap transition-colors hover:bg-[var(--yuzu-hover-tint)]"
+              style={{
+                backgroundColor: selectedCategory === 'Custom' ? 'var(--yuzu-active-tint)' : 'transparent',
+                color: selectedCategory === 'Custom' ? 'var(--yuzu-text)' : 'var(--yuzu-text-muted)',
+                borderRadius: 'var(--yuzu-control-radius)',
+              }}
+            >
+              <span>My Custom</span>
+              <span
+                className="tabular-nums text-[11px]"
+                style={{ color: selectedCategory === 'Custom' ? 'var(--yuzu-accent)' : 'var(--yuzu-text-subtle)' }}
+              >
+                {customWidgets.length}
+              </span>
+            </button>
+
+            <div className="hidden md:block my-1.5 border-t" style={{ borderColor: 'var(--yuzu-hairline)' }} />
+
+            {WIDGET_CATEGORIES.map((cat) => {
+              const count =
+                cat === 'Favorites'
+                  ? favoriteIds.length
+                  : WIDGET_CATALOG.filter((w) => w.category === cat).length;
+              const isSelected = selectedCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className="px-3 py-1.5 text-left font-medium cursor-pointer flex items-center justify-between gap-2 shrink-0 whitespace-nowrap transition-colors hover:bg-[var(--yuzu-hover-tint)]"
+                  style={{
+                    backgroundColor: isSelected ? 'var(--yuzu-active-tint)' : 'transparent',
+                    color: isSelected ? 'var(--yuzu-text)' : 'var(--yuzu-text-muted)',
+                    borderRadius: 'var(--yuzu-control-radius)',
+                  }}
+                >
+                  <span className="truncate">{cat}</span>
+                  <span
+                    className="tabular-nums text-[11px] shrink-0"
+                    style={{ color: isSelected ? 'var(--yuzu-accent)' : 'var(--yuzu-text-subtle)' }}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Main Gallery Area */}
+          <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+            {/* Inline Search & Sort Strip */}
+            <div
+              className="px-4 md:px-8 py-2.5 border-b flex flex-wrap items-center gap-3 shrink-0"
+              style={{
+                backgroundColor: 'var(--yuzu-bg)',
+                borderColor: 'var(--yuzu-hairline)',
+              }}
+            >
+              <div className="relative flex-1 min-w-52">
+                <Search
+                  className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  style={{ color: 'var(--yuzu-text-subtle)' }}
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search widgets by name..."
+                  aria-label="Search widgets by name"
+                  autoFocus
+                  className="w-full pl-8 pr-3 py-1.5 bg-transparent text-xs outline-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs">
+                <ArrowUpDown className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-text-muted)' }} aria-hidden="true" />
+                <label htmlFor="store-sort-select" className="sr-only">
+                  Sort widgets
+                </label>
+                <select
+                  id="store-sort-select"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as StoreSort)}
+                  className="px-2.5 py-1 border text-xs outline-none cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                  style={{
+                    backgroundColor: 'var(--yuzu-surface)',
+                    borderColor: 'var(--yuzu-hairline)',
+                  }}
+                >
+                  <option value="category">Sort: Category</option>
+                  <option value="popular">Sort: Most Used</option>
+                  <option value="name">Sort: Name</option>
+                  <option value="added">Sort: Recently Added</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Cards Grid */}
+            <main className="flex-1 overflow-y-auto px-4 md:px-8 py-6">
+              {filteredItems.length === 0 && filteredCustomWidgets.length === 0 ? (
+                <div
+                  className="yuzu-card border p-12 text-center flex flex-col items-center gap-3 max-w-xl mx-auto"
+                  style={{
+                    backgroundColor: 'var(--yuzu-surface)',
+                    borderColor: 'var(--yuzu-hairline)',
+                  }}
+                >
+                  <Sparkles className="w-8 h-8" style={{ color: 'var(--yuzu-text-subtle)' }} aria-hidden="true" />
+                  <div className="font-display font-semibold text-sm">
+                    No widgets match your filter
+                  </div>
+                  <p className="text-xs max-w-md" style={{ color: 'var(--yuzu-text-muted)' }}>
+                    Try clearing your search query, switching categories, or create a custom workspace widget.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSubView('creator')}
+                    className="px-3.5 py-1.5 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90 rounded-[var(--yuzu-control-radius)]"
+                    style={{
+                      backgroundColor: 'var(--yuzu-accent)',
+                      color: 'var(--yuzu-accent-text)',
+                    }}
+                  >
+                    Create Custom Widget
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 max-w-6xl mx-auto">
+                  {/* Custom Widgets */}
+                  {filteredCustomWidgets.map((cw) => {
+                    const justAdded = justAddedKey === cw.id;
+                    return (
+                      <article
+                        key={cw.id}
+                        className="yuzu-card border flex flex-col justify-between overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-lg group"
+                        style={{
+                          backgroundColor: 'var(--yuzu-surface)',
+                          borderColor: 'var(--yuzu-hairline)',
+                          boxShadow: 'var(--yuzu-shadow)',
+                        }}
+                      >
+                        <div className="p-3.5 pb-0">
+                          <div
+                            className="w-full overflow-hidden border flex flex-col"
+                            style={{
+                              backgroundColor: 'var(--yuzu-bg)',
+                              borderColor: 'var(--yuzu-hairline)',
+                              height: 126,
+                              borderRadius: 'var(--yuzu-control-radius)',
+                            }}
+                          >
+                            <div
+                              className="px-2.5 h-6 border-b flex items-center justify-between gap-2 shrink-0"
+                              style={{
+                                backgroundColor: 'var(--yuzu-header-bg)',
+                                borderColor: 'var(--yuzu-hairline)',
+                              }}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <IconResolver name={cw.icon} className="w-3 h-3 shrink-0" style={{ color: 'var(--yuzu-accent)' }} />
+                                <span className="font-display font-semibold text-[10px] truncate">{cw.name}</span>
+                              </div>
+                              <span className="text-[9px] font-mono tabular-nums shrink-0" style={{ color: 'var(--yuzu-accent)' }}>
+                                {cw.template}
+                              </span>
+                            </div>
+                            <div className="flex-1 p-2.5 font-mono text-[10px] leading-relaxed overflow-hidden" style={{ color: 'var(--yuzu-text-muted)' }}>
+                              {cw.defaultContent || 'Custom interactive workspace widget'}
+                            </div>
+                          </div>
+
+                          <div className="pt-3 flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h2 className="font-display font-semibold text-sm truncate group-hover:text-[var(--yuzu-accent)] transition-colors">
+                                {cw.name}
+                              </h2>
+                              <div className="text-[11px] mt-0.5 flex items-center gap-1.5" style={{ color: 'var(--yuzu-text-muted)' }}>
+                                <span style={{ color: 'var(--yuzu-accent)' }}>Custom</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="capitalize">{cw.template}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="tabular-nums">{cw.defaultColSpan}×{cw.defaultRowSpan}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <p className="text-[11px] mt-1.5 line-clamp-2 min-h-[2rem]" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                            {cw.description}
+                          </p>
+                        </div>
+
+                        <div className="mt-2 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                            {cw.category}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => onDeleteCustomWidget(cw.id)}
+                              aria-label={`Delete custom widget ${cw.name}`}
+                              className="p-1.5 hover:bg-[var(--yuzu-hover-tint)] cursor-pointer opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity rounded-[var(--yuzu-control-radius)]"
+                              style={{ color: 'var(--yuzu-red)' }}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => triggerAddCustom(cw)}
+                              className="px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-opacity hover:opacity-90 rounded-[var(--yuzu-control-radius)]"
+                              style={{
+                                backgroundColor: justAdded ? 'var(--yuzu-green)' : 'var(--yuzu-accent)',
+                                color: justAdded ? '#FFFFFF' : 'var(--yuzu-accent-text)',
+                              }}
+                            >
+                              {justAdded ? <Check className="w-3 h-3" aria-hidden="true" /> : <Plus className="w-3 h-3" aria-hidden="true" />}
+                              {justAdded ? 'Added' : 'Add'}
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+
+                  {/* Built-in Catalog Cards */}
+                  {filteredItems.map((item) => {
+                    const isFav = favoriteIds.includes(item.type);
+                    const used = usageCounts[item.type] || 0;
+                    const justAdded = justAddedKey === item.type;
+
+                    return (
+                      <article
+                        key={item.type}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData('application/x-yuzucode-new-widget', item.type);
+                          e.dataTransfer.effectAllowed = 'copy';
+                          setIsDraggingWidget(true);
+                        }}
+                        onDragEnd={() => setIsDraggingWidget(false)}
+                        className="yuzu-card border flex flex-col justify-between overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-lg group"
+                        style={{
+                          backgroundColor: 'var(--yuzu-surface)',
+                          borderColor: 'var(--yuzu-hairline)',
+                          boxShadow: 'var(--yuzu-shadow)',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedWidgetType(item.type);
+                            setSubView('detail');
+                          }}
+                          className="text-left p-3.5 pb-0 cursor-pointer block w-full"
+                        >
+                          <MiniWidgetPreview item={item} />
+
+                          <div className="pt-3 flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h2 className="font-display font-semibold text-sm truncate group-hover:text-[var(--yuzu-accent)] transition-colors">
+                                {item.name}
+                              </h2>
+                              <div
+                                className="text-[11px] mt-0.5 flex items-center gap-1.5 flex-wrap"
+                                style={{ color: 'var(--yuzu-text-muted)' }}
+                              >
+                                <span>{item.category}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="tabular-nums">{item.defaultColSpan}×{item.defaultRowSpan} grid</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <p
+                            className="text-[11px] mt-1.5 line-clamp-2 min-h-[2rem]"
+                            style={{ color: 'var(--yuzu-text-subtle)' }}
+                          >
+                            {item.description}
+                          </p>
+                        </button>
+
+                        {/* Minimalist Footer Actions */}
+                        <div className="mt-2 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                          <div
+                            className="text-[11px] font-medium tabular-nums"
+                            style={{ color: used > 0 ? 'var(--yuzu-accent)' : 'var(--yuzu-text-subtle)' }}
+                          >
+                            {used > 0 ? `Used ${used}×` : 'Drag or Add'}
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => onToggleFavorite(item.type)}
+                              aria-label={isFav ? `Remove ${item.name} from Favorites` : `Add ${item.name} to Favorites`}
+                              className={`p-1.5 hover:bg-[var(--yuzu-hover-tint)] cursor-pointer transition-opacity rounded-[var(--yuzu-control-radius)] ${
+                                isFav ? 'opacity-100' : 'opacity-65 group-hover:opacity-100'
+                              }`}
+                              style={{
+                                color: isFav ? 'var(--yuzu-yellow)' : 'var(--yuzu-text-subtle)',
+                              }}
+                            >
+                              <Star className="w-3.5 h-3.5" fill={isFav ? 'currentColor' : 'none'} aria-hidden="true" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedWidgetType(item.type);
+                                setSubView('detail');
+                              }}
+                              className="px-2 py-1 text-[11px] font-medium cursor-pointer flex items-center gap-1 hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                              style={{ color: 'var(--yuzu-text-muted)' }}
+                            >
+                              <Eye className="w-3 h-3" aria-hidden="true" />
+                              Details
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => triggerAddBuiltIn(item.type)}
+                              aria-label={`Add ${item.name}`}
+                              className="px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-opacity hover:opacity-90 rounded-[var(--yuzu-control-radius)]"
+                              style={{
+                                backgroundColor: justAdded ? 'var(--yuzu-green)' : 'var(--yuzu-accent)',
+                                color: justAdded ? '#FFFFFF' : 'var(--yuzu-accent-text)',
+                              }}
+                            >
+                              {justAdded ? <Check className="w-3 h-3" aria-hidden="true" /> : <Plus className="w-3 h-3" aria-hidden="true" />}
+                              {justAdded ? 'Added' : 'Add'}
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </main>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================ */}
+      {/* SUBVIEW 2: WIDGET DETAIL SCREEN                              */}
+      {/* ============================================================ */}
+      {subView === 'detail' && selectedWidget && (
+        <main className="flex-1 overflow-y-auto p-4 md:p-8">
+          <div className="max-w-5xl mx-auto flex flex-col gap-6">
+            <section
+              className="yuzu-card border p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+              style={{
+                backgroundColor: 'var(--yuzu-surface)',
+                borderColor: 'var(--yuzu-hairline)',
+              }}
+            >
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: 'var(--yuzu-text-muted)' }}>
+                  <span className="font-semibold" style={{ color: 'var(--yuzu-accent)' }}>
+                    {selectedWidget.category}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{selectedWidget.defaultColSpan} × {selectedWidget.defaultRowSpan} grid</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">Used {usageCounts[selectedWidget.type] || 0}×</span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <IconResolver name={selectedWidget.icon} className="w-5 h-5" style={{ color: 'var(--yuzu-accent)' }} />
+                  <h2 className="font-display font-bold text-xl">{selectedWidget.name}</h2>
+                </div>
+                <p className="text-xs max-w-2xl" style={{ color: 'var(--yuzu-text-muted)' }}>
+                  {selectedWidget.description}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onToggleFavorite(selectedWidget.type)}
+                  className="px-3 py-2 border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                  style={{
+                    backgroundColor: 'var(--yuzu-bg)',
+                    borderColor: 'var(--yuzu-hairline)',
+                  }}
+                >
+                  <Star
+                    className="w-3.5 h-3.5"
+                    style={{
+                      color: favoriteIds.includes(selectedWidget.type) ? 'var(--yuzu-yellow)' : 'var(--yuzu-text-muted)',
+                    }}
+                    fill={favoriteIds.includes(selectedWidget.type) ? 'currentColor' : 'none'}
+                    aria-hidden="true"
+                  />
+                  {favoriteIds.includes(selectedWidget.type) ? 'Favorited' : 'Favorite'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => triggerAddBuiltIn(selectedWidget.type)}
+                  className="px-4 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                  style={{
+                    backgroundColor: justAddedKey === selectedWidget.type ? 'var(--yuzu-green)' : 'var(--yuzu-accent)',
+                    color: justAddedKey === selectedWidget.type ? '#FFFFFF' : 'var(--yuzu-accent-text)',
+                  }}
+                >
+                  {justAddedKey === selectedWidget.type ? (
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  {justAddedKey === selectedWidget.type ? 'Added to Workspace' : 'Add to Workspace'}
+                </button>
+              </div>
+            </section>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div
+                className="yuzu-card border p-5 flex flex-col gap-3"
+                style={{
+                  backgroundColor: 'var(--yuzu-surface)',
+                  borderColor: 'var(--yuzu-hairline)',
+                }}
+              >
+                <div className="text-xs font-semibold">Included Capabilities</div>
+                <ul className="space-y-2 text-xs">
+                  {selectedWidget.previewHighlights.map((hl) => (
+                    <li key={hl} className="flex items-center gap-2">
+                      <span style={{ color: 'var(--yuzu-green)' }}>·</span>
+                      <span>{hl}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div
+                className="yuzu-card border p-5 flex flex-col gap-3"
+                style={{
+                  backgroundColor: 'var(--yuzu-surface)',
+                  borderColor: 'var(--yuzu-hairline)',
+                }}
+              >
+                <div className="text-xs font-semibold">Panel Preview</div>
+                <MiniWidgetPreview item={selectedWidget} />
+                <p className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                  Multiple instances supported. You can customize its header, border, opacity, and automation connections after adding it.
+                </p>
+              </div>
+            </div>
+          </div>
+        </main>
+      )}
+
+      {/* ============================================================ */}
+      {/* SUBVIEW 3: CUSTOM WIDGET CREATOR                             */}
+      {/* ============================================================ */}
+      {subView === 'creator' && (
+        <main className="flex-1 overflow-y-auto p-4 md:p-8">
+          <form
+            onSubmit={handleSubmitCreator}
+            className="yuzu-card border p-6 space-y-4 text-xs max-w-2xl mx-auto"
+            style={{
+              backgroundColor: 'var(--yuzu-surface)',
+              borderColor: 'var(--yuzu-hairline)',
+            }}
+          >
+            <h2 className="font-display font-semibold text-base">Create Custom Widget</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="cw-name" className="block font-semibold mb-1">
+                  Widget Name *
+                </label>
+                <input
+                  id="cw-name"
+                  type="text"
+                  required
+                  value={customForm.name}
+                  onChange={(e) => setCustomForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="e.g. Contest Scratchpad"
+                  className="w-full px-2.5 py-1.5 border outline-none rounded-[var(--yuzu-control-radius)]"
+                  style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                />
+              </div>
+              <div>
+                <label htmlFor="cw-template" className="block font-semibold mb-1">
+                  Interactive Template
+                </label>
+                <select
+                  id="cw-template"
+                  value={customForm.template}
+                  onChange={(e) =>
+                    setCustomForm((f) => ({
+                      ...f,
+                      template: e.target.value as CustomWidgetDefinition['template'],
+                    }))
+                  }
+                  className="w-full px-2.5 py-1.5 border outline-none rounded-[var(--yuzu-control-radius)]"
+                  style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                >
+                  <option value="note">Note / Scratchpad</option>
+                  <option value="checklist">Interactive Checklist</option>
+                  <option value="snippet-pad">Code Snippet Pad (with Insert to Editor)</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="cw-desc" className="block font-semibold mb-1">
+                Description
+              </label>
+              <input
+                id="cw-desc"
+                type="text"
+                value={customForm.description}
+                onChange={(e) => setCustomForm((f) => ({ ...f, description: e.target.value }))}
+                placeholder="What this widget helps with..."
+                className="w-full px-2.5 py-1.5 border outline-none rounded-[var(--yuzu-control-radius)]"
+                style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+              />
+            </div>
+
+            <div>
+              <span className="block font-semibold mb-1">Icon</span>
+              <div className="flex flex-wrap gap-1.5">
+                {SELECTABLE_ICONS.map((iconName) => (
+                  <button
+                    key={iconName}
+                    type="button"
+                    onClick={() => setCustomForm((f) => ({ ...f, icon: iconName }))}
+                    className="p-1.5 border cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                    style={{
+                      borderColor: customForm.icon === iconName ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                      backgroundColor: customForm.icon === iconName ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-bg)',
+                    }}
+                  >
+                    <IconResolver name={iconName} className="w-3.5 h-3.5" />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="cw-cols" className="block font-semibold mb-1">
+                  Default Width (2–12 cols)
+                </label>
+                <input
+                  id="cw-cols"
+                  type="number"
+                  min={2}
+                  max={12}
+                  value={customForm.defaultColSpan}
+                  onChange={(e) => setCustomForm((f) => ({ ...f, defaultColSpan: Number(e.target.value) || 4 }))}
+                  className="w-full px-2.5 py-1.5 border outline-none tabular-nums rounded-[var(--yuzu-control-radius)]"
+                  style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                />
+              </div>
+              <div>
+                <label htmlFor="cw-rows" className="block font-semibold mb-1">
+                  Default Height (2–10 rows)
+                </label>
+                <input
+                  id="cw-rows"
+                  type="number"
+                  min={2}
+                  max={10}
+                  value={customForm.defaultRowSpan}
+                  onChange={(e) => setCustomForm((f) => ({ ...f, defaultRowSpan: Number(e.target.value) || 4 }))}
+                  className="w-full px-2.5 py-1.5 border outline-none tabular-nums rounded-[var(--yuzu-control-radius)]"
+                  style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                />
+              </div>
+            </div>
+
+            {customForm.template !== 'checklist' && (
+              <div>
+                <label htmlFor="cw-content" className="block font-semibold mb-1">
+                  Default Content
+                </label>
+                <textarea
+                  id="cw-content"
+                  rows={4}
+                  value={customForm.defaultContent}
+                  onChange={(e) => setCustomForm((f) => ({ ...f, defaultContent: e.target.value }))}
+                  placeholder="Initial text or boilerplate..."
+                  className="w-full px-2.5 py-1.5 border font-mono outline-none resize-y rounded-[var(--yuzu-control-radius)]"
+                  style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                />
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="submit"
+                className="px-4 py-2 font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+              >
+                Save Custom Widget
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubView('browse')}
+                className="px-3 py-2 border cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                style={{ borderColor: 'var(--yuzu-hairline)' }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </main>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,289 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root,
+[data-theme="yuzu-light"] {
+  --yuzu-bg: #F5F5F0;
+  --yuzu-surface: #FFFFFF;
+  --yuzu-surface-alt: #EEEEEA;
+  --yuzu-surface-elevated: #EEEEEA;
+  --yuzu-surface-secondary: #EEEEEA;
+  --yuzu-surface-hover: #E4E5DF;
+  --yuzu-surface-active: #D9DBD4;
+  --yuzu-border: #DFE3DC;
+  --yuzu-border-strong: #C6CCC2;
+  --yuzu-text: #202720;
+  --yuzu-text-muted: #657067;
+  --yuzu-text-subtle: #8B958C;
+  --yuzu-accent: #D97706;
+  --yuzu-accent-hover: #B45309;
+  --yuzu-accent-soft: #FEF3C7;
+  --yuzu-accent-text: #FFFFFF;
+  --yuzu-sage: #789B79;
+  --yuzu-sage-soft: rgba(120, 155, 121, 0.14);
+  --yuzu-yellow: #EAB308;
+  --yuzu-orange: #EA580C;
+  --yuzu-green: #2F945B;
+  --yuzu-green-soft: rgba(47, 148, 91, 0.12);
+  --yuzu-warning: #D97706;
+  --yuzu-warning-soft: #FEF3C7;
+  --yuzu-red: #C94A4A;
+  --yuzu-red-soft: rgba(201, 74, 74, 0.11);
+  --yuzu-info: #0369A1;
+  --yuzu-info-soft: rgba(3, 105, 161, 0.1);
+  --yuzu-sidebar-bg: #F0F1EC;
+  --yuzu-header-bg: #F8F8F5;
+  --yuzu-editor-bg: #FFFFFF;
+  --yuzu-terminal-bg: #161B18;
+  --yuzu-terminal-text: #ECF0EC;
+}
+
+[data-theme="yuzu-dark"] {
+  --yuzu-bg: #171D1A;
+  --yuzu-surface: #202823;
+  --yuzu-surface-alt: #29332D;
+  --yuzu-surface-elevated: #29332D;
+  --yuzu-surface-secondary: #29332D;
+  --yuzu-surface-hover: #303B34;
+  --yuzu-surface-active: #36433B;
+  --yuzu-border: #39443D;
+  --yuzu-border-strong: #4A574F;
+  --yuzu-text: #F3F5F2;
+  --yuzu-text-muted: #AAB8AE;
+  --yuzu-text-subtle: #77847A;
+  --yuzu-accent: #E8A23A;
+  --yuzu-accent-hover: #F1B353;
+  --yuzu-accent-soft: rgba(232, 162, 58, 0.16);
+  --yuzu-accent-text: #171D1A;
+  --yuzu-sage: #A9C5A8;
+  --yuzu-sage-soft: rgba(169, 197, 168, 0.14);
+  --yuzu-yellow: #FACC15;
+  --yuzu-orange: #FB923C;
+  --yuzu-green: #44B678;
+  --yuzu-green-soft: rgba(68, 182, 120, 0.15);
+  --yuzu-warning: #E8A23A;
+  --yuzu-warning-soft: rgba(232, 162, 58, 0.16);
+  --yuzu-red: #E56B6F;
+  --yuzu-red-soft: rgba(229, 107, 111, 0.15);
+  --yuzu-info: #38BDF8;
+  --yuzu-info-soft: rgba(56, 189, 248, 0.14);
+  --yuzu-sidebar-bg: #1B221E;
+  --yuzu-header-bg: #1C2420;
+  --yuzu-editor-bg: #181F1B;
+  --yuzu-terminal-bg: #121714;
+  --yuzu-terminal-text: #ECF2ED;
+}
+
+[data-theme="yuzu-citrus"] {
+  --yuzu-bg: #FFF9EB;
+  --yuzu-surface: #FFFDF7;
+  --yuzu-surface-alt: #FEF3D6;
+  --yuzu-surface-elevated: #FEF3D6;
+  --yuzu-surface-secondary: #FEF3D6;
+  --yuzu-surface-hover: #FDE7B2;
+  --yuzu-surface-active: #FCD985;
+  --yuzu-border: #EED9A4;
+  --yuzu-border-strong: #DEC078;
+  --yuzu-text: #221D13;
+  --yuzu-text-muted: #665B43;
+  --yuzu-text-subtle: #8C7F61;
+  --yuzu-accent: #EA580C;
+  --yuzu-accent-hover: #C2410C;
+  --yuzu-accent-soft: #FFEDD5;
+  --yuzu-accent-text: #FFFFFF;
+  --yuzu-sage: #789B79;
+  --yuzu-sage-soft: rgba(120, 155, 121, 0.14);
+  --yuzu-yellow: #EAB308;
+  --yuzu-orange: #EA580C;
+  --yuzu-green: #16A34A;
+  --yuzu-green-soft: #DCFCE7;
+  --yuzu-warning: #D97706;
+  --yuzu-warning-soft: #FEF3C7;
+  --yuzu-red: #DC2626;
+  --yuzu-red-soft: #FEE2E2;
+  --yuzu-info: #0284C7;
+  --yuzu-info-soft: #E0F2FE;
+  --yuzu-sidebar-bg: #FDF0CE;
+  --yuzu-header-bg: #FFF5DC;
+  --yuzu-editor-bg: #FFFDF8;
+  --yuzu-terminal-bg: #1E1A12;
+  --yuzu-terminal-text: #FBF6E8;
+}
+
+:root {
+  /* Layout Tokens */
+  --yuzu-header-height: 48px;
+  --yuzu-activity-bar-width: 48px;
+  --yuzu-sidebar-width: 280px;
+  --yuzu-status-bar-height: 26px;
+  --yuzu-panel-gap: 0px;
+  --yuzu-panel-header-height: 36px;
+  --yuzu-toolbar-height: 36px;
+
+  /* Focus Studio Surfaces & Glass */
+  --yuzu-glass-bg: color-mix(in srgb, var(--yuzu-surface) 88%, transparent);
+  --yuzu-glass-header: color-mix(in srgb, var(--yuzu-header-bg) 88%, transparent);
+  --yuzu-hairline: color-mix(in srgb, var(--yuzu-border) 78%, transparent);
+  --yuzu-hover-tint: color-mix(in srgb, var(--yuzu-text) 5%, transparent);
+  --yuzu-active-tint: color-mix(in srgb, var(--yuzu-text) 8%, transparent);
+
+  /* Appearance Tokens */
+  --yuzu-radius: 0px;
+  --yuzu-control-radius: calc(var(--yuzu-radius, 0px) + 6px);
+  --yuzu-card-radius: calc(var(--yuzu-radius, 0px) + 10px);
+  --yuzu-modal-radius: calc(var(--yuzu-radius, 0px) + 14px);
+  --yuzu-border-width: 1px;
+  --yuzu-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 0 0 1px color-mix(in srgb, var(--yuzu-border) 45%, transparent);
+  --yuzu-shadow-elevated: 0 22px 52px -14px rgba(0, 0, 0, 0.32), 0 6px 16px -4px rgba(0, 0, 0, 0.14);
+  --yuzu-ui-font-family: 'DM Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  --yuzu-ui-font-size: 13px;
+  --yuzu-ui-line-height: 1.5;
+  --yuzu-ui-font-weight: 400;
+  --yuzu-spacing-scale: 1;
+  --yuzu-button-pad-x: 12px;
+  --yuzu-button-pad-y: 6px;
+  --yuzu-motion-ms: 160ms;
+  --yuzu-motion-easing: cubic-bezier(0.16, 1, 0.3, 1);
+  --yuzu-density-scale: 1;
+
+  /* Syntax Tokens */
+  --yuzu-syntax-keyword: #B45309;
+  --yuzu-syntax-string: #547B56;
+  --yuzu-syntax-comment: #7E8980;
+  --yuzu-syntax-function: #1D4ED8;
+  --yuzu-syntax-variable: #202720;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--yuzu-bg);
+  color: var(--yuzu-text);
+  font-family: var(--yuzu-ui-font-family);
+  font-size: var(--yuzu-ui-font-size);
+  line-height: var(--yuzu-ui-line-height);
+  font-weight: var(--yuzu-ui-font-weight);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: 'Plus Jakarta Sans', var(--yuzu-ui-font-family);
+}
+
+code, pre, .font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Studio UI Controls & Surface Radii */
+button,
+input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  border-radius: var(--yuzu-control-radius);
+}
+
+article,
+.yuzu-card {
+  border-radius: var(--yuzu-card-radius);
+}
+
+.yuzu-modal {
+  border-radius: var(--yuzu-modal-radius);
+  box-shadow: var(--yuzu-shadow-elevated);
+}
+
+.yuzu-glass {
+  background-color: var(--yuzu-glass-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.yuzu-radius {
+  border-radius: var(--yuzu-control-radius);
+}
+
+input[type="range"],
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--yuzu-accent);
+}
+
+button,
+a,
+input,
+select,
+textarea,
+[tabindex]:not([tabindex="-1"]) {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: var(--yuzu-motion-ms, 160ms);
+  transition-timing-function: var(--yuzu-motion-easing);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--yuzu-accent);
+  outline-offset: 1px;
+}
+
+/* Respect explicit animation settings and OS reduced-motion */
+[data-animations="off"] *,
+[data-animations="off"] *::before,
+[data-animations="off"] *::after {
+  transition-duration: 0ms !important;
+  animation-duration: 0ms !important;
+}
+
+[data-panel-animations="off"] section,
+[data-panel-animations="off"] aside {
+  transition-duration: 0ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--yuzu-border-strong) 75%, transparent);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--yuzu-text-subtle);
+}
+
+/* CodeMirror 6 container sizing */
+.cm-editor {
+  height: 100%;
+  font-family: 'JetBrains Mono', ui-monospace, monospace !important;
+}
+.cm-scroller {
+  overflow: auto !important;
+}
