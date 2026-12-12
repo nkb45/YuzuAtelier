@@ -183,7 +183,7 @@ export function BottomPanel({
           text: [
             'Built-in commands:',
             '  yuzu help                    Show available studio commands',
-            '  yuzu build                   Compile active C++ file via Judge0 CE',
+            '  yuzu build                   Compile active C++ file via OnlineCompiler.io',
             '  yuzu run [--stdin "..."]     Compile & execute active file',
             '  yuzu test [N]                Run all test cases or single test #N',
             '  yuzu file ls|new|rm|mv|cat   Manage project files',
@@ -215,7 +215,7 @@ export function BottomPanel({
     }
 
     if (parsed.kind === 'run') {
-      appendTermLines([echo, { id: createId('tl'), kind: 'out', text: 'Running via Judge0 CE...' }]);
+      appendTermLines([echo, { id: createId('tl'), kind: 'out', text: 'Running via OnlineCompiler.io...' }]);
       const stdinToUse = parsed.useWidgetStdin ? project.stdin : parsed.stdin;
       const rec = await ctx.runActiveCode(stdinToUse, false);
       if (rec) {

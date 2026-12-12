@@ -1578,8 +1578,8 @@ export default function App() {
     showNotice('ok', 'Execution stopped.');
   }, [showNotice]);
 
-  // Judge0 CE Execution Engine (Backend Proxy)
-  const callJudge0Endpoint = useCallback(
+  // OnlineCompiler.io Execution Engine (Backend Proxy)
+  const callCompilerEndpoint = useCallback(
     async (
       sourceCode: string,
       stdin: string,
@@ -1587,7 +1587,7 @@ export default function App() {
       projSnapshot: ProjectData,
       signal?: AbortSignal
     ): Promise<ExecutionRecord> => {
-      const endpoint = compileOnly ? '/api/judge0/compile' : '/api/judge0/run';
+      const endpoint = compileOnly ? '/api/compiler/compile' : '/api/compiler/run';
       const activeFile =
         projSnapshot.files.find((f) => f.id === projSnapshot.activeFileId) || projSnapshot.files[0];
 
@@ -1608,7 +1608,7 @@ export default function App() {
       const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       if (!res.ok || !data) {
         const message = (data?.message as string) || `Server returned HTTP ${res.status}`;
-        const errType = (data?.errorType as string) || 'judge0_api_error';
+        const errType = (data?.errorType as string) || 'compiler_api_error';
         return {
           id: createId('exec'),
           timestamp: Date.now(),
@@ -1683,7 +1683,7 @@ export default function App() {
 
       try {
         const stdinToUse = customStdin !== undefined ? customStdin : activeProject.stdin;
-        const record = await callJudge0Endpoint(
+        const record = await callCompilerEndpoint(
           activeFile.content,
           stdinToUse,
           compileOnly,
@@ -1732,7 +1732,7 @@ export default function App() {
         if (err instanceof DOMException && err.name === 'AbortError') {
           return null;
         }
-        const msg = err instanceof Error ? err.message : 'Network error calling Judge0 proxy.';
+        const msg = err instanceof Error ? err.message : 'Network error calling OnlineCompiler.io proxy.';
         showNotice('err', msg);
         return null;
       } finally {
@@ -1743,7 +1743,7 @@ export default function App() {
         setExecutionPhase('idle');
       }
     },
-    [activeProject, callJudge0Endpoint, emitWidgetTypeSignals, showNotice, updateActiveProject]
+    [activeProject, callCompilerEndpoint, emitWidgetTypeSignals, showNotice, updateActiveProject]
   );
   runActiveCodeRef.current = runActiveCode;
 
@@ -1777,7 +1777,7 @@ export default function App() {
       try {
         for (const tc of cases) {
           if (controller.signal.aborted) break;
-          const rec = await callJudge0Endpoint(
+          const rec = await callCompilerEndpoint(
             activeFile.content,
             tc.input,
             false,
@@ -1791,7 +1791,9 @@ export default function App() {
               ? 5
               : rec.errorType === 'runtime_error'
               ? 11
-              : rec.errorType === 'judge0_api_error' || rec.errorType === 'network_error'
+              : rec.errorType === 'compiler_api_error' ||
+                rec.errorType === 'judge0_api_error' ||
+                rec.errorType === 'network_error'
               ? 13
               : 3;
 
@@ -1859,7 +1861,7 @@ export default function App() {
         setExecutionPhase('idle');
       }
     },
-    [activeProject, callJudge0Endpoint, emitWidgetTypeSignals, showNotice, updateActiveProject]
+    [activeProject, callCompilerEndpoint, emitWidgetTypeSignals, showNotice, updateActiveProject]
   );
   runAllTestCasesRef.current = runAllTestCases;
 
@@ -1887,8 +1889,8 @@ export default function App() {
           maxVal: params.maxVal,
         });
         const [mainRec, bruteRec] = await Promise.all([
-          callJudge0Endpoint(activeFile.content, input, false, activeProject),
-          callJudge0Endpoint(params.bruteCode, input, false, activeProject),
+          callCompilerEndpoint(activeFile.content, input, false, activeProject),
+          callCompilerEndpoint(params.bruteCode, input, false, activeProject),
         ]);
         if (mainRec.errorType !== 'none' || bruteRec.errorType !== 'none') {
           return {
@@ -1909,7 +1911,7 @@ export default function App() {
       }
       return { status: `All ${params.trials} stress test trials matched!` };
     },
-    [activeProject, callJudge0Endpoint]
+    [activeProject, callCompilerEndpoint]
   );
 
   // Backup Export & Import

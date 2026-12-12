@@ -1970,7 +1970,7 @@ export function SettingsPanel({
                     <li>Refreshed "Modern Developer Studio" dark/light design tokens, hairline borders, semantic status badges, and rounded studio controls.</li>
                     <li>Embedded Visual Connection Studio inside the main workspace with semantic category headers, circular port pins, and edge badges.</li>
                     <li>Retained 5-Zone Widget Docking, 10 Standard Layout Presets, AI Assistant & Layout Generator, Global Search, Code Outline, Diff Viewer, and Git Client.</li>
-                    <li>Full IndexedDB local persistence, Judge0 CE compilation, keyboard shortcuts, and JSON backup import/export preserved.</li>
+                    <li>Full IndexedDB local persistence, OnlineCompiler.io compilation, keyboard shortcuts, and JSON backup import/export preserved.</li>
                   </ul>
                 </section>
 
@@ -1986,7 +1986,7 @@ export function SettingsPanel({
                     License & Credits
                   </div>
                   <p>Licensed under Apache-2.0. Built with React, TypeScript, Express, CodeMirror 6, and Lucide Icons.</p>
-                  <p>YuzuCode C++ Execution powered by Judge0 CE proxy.</p>
+                  <p>YuzuCode C++ Execution powered by OnlineCompiler.io proxy.</p>
                 </section>
               </div>
             )}

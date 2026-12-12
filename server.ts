@@ -14,9 +14,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const JUDGE0_API_URL = (process.env.JUDGE0_API_URL || 'https://ce.judge0.com').replace(/\/+$/, '');
-const JUDGE0_API_KEY = process.env.JUDGE0_API_KEY || '';
-const JUDGE0_RAPIDAPI_HOST = process.env.JUDGE0_RAPIDAPI_HOST || '';
+const ONLINECOMPILER_API_URL = (process.env.ONLINECOMPILER_API_URL || 'https://api.onlinecompiler.io').replace(/\/+$/, '');
+const ONLINECOMPILER_API_KEY = (process.env.ONLINECOMPILER_API_KEY || '').trim();
 const AI_MODEL = 'gemini-4-hydrogen';
 const GIT_SANDBOX_ROOT = path.resolve('/tmp', 'yuzucode-git');
 
@@ -35,57 +34,40 @@ function getAiClient(): GoogleGenAI | null {
 
 type CppStandard = 'cpp17' | 'cpp20' | 'cpp23';
 
-interface Judge0Language {
-  id: number;
+interface OnlineCompilerEntry {
+  id: string;
   name: string;
 }
 
-interface Judge0SubmissionResponse {
-  token?: string;
-  stdout?: string | null;
-  stderr?: string | null;
-  compile_output?: string | null;
-  message?: string | null;
-  time?: string | null;
-  memory?: number | null;
+interface OnlineCompilerRunResponse {
+  output?: string | null;
+  error?: string | null;
+  status?: string | null;
   exit_code?: number | null;
-  status?: {
-    id: number;
-    description: string;
+  signal?: number | null;
+  truncated?: boolean;
+  time?: string | number | null;
+  memory?: string | number | null;
+  total?: string | number | null;
+  time_limit?: number | null;
+  memory_limit?: number | null;
+  guest?: {
+    runs_left_this_hour?: number;
+    runs_per_hour?: number;
+    get_a_key?: string;
   };
-  error?: string;
 }
 
-let cachedLanguages: { fetchedAt: number; list: Judge0Language[] } | null = null;
-const LANGUAGE_CACHE_TTL_MS = 60 * 60 * 1000;
+let cachedCompilers: { fetchedAt: number; list: OnlineCompilerEntry[] } | null = null;
+const COMPILER_CACHE_TTL_MS = 60 * 60 * 1000;
 
-function encodeBase64(text: string): string {
-  return Buffer.from(text, 'utf8').toString('base64');
-}
-
-function decodeBase64(b64: string | null | undefined): string {
-  if (!b64 || typeof b64 !== 'string') return '';
-  try {
-    return Buffer.from(b64, 'base64').toString('utf8');
-  } catch {
-    return b64;
-  }
-}
-
-function buildJudge0Headers(): Record<string, string> {
+function buildOnlineCompilerHeaders(useAuth: boolean): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
   };
-  if (JUDGE0_API_KEY) {
-    if (JUDGE0_RAPIDAPI_HOST || JUDGE0_API_URL.includes('rapidapi.com')) {
-      headers['X-RapidAPI-Key'] = JUDGE0_API_KEY;
-      if (JUDGE0_RAPIDAPI_HOST) {
-        headers['X-RapidAPI-Host'] = JUDGE0_RAPIDAPI_HOST;
-      }
-    } else {
-      headers['X-Auth-Token'] = JUDGE0_API_KEY;
-    }
+  if (useAuth && ONLINECOMPILER_API_KEY) {
+    headers.Authorization = ONLINECOMPILER_API_KEY;
   }
   return headers;
 }
@@ -139,88 +121,86 @@ function sanitizeCompilerOptions(rawOptions: unknown): { valid: boolean; flags: 
   return { valid: true, flags: tokens };
 }
 
-function parseGccMajorVersion(name: string): number {
-  const match = name.match(/GCC\s+(\d+)\./i);
-  return match ? Number(match[1]) : 9;
-}
-
-async function fetchJudge0Languages(): Promise<Judge0Language[]> {
-  if (cachedLanguages && Date.now() - cachedLanguages.fetchedAt < LANGUAGE_CACHE_TTL_MS) {
-    return cachedLanguages.list;
+async function fetchOnlineCompilerCppLanguages(): Promise<OnlineCompilerEntry[]> {
+  if (cachedCompilers && Date.now() - cachedCompilers.fetchedAt < COMPILER_CACHE_TTL_MS) {
+    return cachedCompilers.list;
   }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const res = await fetch(`${JUDGE0_API_URL}/languages`, {
+    const res = await fetch(`${ONLINECOMPILER_API_URL}/api/compilers/`, {
       method: 'GET',
-      headers: buildJudge0Headers(),
+      headers: { Accept: 'application/json' },
       signal: controller.signal,
     });
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
-    const data = (await res.json()) as unknown;
-    if (!Array.isArray(data)) {
-      throw new Error('Invalid languages payload');
-    }
-    const cppList = data.filter(
-      (item): item is Judge0Language =>
+    const data = (await res.json()) as { compilers?: unknown };
+    const rawList = Array.isArray(data?.compilers) ? data.compilers : [];
+    const cppList = rawList.filter(
+      (item): item is OnlineCompilerEntry =>
         Boolean(item) &&
         typeof item === 'object' &&
-        typeof (item as Judge0Language).id === 'number' &&
-        typeof (item as Judge0Language).name === 'string' &&
-        (item as Judge0Language).name.toLowerCase().includes('c++')
+        typeof (item as OnlineCompilerEntry).id === 'string' &&
+        typeof (item as OnlineCompilerEntry).name === 'string' &&
+        ((item as OnlineCompilerEntry).id.toLowerCase().includes('g++') ||
+          (item as OnlineCompilerEntry).name.toLowerCase().includes('c++'))
     );
-    cachedLanguages = { fetchedAt: Date.now(), list: cppList };
+    cachedCompilers = { fetchedAt: Date.now(), list: cppList };
     return cppList;
   } finally {
     clearTimeout(timeout);
   }
 }
 
-async function resolveCppLanguage(standard: CppStandard): Promise<{ languageId: number; stdFlag: string; compilerName: string; note?: string }> {
-  let cppLanguages: Judge0Language[] = [];
+async function resolveOnlineCompilerCpp(
+  standard: CppStandard
+): Promise<{ compilerId: string; stdFlag: string; compilerName: string; note?: string }> {
+  let cppCompilers: OnlineCompilerEntry[] = [];
   try {
-    cppLanguages = await fetchJudge0Languages();
+    cppCompilers = await fetchOnlineCompilerCppLanguages();
   } catch {
-    // Fallback to standard Judge0 CE C++ (GCC 9.2.0) ID 54 if /languages lookup fails
+    // Fallback to known OnlineCompiler.io g++-15 IDs if /api/compilers/ lookup fails
   }
 
-  const gccLangs = cppLanguages
-    .filter((l) => l.name.toLowerCase().includes('gcc'))
-    .sort((a, b) => parseGccMajorVersion(b.name) - parseGccMajorVersion(a.name));
-
-  const chosen = gccLangs[0] || cppLanguages[0] || { id: 54, name: 'C++ (GCC 9.2.0)' };
-  const gccMajor = parseGccMajorVersion(chosen.name);
+  const byId = new Map(cppCompilers.map((c) => [c.id, c]));
 
   if (standard === 'cpp17') {
-    return { languageId: chosen.id, stdFlag: '-std=c++17', compilerName: chosen.name };
-  }
-  if (standard === 'cpp20') {
-    if (gccMajor >= 10 || !chosen.name.toLowerCase().includes('gcc')) {
-      return { languageId: chosen.id, stdFlag: '-std=c++20', compilerName: chosen.name };
-    }
-    return {
-      languageId: chosen.id,
-      stdFlag: '-std=c++2a',
-      compilerName: chosen.name,
-      note: `${chosen.name} uses -std=c++2a for C++20 support.`,
-    };
+    const entry = byId.get('g++-15') || { id: 'g++-15', name: 'C++ (g++ 15)' };
+    return { compilerId: entry.id, stdFlag: '-std=c++17', compilerName: entry.name };
   }
 
-  if (gccMajor >= 11 || !chosen.name.toLowerCase().includes('gcc')) {
-    return { languageId: chosen.id, stdFlag: '-std=c++23', compilerName: chosen.name };
+  if (standard === 'cpp20') {
+    const entry = byId.get('g++-15-cpp20') || { id: 'g++-15-cpp20', name: 'C++20 (g++ 15)' };
+    return { compilerId: entry.id, stdFlag: '-std=c++20', compilerName: entry.name };
   }
+
+  const cpp23Entry = cppCompilers.find((c) => c.id.toLowerCase().includes('cpp23') || c.name.includes('C++23'));
+  if (cpp23Entry) {
+    return { compilerId: cpp23Entry.id, stdFlag: '-std=c++23', compilerName: cpp23Entry.name };
+  }
+
+  const fallback20 = byId.get('g++-15-cpp20') || { id: 'g++-15-cpp20', name: 'C++20 (g++ 15)' };
   return {
-    languageId: chosen.id,
-    stdFlag: '-std=c++2a',
-    compilerName: chosen.name,
-    note: `Upstream Judge0 CE instance runs ${chosen.name}, which does not support -std=c++23; compiled with -std=c++2a fallback.`,
+    compilerId: fallback20.id,
+    stdFlag: '-std=c++20',
+    compilerName: fallback20.name,
+    note: `OnlineCompiler.io provides ${fallback20.name}; compiled using ${fallback20.id} (-std=gnu++20 fallback).`,
   };
 }
 
-async function submitToJudge0(params: {
+function looksLikeCppCompilationError(errorText: string, timeMs: number, memoryKb: number): boolean {
+  if (!errorText.trim()) return false;
+  if (timeMs === 0 && memoryKb === 0) return true;
+  return (
+    /(?:^|\n)[^\n]*\.(?:cc|cpp|cxx|c|h|hpp):\d+(?::\d+)?:\s*(?:fatal\s+)?error:/i.test(errorText) ||
+    /collect2:\s*error:|ld returned \d+ exit status|undefined reference to/i.test(errorText)
+  );
+}
+
+async function submitToOnlineCompiler(params: {
   sourceCode: string;
   stdin: string;
   standard: CppStandard;
@@ -229,117 +209,153 @@ async function submitToJudge0(params: {
   memoryLimit: number;
   compileOnly: boolean;
 }) {
-  const { languageId, stdFlag, compilerName, note } = await resolveCppLanguage(params.standard);
+  const { compilerId, stdFlag, compilerName, note } = await resolveOnlineCompilerCpp(params.standard);
   const combinedFlags = [stdFlag, ...params.compilerOptions].join(' ');
+  const useAuthenticated = Boolean(ONLINECOMPILER_API_KEY);
+  const endpoint = useAuthenticated
+    ? `${ONLINECOMPILER_API_URL}/api/run-code-sync/`
+    : `${ONLINECOMPILER_API_URL}/api/guest/run-code/`;
 
-  const payload = {
-    source_code: encodeBase64(params.sourceCode),
-    language_id: languageId,
-    stdin: encodeBase64(params.stdin),
-    compiler_options: combinedFlags,
-    cpu_time_limit: params.compileOnly ? 1 : params.cpuTimeLimit,
-    wall_time_limit: params.compileOnly ? 3 : Math.min(15, params.cpuTimeLimit + 3),
-    memory_limit: params.memoryLimit,
+  const memoryLimitMb = Math.min(2048, Math.max(128, Math.round(params.memoryLimit / 1024)));
+  const timeLimitSec = params.compileOnly ? 2 : Math.min(30, Math.max(1, Math.ceil(params.cpuTimeLimit)));
+
+  const payload: Record<string, unknown> = {
+    compiler: compilerId,
+    code: params.sourceCode,
+    input: params.compileOnly ? '' : params.stdin,
   };
+  if (useAuthenticated) {
+    payload.time_limit = timeLimitSec;
+    payload.memory_limit = memoryLimitMb;
+  }
 
   const controller = new AbortController();
-  const requestTimeout = setTimeout(() => controller.abort(), 22000);
+  const requestTimeout = setTimeout(() => controller.abort(), 25000);
 
   try {
-    const createRes = await fetch(`${JUDGE0_API_URL}/submissions?base64_encoded=true&wait=true`, {
+    const apiRes = await fetch(endpoint, {
       method: 'POST',
-      headers: buildJudge0Headers(),
+      headers: buildOnlineCompilerHeaders(useAuthenticated),
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
 
-    if (!createRes.ok) {
-      const text = await createRes.text().catch(() => '');
+    if (!apiRes.ok) {
+      const text = await apiRes.text().catch(() => '');
+      const statusMsg =
+        apiRes.status === 429
+          ? useAuthenticated
+            ? 'OnlineCompiler.io rate limit exceeded (HTTP 429).'
+            : 'OnlineCompiler.io guest rate limit reached (20 runs/hour). Configure ONLINECOMPILER_API_KEY for higher limits.'
+          : apiRes.status === 401 || apiRes.status === 403
+          ? `OnlineCompiler.io authentication failed (HTTP ${apiRes.status}). Check ONLINECOMPILER_API_KEY.`
+          : `OnlineCompiler.io API returned HTTP ${apiRes.status}.`;
       return {
         ok: false as const,
-        httpStatus: createRes.status === 429 ? 429 : 502,
-        errorType: 'judge0_api_error' as const,
-        message: `Judge0 API returned HTTP ${createRes.status}${createRes.status === 429 ? ' (Rate limit exceeded)' : ''}.`,
+        httpStatus: apiRes.status === 429 ? 429 : 502,
+        errorType: 'compiler_api_error' as const,
+        message: statusMsg,
         details: text.slice(0, 500),
       };
     }
 
-    let result = (await createRes.json()) as Judge0SubmissionResponse;
+    const result = (await apiRes.json()) as OnlineCompilerRunResponse;
     if (!result || typeof result !== 'object') {
       return {
         ok: false as const,
         httpStatus: 502,
         errorType: 'invalid_response' as const,
-        message: 'Judge0 returned an invalid non-object response.',
+        message: 'OnlineCompiler.io returned an invalid non-object response.',
       };
     }
 
-    if ((!result.status || result.status.id <= 2) && result.token) {
-      const token = result.token;
-      const pollStart = Date.now();
-      while (Date.now() - pollStart < 15000) {
-        await new Promise((r) => setTimeout(r, 600));
-        const pollRes = await fetch(
-          `${JUDGE0_API_URL}/submissions/${encodeURIComponent(token)}?base64_encoded=true`,
-          {
-            method: 'GET',
-            headers: buildJudge0Headers(),
-            signal: controller.signal,
-          }
-        );
-        if (!pollRes.ok) {
-          return {
-            ok: false as const,
-            httpStatus: 502,
-            errorType: 'judge0_api_error' as const,
-            message: `Judge0 polling returned HTTP ${pollRes.status}.`,
-          };
+    const stdout = params.compileOnly ? '' : String(result.output ?? '');
+    const rawError = String(result.error ?? '');
+    const statusStr = String(result.status ?? '').toLowerCase();
+    const exitCode = typeof result.exit_code === 'number' ? result.exit_code : null;
+    const signal = typeof result.signal === 'number' ? result.signal : null;
+    const parsedTimeSec = typeof result.time === 'number' ? result.time : parseFloat(String(result.time ?? '0'));
+    const timeMs = Number.isFinite(parsedTimeSec) ? Math.max(0, Math.round(parsedTimeSec * 1000)) : 0;
+    const parsedMemKb = typeof result.memory === 'number' ? result.memory : Number(result.memory ?? 0);
+    const memoryKb = Number.isFinite(parsedMemKb) ? Math.max(0, Math.round(parsedMemKb)) : 0;
+
+    let statusId = 3;
+    let statusDescription = params.compileOnly ? 'Compiled Successfully' : 'Accepted';
+    let errorType: 'none' | 'compilation_error' | 'timeout' | 'runtime_error' | 'compiler_api_error' = 'none';
+    let stderr = '';
+    let compileOutput = '';
+
+    const isTimeout = exitCode === 124 || /command timed out|time limit exceeded/i.test(rawError);
+    if (isTimeout) {
+      statusId = 5;
+      statusDescription = 'Time Limit Exceeded';
+      errorType = 'timeout';
+      stderr = rawError || 'Execution exceeded time limit.';
+    } else if (statusStr === 'error' || (exitCode !== null && exitCode !== 0) || signal !== null) {
+      if (looksLikeCppCompilationError(rawError, timeMs, memoryKb)) {
+        statusId = 6;
+        statusDescription = 'Compilation Error';
+        errorType = 'compilation_error';
+        compileOutput = rawError;
+      } else if (exitCode === 137) {
+        statusId = 9;
+        statusDescription = 'Memory Limit Exceeded';
+        errorType = 'runtime_error';
+        stderr = rawError || 'Process exceeded memory limit (exit code 137).';
+      } else {
+        if (signal === 11) {
+          statusId = 7;
+          statusDescription = 'Runtime Error (SIGSEGV)';
+        } else if (signal === 6) {
+          statusId = 10;
+          statusDescription = 'Runtime Error (SIGABRT)';
+        } else if (signal === 8) {
+          statusId = 8;
+          statusDescription = 'Runtime Error (SIGFPE)';
+        } else {
+          statusId = 11;
+          statusDescription =
+            signal !== null
+              ? `Runtime Error (Signal ${signal})`
+              : `Runtime Error (Exit Code ${exitCode ?? 'non-zero'})`;
         }
-        result = (await pollRes.json()) as Judge0SubmissionResponse;
-        if (result.status && result.status.id > 2) break;
+        errorType = 'runtime_error';
+        stderr = rawError || statusDescription;
+      }
+    } else {
+      // Successful run; preserve any compiler warnings in compileOutput without treating as error
+      if (rawError.trim()) {
+        compileOutput = rawError;
       }
     }
 
-    if (!result.status || typeof result.status.id !== 'number') {
-      return {
-        ok: false as const,
-        httpStatus: 502,
-        errorType: 'invalid_response' as const,
-        message: 'Judge0 response is missing execution status.',
-      };
+    const notes: string[] = [];
+    if (note) notes.push(note);
+    if (params.compilerOptions.length > 0) {
+      notes.push(`Custom flags (${params.compilerOptions.join(' ')}) are informational; OnlineCompiler.io uses preset ${compilerId}.`);
     }
-
-    const statusId = result.status.id;
-    const statusDesc = result.status.description || 'Unknown';
-    const stdout = params.compileOnly ? '' : decodeBase64(result.stdout);
-    const stderr = decodeBase64(result.stderr);
-    const compileOutput = decodeBase64(result.compile_output);
-    const message = result.message ? decodeBase64(result.message) : '';
-    const timeMs = result.time ? Math.round(parseFloat(result.time) * 1000) : 0;
-    const memoryKb = typeof result.memory === 'number' ? result.memory : 0;
-    const exitCode = typeof result.exit_code === 'number' ? result.exit_code : statusId === 3 ? 0 : null;
-
-    let errorType: 'none' | 'compilation_error' | 'timeout' | 'runtime_error' | 'judge0_api_error' = 'none';
-    if (statusId === 6) errorType = 'compilation_error';
-    else if (statusId === 5) errorType = 'timeout';
-    else if (statusId >= 7 && statusId <= 12) errorType = 'runtime_error';
-    else if (statusId >= 13) errorType = 'judge0_api_error';
+    if (!useAuthenticated && result.guest && typeof result.guest.runs_left_this_hour === 'number') {
+      notes.push(`Guest mode (${result.guest.runs_left_this_hour}/${result.guest.runs_per_hour ?? 20} runs left this hour).`);
+    }
+    if (result.truncated) {
+      notes.push('Output was truncated by OnlineCompiler.io.');
+    }
 
     return {
       ok: true as const,
       result: {
         statusId,
-        statusDescription: params.compileOnly && statusId !== 6 ? 'Compiled Successfully' : statusDesc,
+        statusDescription,
         errorType,
         stdout,
-        stderr: [stderr, message].filter(Boolean).join('\n'),
+        stderr,
         compileOutput,
-        executionTimeMs: Number.isFinite(timeMs) ? timeMs : 0,
+        executionTimeMs: timeMs,
         memoryUsageKb: memoryKb,
         exitCode,
         compilerName,
         compilerFlags: combinedFlags,
-        note,
+        note: notes.length > 0 ? notes.join(' ') : undefined,
       },
     };
   } catch (err: unknown) {
@@ -348,14 +364,14 @@ async function submitToJudge0(params: {
         ok: false as const,
         httpStatus: 504,
         errorType: 'timeout' as const,
-        message: 'Judge0 request timed out while waiting for compilation/execution.',
+        message: 'OnlineCompiler.io request timed out while waiting for compilation/execution.',
       };
     }
     return {
       ok: false as const,
       httpStatus: 502,
       errorType: 'network_error' as const,
-      message: `Failed to connect to Judge0 service: ${err instanceof Error ? err.message : 'Unknown network error'}`,
+      message: `Failed to connect to OnlineCompiler.io service: ${err instanceof Error ? err.message : 'Unknown network error'}`,
     };
   } finally {
     clearTimeout(requestTimeout);
@@ -528,8 +544,10 @@ async function createServer() {
     res.json({
       status: 'ok',
       service: 'YuzuCode',
-      judge0Configured: Boolean(JUDGE0_API_URL),
-      hasApiKey: Boolean(JUDGE0_API_KEY),
+      compilerProvider: 'onlinecompiler.io',
+      compilerConfigured: Boolean(ONLINECOMPILER_API_URL),
+      hasApiKey: Boolean(ONLINECOMPILER_API_KEY),
+      executionMode: ONLINECOMPILER_API_KEY ? 'authenticated' : 'guest',
       aiConfigured: Boolean(process.env.GEMINI_API_KEY),
     });
   });
@@ -970,22 +988,25 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
   });
 
   /* ---------------------------------------------------------------- */
-  /* Judge0 Routes                                                    */
+  /* OnlineCompiler.io Proxy Routes (with legacy aliases)             */
   /* ---------------------------------------------------------------- */
 
-  app.get('/api/judge0/languages', async (_req: Request, res: Response) => {
+  const handleGetLanguages = async (_req: Request, res: Response) => {
     try {
-      const languages = await fetchJudge0Languages();
+      const languages = await fetchOnlineCompilerCppLanguages();
       res.json({ languages });
     } catch (err: unknown) {
       res.status(502).json({
         errorType: 'network_error',
-        message: `Unable to fetch Judge0 C++ languages: ${err instanceof Error ? err.message : 'Network error'}`,
+        message: `Unable to fetch OnlineCompiler.io C++ compilers: ${err instanceof Error ? err.message : 'Network error'}`,
       });
     }
-  });
+  };
 
-  const handleJudge0Request = async (req: Request, res: Response, compileOnly: boolean) => {
+  app.get('/api/compiler/languages', handleGetLanguages);
+  app.get('/api/judge0/languages', handleGetLanguages);
+
+  const handleCompilerRequest = async (req: Request, res: Response, compileOnly: boolean) => {
     const body = req.body as Record<string, unknown> | undefined;
     if (!body || typeof body !== 'object') {
       res.status(400).json({ errorType: 'invalid_request', message: 'Request body must be a JSON object.' });
@@ -1024,7 +1045,7 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     const rawMem = Number(body.memoryLimit);
     const memoryLimit = Number.isFinite(rawMem) ? Math.min(524288, Math.max(16384, Math.round(rawMem))) : 262144;
 
-    const outcome = await submitToJudge0({
+    const outcome = await submitToOnlineCompiler({
       sourceCode,
       stdin,
       standard,
@@ -1046,12 +1067,20 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     res.json(outcome.result);
   };
 
+  app.post('/api/compiler/compile', (req, res) => {
+    void handleCompilerRequest(req, res, true);
+  });
+
+  app.post('/api/compiler/run', (req, res) => {
+    void handleCompilerRequest(req, res, false);
+  });
+
   app.post('/api/judge0/compile', (req, res) => {
-    void handleJudge0Request(req, res, true);
+    void handleCompilerRequest(req, res, true);
   });
 
   app.post('/api/judge0/run', (req, res) => {
-    void handleJudge0Request(req, res, false);
+    void handleCompilerRequest(req, res, false);
   });
 
   if (process.env.NODE_ENV !== 'production') {

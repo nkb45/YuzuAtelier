@@ -156,8 +156,8 @@ export function getDefaultPortsForWidgetType(type: WidgetTypeId): PortDefinition
       return [
         makePort('code', 'Code Input', 'input', 'code', 'Source code input for compilation or execution.'),
         makePort('stdin', 'Stdin Override', 'input', 'string', 'Standard input text passed when running.'),
-        makePort('compile-trigger', 'Compile Trigger', 'input', 'event', 'Run compile-only check via Judge0 backend.'),
-        makePort('run-trigger', 'Run Trigger', 'input', 'event', 'Compile and execute active code via Judge0 backend.'),
+        makePort('compile-trigger', 'Compile Trigger', 'input', 'event', 'Run compile-only check via OnlineCompiler.io backend.'),
+        makePort('run-trigger', 'Run Trigger', 'input', 'event', 'Compile and execute active code via OnlineCompiler.io backend.'),
         makePort('execution-result', 'Execution Result', 'output', 'execution-result', 'Full compiler/runtime execution record.'),
         makePort('stdout', 'Stdout', 'output', 'string', 'Program standard output string.'),
         makePort('stderr', 'Stderr / Compile Error', 'output', 'string', 'Compiler diagnostics or runtime stderr text.'),
@@ -193,7 +193,7 @@ export function getDefaultPortsForWidgetType(type: WidgetTypeId): PortDefinition
       return [
         makePort('run-tests-trigger', 'Run All Tests', 'input', 'event', 'Execute all project test cases automatically.'),
         makePort('execution-result', 'Execution Input', 'input', 'execution-result', 'Trigger test run when prior build/run succeeds.'),
-        makePort('test-results', 'Test Results', 'output', 'array', 'Array of per-test-case Judge0 results.'),
+        makePort('test-results', 'Test Results', 'output', 'array', 'Array of per-test-case execution results.'),
         makePort('verdict-summary', 'Verdict Summary', 'output', 'object', 'Summary object ({ overallVerdict, passed, total, maxTimeMs }).'),
         makePort('on-test-completed', 'Test Completed', 'output', 'event', 'Fires on test.completed.'),
         makePort('on-test-failed', 'Test Failed', 'output', 'event', 'Fires on test.failed.'),

@@ -2,20 +2,20 @@
 
 ## Architecture Notes
 - **Browser-side storage**: All projects, source files, layouts, widget settings, test cases, and execution history are stored locally in the user's browser via IndexedDB. Nothing depends on Render's ephemeral local filesystem.
-- **Server-side Judge0 CE proxy**: The Express server (`server.ts`) serves the built Vite frontend and proxies `/api/judge0/*` requests to Judge0 CE so API keys are never exposed to the client.
+- **Server-side OnlineCompiler.io proxy**: The Express server (`server.ts`) serves the built Vite frontend and proxies `/api/compiler/*` requests to OnlineCompiler.io (`/api/run-code-sync/` with `ONLINECOMPILER_API_KEY`, or `/api/guest/run-code/` when no API key is configured) so API keys are never exposed to the client.
 
 ## Environment Variables
 Configure these in the Render Dashboard (**Environment** tab):
 - `NODE_ENV`: `production`
-- `JUDGE0_API_URL`: `https://ce.judge0.com` (or your RapidAPI / self-hosted Judge0 CE URL, e.g. `https://judge0-ce.p.rapidapi.com`)
-- `JUDGE0_API_KEY`: Your Judge0 auth token or RapidAPI key (optional if using public `ce.judge0.com`, required for RapidAPI or private instances)
-- `JUDGE0_RAPIDAPI_HOST`: Set to `judge0-ce.p.rapidapi.com` only if using RapidAPI
+- `ONLINECOMPILER_API_URL`: `https://api.onlinecompiler.io`
+- `ONLINECOMPILER_API_KEY`: Your OnlineCompiler.io API key (optional; without a key, the backend automatically uses the rate-limited guest endpoint `/api/guest/run-code/` with 20 runs/hour)
+- `GEMINI_API_KEY`: Your Gemini API key (optional; required for the AI Assistant widget)
 
 ## Build & Start Commands
-- **Build Command**: `npm install && npm run build`
+- **Build Command**: `npm install --include=dev && npm run build`
 - **Start Command**: `npm start`
 - **Health Check Path**: `/api/health`
 
 ## Render Free Tier Considerations
 - Free Render web services sleep after 15 minutes of inactivity; the first request after sleep may take 30–50 seconds.
-- Execution timeouts are bounded on the backend (max 10s CPU time, 512MB memory, 20s upstream HTTP timeout) to keep requests responsive.
+- Execution timeouts are bounded on the backend to keep requests responsive.

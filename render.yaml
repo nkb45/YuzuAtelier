@@ -3,15 +3,15 @@ services:
     name: yuzucode
     env: node
     plan: free
-    buildCommand: npm install && npm run build
+    buildCommand: npm install --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: JUDGE0_API_URL
-        value: https://ce.judge0.com
-      - key: JUDGE0_API_KEY
+      - key: ONLINECOMPILER_API_URL
+        value: https://api.onlinecompiler.io
+      - key: ONLINECOMPILER_API_KEY
         sync: false
-      - key: JUDGE0_RAPIDAPI_HOST
+      - key: GEMINI_API_KEY
         sync: false

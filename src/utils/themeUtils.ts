@@ -93,7 +93,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchItem[] = [
   { id: 'set-ws-startup', category: 'workspace', title: 'Startup Screen & Auto-save Layout', keywords: 'startup home last project autosave layout', targetElementId: 'setting-workspace-startup' },
   { id: 'set-shortcuts', category: 'shortcuts', title: 'Keyboard Shortcuts, Conflict Check & JSON Import/Export', keywords: 'keyboard shortcut keybinding hotkey reset import export conflict', targetElementId: 'setting-shortcuts-list' },
   { id: 'set-exec-std', category: 'execution', title: 'Default C++ Standard & Compiler Options', keywords: 'c++17 c++20 c++23 compiler options flags o2 wall', targetElementId: 'setting-execution-compiler' },
-  { id: 'set-exec-runtime', category: 'execution', title: 'Execution Timeout & Default Stdin', keywords: 'timeout seconds stdin standard input judge0', targetElementId: 'setting-execution-runtime' },
+  { id: 'set-exec-runtime', category: 'execution', title: 'Execution Timeout & Default Stdin', keywords: 'timeout seconds stdin standard input onlinecompiler compiler', targetElementId: 'setting-execution-runtime' },
   { id: 'set-storage-auto', category: 'storage', title: 'Auto Save & Save Interval', keywords: 'autosave interval seconds indexeddb', targetElementId: 'setting-storage-autosave' },
   { id: 'set-storage-backup', category: 'storage', title: 'Backup Export & Import JSON', keywords: 'backup export import json restore', targetElementId: 'setting-storage-backup' },
   { id: 'set-storage-usage', category: 'storage', title: 'Storage Usage & Data Management', keywords: 'storage usage quota clear history trash reset', targetElementId: 'setting-storage-usage' },

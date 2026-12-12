@@ -176,7 +176,7 @@ export const WIDGET_CATALOG: WidgetCatalogItem[] = [
     type: 'runtime-memory',
     name: 'Runtime & Memory',
     category: 'Execution & Development',
-    description: 'Monitor execution time, memory footprint, exit code, and configured Judge0 limits.',
+    description: 'Monitor execution time, memory footprint, exit code, and configured OnlineCompiler.io limits.',
     icon: 'Gauge',
     defaultColSpan: 3,
     defaultRowSpan: 3,
