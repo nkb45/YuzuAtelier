@@ -300,13 +300,13 @@ export function CodeEditorPane({
   const searchStateRef = useRef({ showSearch: false, searchText: '', caseSensitive: false });
   searchStateRef.current = { showSearch, searchText, caseSensitive };
 
-  const MINIMAP_LINE_STEP = 6;
+  const MINIMAP_LINE_STEP = 3;
 
   const drawMinimap = (view: EditorView) => {
     const canvas = minimapCanvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const cssWidth = Math.max(64, Math.round(rect.width || 96));
+    const cssWidth = Math.max(64, Math.round(rect.width || 112));
     const cssHeight = Math.max(48, Math.round(rect.height || 320));
     const dpr = Math.max(2, Math.min(3, window.devicePixelRatio || 1));
 
@@ -352,7 +352,7 @@ export function CodeEditorPane({
     // Active cursor line indicator
     if (layout.activeLineY !== null) {
       ctx.fillStyle = isDark ? 'rgba(250, 204, 21, 0.22)' : 'rgba(217, 119, 6, 0.18)';
-      ctx.fillRect(0, layout.activeLineY + 1.5, cssWidth, Math.max(2, layout.lineStep));
+      ctx.fillRect(0, layout.activeLineY + 0.5, cssWidth, Math.max(2, layout.lineStep));
     }
 
     const searchQuery = searchStateRef.current.showSearch ? searchStateRef.current.searchText.trim() : '';
@@ -371,18 +371,22 @@ export function CodeEditorPane({
       symbol: colors.textMuted,
     };
 
+    // Render crisp miniature glyphs matching VS Code (~1.05x2.2px chars at 3px line step)
+    const textScaleX = 0.175;
+    const textScaleY = 0.22;
+
     ctx.save();
     ctx.beginPath();
     ctx.rect(leftPad, 0, Math.max(1, maxX - leftPad), cssHeight);
     ctx.clip();
-    ctx.font = "5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+    ctx.font = "10px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
-    const spaceAdvance = Math.max(2.6, ctx.measureText(' ').width);
+    const spaceAdvance = Math.max(5.5, ctx.measureText(' ').width) * textScaleX;
 
     for (let lineNum = layout.startLine; lineNum <= layout.endLine; lineNum++) {
       const lineText = doc.line(lineNum).text;
-      const y = (lineNum - 1) * layout.lineStep - layout.minimapScrollTop + 2;
+      const y = (lineNum - 1) * layout.lineStep - layout.minimapScrollTop + 1;
       if (y > cssHeight || y + layout.lineStep < 0) continue;
 
       if (searchNeedle) {
@@ -406,9 +410,13 @@ export function CodeEditorPane({
           cursorX += expandedLen * spaceAdvance;
         } else {
           ctx.fillStyle = tokenColorMap[token.kind] || colors.textMuted;
-          ctx.globalAlpha = token.kind === 'symbol' ? 0.85 : 0.96;
-          ctx.fillText(token.text, cursorX, y);
-          cursorX += ctx.measureText(token.text).width;
+          ctx.globalAlpha = token.kind === 'symbol' ? 0.9 : 1;
+          ctx.save();
+          ctx.translate(cursorX, y);
+          ctx.scale(textScaleX, textScaleY);
+          ctx.fillText(token.text, 0, 0);
+          ctx.restore();
+          cursorX += ctx.measureText(token.text).width * textScaleX;
         }
       }
     }
@@ -938,7 +946,7 @@ export function CodeEditorPane({
               onMouseDown={handleMinimapMouseDown}
               title="Editor Minimap (click or drag to scroll)"
               aria-label="Editor Minimap (click or drag to scroll)"
-              className="w-24 h-full shrink-0 border-l cursor-pointer block"
+              className="w-28 max-w-[26%] h-full shrink-0 border-l cursor-pointer block"
               style={{
                 borderColor: 'var(--yuzu-border)',
                 backgroundColor: editorBgOverride || 'var(--yuzu-header-bg)',
