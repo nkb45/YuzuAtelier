@@ -37,6 +37,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   editorHighlightActiveLine: true,
   editorAutoIndent: true,
   editorBracketMatching: true,
+  editorCombinedIo: true,
   defaultLayoutPreset: 'standard-cpp',
   defaultLayoutId: 'layout-default',
   defaultWidgetRowHeight: 72,

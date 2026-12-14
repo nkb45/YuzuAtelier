@@ -354,6 +354,21 @@ export function ThemeStoreView({
     }
   }, [subView, liveAppPreviewInEditor, draftTheme, onStartPreview]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (subView !== 'browse') {
+        setLiveAppPreviewInEditor(false);
+        setSubView('browse');
+      } else {
+        onBack();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [subView, onBack]);
+
   const categoryCounts = useMemo(() => {
     return {
       All: allThemes.length,
@@ -497,319 +512,347 @@ export function ThemeStoreView({
 
   return (
     <div
-      className="h-screen w-screen flex flex-col overflow-hidden"
-      style={{ backgroundColor: 'var(--yuzu-bg)', color: 'var(--yuzu-text)' }}
+      className="fixed inset-0 z-40 flex justify-end md:p-3"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="theme-store-title"
     >
-      {/* Live Preview Banner */}
-      {previewTheme && (
-        <div
-          role="status"
-          className="px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
-          style={{
-            backgroundColor: 'var(--yuzu-accent-soft)',
-            borderColor: 'var(--yuzu-accent)',
-            color: 'var(--yuzu-text)',
-          }}
-        >
-          <div className="flex items-center gap-2 font-medium">
-            <Eye className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-            <span>
-              Live Preview Active: <strong>{previewTheme.name}</strong> ({previewTheme.origin})
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (previewTheme.origin === 'custom') {
-                  onSaveCustomTheme(previewTheme, true);
-                } else {
-                  onApplyTheme(previewTheme);
-                }
-                setLiveAppPreviewInEditor(false);
-              }}
-              className="px-3 py-1 font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
-              style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
-            >
-              Apply & Keep
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setLiveAppPreviewInEditor(false);
-                onCancelPreview();
-              }}
-              className="px-3 py-1 border font-medium cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
-              style={{
-                backgroundColor: 'var(--yuzu-surface)',
-                borderColor: 'var(--yuzu-hairline)',
-              }}
-            >
-              Cancel Preview
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Subtle scrim so underlying IDE/Home visibly previews theme changes live */}
+      <div
+        className="fixed inset-0 bg-black/30 backdrop-blur-sm"
+        onClick={onBack}
+        aria-hidden="true"
+      />
 
-      {/* Store Top Header */}
-      <header
-        className="h-13 px-4 md:px-8 border-b flex items-center justify-between gap-3 shrink-0 backdrop-blur-md"
+      {/* Right-Side Settings-Style Drawer */}
+      <aside
+        className="relative z-10 w-full md:w-[760px] lg:w-[860px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal"
         style={{
-          backgroundColor: 'var(--yuzu-glass-header)',
-          borderColor: 'var(--yuzu-hairline)',
+          backgroundColor: 'var(--yuzu-surface)',
+          borderColor: 'var(--yuzu-border)',
+          color: 'var(--yuzu-text)',
         }}
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => {
-              if (subView !== 'browse') {
-                setLiveAppPreviewInEditor(false);
-                setSubView('browse');
-              } else {
-                onBack();
-              }
+        {/* Live Preview Banner */}
+        {previewTheme && (
+          <div
+            role="status"
+            className="px-5 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
+            style={{
+              backgroundColor: 'var(--yuzu-accent-soft)',
+              borderColor: 'var(--yuzu-accent)',
+              color: 'var(--yuzu-text)',
             }}
-            className="px-2.5 py-1 text-xs font-medium flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
-            style={{ color: 'var(--yuzu-text-muted)' }}
           >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{subView === 'browse' ? returnLabel : 'All Themes'}</span>
-          </button>
-
-          <span className="h-4 w-px shrink-0" style={{ backgroundColor: 'var(--yuzu-hairline)' }} aria-hidden="true" />
-
-          <div className="min-w-0 flex items-baseline gap-2.5">
-            <h1 className="font-display font-semibold text-sm md:text-base tracking-tight truncate">
-              {subView === 'editor'
-                ? 'Custom Theme Studio'
-                : subView === 'detail' && selectedTheme
-                ? selectedTheme.name
-                : 'Theme Store'}
-            </h1>
-            <span className="hidden lg:inline text-[11px] truncate" style={{ color: 'var(--yuzu-text-subtle)' }}>
-              {subView === 'editor'
-                ? '14 UI & C++ syntax tokens'
-                : 'Official, Community & Custom themes'}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {subView !== 'editor' && (
-            <>
+            <div className="flex items-center gap-2 font-medium">
+              <Eye className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+              <span>
+                Live Preview Active: <strong>{previewTheme.name}</strong> ({previewTheme.origin})
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
-                  setSubView('browse');
-                  setInstalledOnly((v) => !v);
+                  if (previewTheme.origin === 'custom') {
+                    onSaveCustomTheme(previewTheme, true);
+                  } else {
+                    onApplyTheme(previewTheme);
+                  }
+                  setLiveAppPreviewInEditor(false);
                 }}
-                aria-pressed={installedOnly}
-                className="px-2.5 py-1.5 border text-xs font-medium cursor-pointer whitespace-nowrap hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
-                style={{
-                  backgroundColor: installedOnly ? 'var(--yuzu-active-tint)' : 'transparent',
-                  borderColor: installedOnly ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
-                  color: installedOnly ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)',
-                }}
+                className="px-3 py-1 font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
               >
-                Installed ({settings.installedThemeIds.length})
+                Apply & Keep
               </button>
-
-              <input
-                ref={importInputRef}
-                type="file"
-                accept="application/json,.json"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handleImportJsonFile(f, 'store');
-                  e.target.value = '';
-                }}
-              />
               <button
                 type="button"
-                onClick={() => importInputRef.current?.click()}
-                className="hidden sm:flex px-2.5 py-1.5 border text-xs font-medium items-center gap-1.5 cursor-pointer whitespace-nowrap hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                onClick={() => {
+                  setLiveAppPreviewInEditor(false);
+                  onCancelPreview();
+                }}
+                className="px-3 py-1 border font-medium cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
                 style={{
-                  backgroundColor: 'transparent',
+                  backgroundColor: 'var(--yuzu-surface)',
                   borderColor: 'var(--yuzu-hairline)',
-                  color: 'var(--yuzu-text-muted)',
                 }}
               >
-                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Import JSON</span>
+                Cancel Preview
               </button>
+            </div>
+          </div>
+        )}
 
-              <button
-                type="button"
-                onClick={openEditorForNew}
-                className="px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs hover:brightness-95 rounded-[var(--yuzu-control-radius)]"
-                style={{
-                  backgroundColor: 'var(--yuzu-accent)',
-                  color: 'var(--yuzu-accent-text)',
-                }}
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Create Theme</span>
-              </button>
-            </>
-          )}
-        </div>
-      </header>
-
-      {importError && (
-        <div
-          role="alert"
-          className="px-4 md:px-8 py-2 border-b flex items-center justify-between text-xs shrink-0"
+        {/* Store Top Header */}
+        <header
+          className="px-5 py-3.5 border-b flex items-center justify-between gap-3 shrink-0"
           style={{
-            backgroundColor: 'var(--yuzu-red-soft)',
-            borderColor: 'var(--yuzu-red)',
-            color: 'var(--yuzu-red)',
+            backgroundColor: 'var(--yuzu-header-bg)',
+            borderColor: 'var(--yuzu-hairline)',
           }}
         >
-          <span>{importError}</span>
-          <button type="button" onClick={() => setImportError('')} className="p-0.5 cursor-pointer">
-            <X className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      )}
+          <div className="flex items-center gap-2.5 min-w-0">
+            {subView !== 'browse' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLiveAppPreviewInEditor(false);
+                  setSubView('browse');
+                }}
+                className="px-2 py-1 border text-xs font-medium flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                style={{
+                  borderColor: 'var(--yuzu-hairline)',
+                  color: 'var(--yuzu-text-muted)',
+                  backgroundColor: 'var(--yuzu-bg)',
+                }}
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>All</span>
+              </button>
+            )}
 
-      {/* ============================================================ */}
-      {/* SUBVIEW 1: BROWSE CATALOG                                    */}
-      {/* ============================================================ */}
-      {subView === 'browse' && (
-        <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-          {/* Categories Rail */}
-          <nav
-            className="md:w-52 border-b md:border-b-0 md:border-r p-2.5 md:p-3 flex md:flex-col gap-0.5 overflow-x-auto md:overflow-y-auto shrink-0 text-xs"
-            style={{
-              backgroundColor: 'var(--yuzu-sidebar-bg)',
-              borderColor: 'var(--yuzu-hairline)',
-            }}
-            aria-label="Theme categories"
-          >
-            {CATEGORIES.map((cat) => {
-              const isSelected = category === cat;
-              const count = categoryCounts[cat];
-              return (
+            <div className="min-w-0">
+              <h1 id="theme-store-title" className="font-display font-semibold text-base tracking-tight truncate">
+                {subView === 'editor'
+                  ? 'Custom Theme Studio'
+                  : subView === 'detail' && selectedTheme
+                  ? selectedTheme.name
+                  : 'Theme Store'}
+              </h1>
+              <p className="text-[11px] truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
+                {subView === 'editor'
+                  ? '14 UI & C++ syntax tokens'
+                  : `Official, Community & Custom themes (${returnLabel})`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {subView !== 'editor' && (
+              <>
                 <button
-                  key={cat}
                   type="button"
-                  onClick={() => setCategory(cat)}
-                  className="px-3 py-1.5 text-left font-medium cursor-pointer flex items-center justify-between gap-2 shrink-0 whitespace-nowrap transition-colors hover:bg-[var(--yuzu-hover-tint)]"
+                  onClick={() => {
+                    setSubView('browse');
+                    setInstalledOnly((v) => !v);
+                  }}
+                  aria-pressed={installedOnly}
+                  className="px-2.5 py-1.5 border text-xs font-medium cursor-pointer whitespace-nowrap hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
                   style={{
-                    backgroundColor: isSelected ? 'var(--yuzu-active-tint)' : 'transparent',
-                    color: isSelected ? 'var(--yuzu-text)' : 'var(--yuzu-text-muted)',
-                    borderRadius: 'var(--yuzu-control-radius)',
+                    backgroundColor: installedOnly ? 'var(--yuzu-active-tint)' : 'transparent',
+                    borderColor: installedOnly ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                    color: installedOnly ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)',
                   }}
                 >
-                  <span>{cat}</span>
-                  <span
-                    className="tabular-nums text-[11px]"
-                    style={{ color: isSelected ? 'var(--yuzu-accent)' : 'var(--yuzu-text-subtle)' }}
-                  >
-                    {count}
-                  </span>
+                  Installed ({settings.installedThemeIds.length})
                 </button>
-              );
-            })}
-          </nav>
 
-          {/* Main Gallery Area */}
-          <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-            {/* Inline Search & Sort Strip */}
-            <div
-              className="px-4 md:px-8 py-2.5 border-b flex flex-wrap items-center gap-3 shrink-0"
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleImportJsonFile(f, 'store');
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  className="hidden sm:flex px-2.5 py-1.5 border text-xs font-medium items-center gap-1.5 cursor-pointer whitespace-nowrap hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                  style={{
+                    backgroundColor: 'transparent',
+                    borderColor: 'var(--yuzu-hairline)',
+                    color: 'var(--yuzu-text-muted)',
+                  }}
+                >
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Import JSON</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={openEditorForNew}
+                  className="px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs hover:brightness-95 rounded-[var(--yuzu-control-radius)]"
+                  style={{
+                    backgroundColor: 'var(--yuzu-accent)',
+                    color: 'var(--yuzu-accent-text)',
+                  }}
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Create</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Close Theme Store"
+              className="p-1.5 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] transition-colors rounded-[var(--yuzu-control-radius)]"
+              style={{ color: 'var(--yuzu-text-muted)' }}
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+
+        {importError && (
+          <div
+            role="alert"
+            className="px-5 py-2 border-b flex items-center justify-between text-xs shrink-0"
+            style={{
+              backgroundColor: 'var(--yuzu-red-soft)',
+              borderColor: 'var(--yuzu-red)',
+              color: 'var(--yuzu-red)',
+            }}
+          >
+            <span>{importError}</span>
+            <button type="button" onClick={() => setImportError('')} className="p-0.5 cursor-pointer">
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {/* ============================================================ */}
+        {/* SUBVIEW 1: BROWSE CATALOG                                    */}
+        {/* ============================================================ */}
+        {subView === 'browse' && (
+          <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+            {/* Categories Rail */}
+            <nav
+              className="md:w-44 lg:w-48 border-b md:border-b-0 md:border-r p-2.5 flex md:flex-col gap-0.5 overflow-x-auto md:overflow-y-auto shrink-0 text-xs"
               style={{
-                backgroundColor: 'var(--yuzu-bg)',
+                backgroundColor: 'var(--yuzu-sidebar-bg)',
                 borderColor: 'var(--yuzu-hairline)',
               }}
+              aria-label="Theme categories"
             >
-              <div className="relative flex-1 min-w-52">
-                <Search
-                  className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                  style={{ color: 'var(--yuzu-text-subtle)' }}
-                  aria-hidden="true"
-                />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search themes by name, author, or tag..."
-                  aria-label="Search themes"
-                  className="w-full pl-8 pr-3 py-1.5 bg-transparent text-xs outline-none"
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5 text-xs">
-                <ArrowUpDown className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-text-muted)' }} aria-hidden="true" />
-                <label htmlFor="theme-sort-select" className="sr-only">
-                  Sort themes
-                </label>
-                <select
-                  id="theme-sort-select"
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as ThemeStoreSort)}
-                  className="px-2.5 py-1 border text-xs outline-none cursor-pointer rounded-[var(--yuzu-control-radius)]"
-                  style={{
-                    backgroundColor: 'var(--yuzu-surface)',
-                    borderColor: 'var(--yuzu-hairline)',
-                  }}
-                >
-                  <option value="recommended">Sort: Recommended</option>
-                  <option value="name">Sort: Name</option>
-                  <option value="updated">Sort: Recently Updated</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Cards Grid */}
-            <main className="flex-1 overflow-y-auto px-4 md:px-8 py-6">
-              {filteredThemes.length === 0 ? (
-                <div
-                  className="yuzu-card border p-12 text-center flex flex-col items-center gap-3 max-w-xl mx-auto"
-                  style={{
-                    backgroundColor: 'var(--yuzu-surface)',
-                    borderColor: 'var(--yuzu-hairline)',
-                  }}
-                >
-                  <Palette className="w-8 h-8" style={{ color: 'var(--yuzu-text-subtle)' }} aria-hidden="true" />
-                  <div className="font-display font-semibold text-sm">
-                    No themes match your filter
-                  </div>
-                  <p className="text-xs max-w-md" style={{ color: 'var(--yuzu-text-muted)' }}>
-                    Try clearing your search query, switching categories, or create a brand new custom theme.
-                  </p>
+              {CATEGORIES.map((cat) => {
+                const isSelected = category === cat;
+                const count = categoryCounts[cat];
+                return (
                   <button
+                    key={cat}
                     type="button"
-                    onClick={openEditorForNew}
-                    className="px-3.5 py-1.5 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90 rounded-[var(--yuzu-control-radius)]"
+                    onClick={() => setCategory(cat)}
+                    className="px-3 py-1.5 text-left font-medium cursor-pointer flex items-center justify-between gap-2 shrink-0 whitespace-nowrap transition-colors hover:bg-[var(--yuzu-hover-tint)]"
                     style={{
-                      backgroundColor: 'var(--yuzu-accent)',
-                      color: 'var(--yuzu-accent-text)',
+                      backgroundColor: isSelected ? 'var(--yuzu-active-tint)' : 'transparent',
+                      color: isSelected ? 'var(--yuzu-text)' : 'var(--yuzu-text-muted)',
+                      borderRadius: 'var(--yuzu-control-radius)',
                     }}
                   >
-                    Create Custom Theme
+                    <span>{cat}</span>
+                    <span
+                      className="tabular-nums text-[11px]"
+                      style={{ color: isSelected ? 'var(--yuzu-accent)' : 'var(--yuzu-text-subtle)' }}
+                    >
+                      {count}
+                    </span>
                   </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 max-w-6xl mx-auto">
-                  {filteredThemes.map((theme) => {
-                    const isInstalled = settings.installedThemeIds.includes(theme.id);
-                    const isActive = settings.theme === theme.id;
-                    const isFav = settings.favoriteThemeIds.includes(theme.id);
-                    const isPreviewing = previewTheme?.id === theme.id;
+                );
+              })}
+            </nav>
 
-                    return (
-                      <article
-                        key={theme.id}
-                        className="yuzu-card border flex flex-col justify-between overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-lg group"
-                        style={{
-                          backgroundColor: 'var(--yuzu-surface)',
-                          borderColor: isActive || isPreviewing ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
-                          boxShadow: 'var(--yuzu-shadow)',
-                        }}
-                      >
+            {/* Main Gallery Area */}
+            <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+              {/* Inline Search & Sort Strip */}
+              <div
+                className="px-5 py-2.5 border-b flex flex-wrap items-center gap-3 shrink-0"
+                style={{
+                  backgroundColor: 'var(--yuzu-surface)',
+                  borderColor: 'var(--yuzu-hairline)',
+                }}
+              >
+                <div className="relative flex-1 min-w-52">
+                  <Search
+                    className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    style={{ color: 'var(--yuzu-text-subtle)' }}
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Search themes by name, author, or tag..."
+                    aria-label="Search themes"
+                    className="w-full pl-8 pr-3 py-1.5 bg-transparent text-xs outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs">
+                  <ArrowUpDown className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-text-muted)' }} aria-hidden="true" />
+                  <label htmlFor="theme-sort-select" className="sr-only">
+                    Sort themes
+                  </label>
+                  <select
+                    id="theme-sort-select"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as ThemeStoreSort)}
+                    className="px-2.5 py-1 border text-xs outline-none cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                    style={{
+                      backgroundColor: 'var(--yuzu-bg)',
+                      borderColor: 'var(--yuzu-hairline)',
+                    }}
+                  >
+                    <option value="recommended">Sort: Recommended</option>
+                    <option value="name">Sort: Name</option>
+                    <option value="updated">Sort: Recently Updated</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Cards Grid */}
+              <main className="flex-1 overflow-y-auto p-5">
+                {filteredThemes.length === 0 ? (
+                  <div
+                    className="yuzu-card border p-12 text-center flex flex-col items-center gap-3 max-w-xl mx-auto"
+                    style={{
+                      backgroundColor: 'var(--yuzu-bg)',
+                      borderColor: 'var(--yuzu-hairline)',
+                    }}
+                  >
+                    <Palette className="w-8 h-8" style={{ color: 'var(--yuzu-text-subtle)' }} aria-hidden="true" />
+                    <div className="font-display font-semibold text-sm">
+                      No themes match your filter
+                    </div>
+                    <p className="text-xs max-w-md" style={{ color: 'var(--yuzu-text-muted)' }}>
+                      Try clearing your search query, switching categories, or create a brand new custom theme.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={openEditorForNew}
+                      className="px-3.5 py-1.5 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90 rounded-[var(--yuzu-control-radius)]"
+                      style={{
+                        backgroundColor: 'var(--yuzu-accent)',
+                        color: 'var(--yuzu-accent-text)',
+                      }}
+                    >
+                      Create Custom Theme
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {filteredThemes.map((theme) => {
+                      const isInstalled = settings.installedThemeIds.includes(theme.id);
+                      const isActive = settings.theme === theme.id;
+                      const isFav = settings.favoriteThemeIds.includes(theme.id);
+                      const isPreviewing = previewTheme?.id === theme.id;
+
+                      return (
+                        <article
+                          key={theme.id}
+                          className="yuzu-card border flex flex-col justify-between overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-lg group"
+                          style={{
+                            backgroundColor: 'var(--yuzu-bg)',
+                            borderColor: isActive || isPreviewing ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                            boxShadow: 'var(--yuzu-shadow)',
+                          }}
+                        >
                         {/* Preview Thumbnail */}
                         <button
                           type="button"
@@ -1183,9 +1226,9 @@ export function ThemeStoreView({
       {/* SUBVIEW 3: CUSTOM THEME EDITOR                               */}
       {/* ============================================================ */}
       {subView === 'editor' && (
-        <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           {/* Left Column: Controls */}
-          <div className="flex-1 min-w-0 overflow-y-auto p-4 md:p-6 space-y-5">
+          <div className="flex-1 min-w-0 overflow-y-auto p-5 space-y-5">
             {/* Toolbar Actions */}
             <div
               className="yuzu-card border p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
@@ -1512,9 +1555,9 @@ export function ThemeStoreView({
             )}
           </div>
 
-          {/* Right Column: Live Theme Preview */}
+          {/* Live Theme Preview Strip */}
           <aside
-            className="lg:w-96 border-t lg:border-t-0 lg:border-l p-4 flex flex-col gap-4 overflow-y-auto shrink-0"
+            className="border-t p-4 flex flex-col gap-3 max-h-[38%] overflow-y-auto shrink-0"
             style={{
               backgroundColor: 'var(--yuzu-surface-alt)',
               borderColor: 'var(--yuzu-hairline)',
@@ -1528,30 +1571,14 @@ export function ThemeStoreView({
               </span>
             </div>
 
-            <MiniIdePreview colors={draftTheme.colors} />
-            <CodePreviewBlock colors={draftTheme.colors} />
-
-            <div
-              className="yuzu-card border p-3 text-[11px] space-y-1.5"
-              style={{
-                backgroundColor: 'var(--yuzu-surface)',
-                borderColor: 'var(--yuzu-hairline)',
-                color: 'var(--yuzu-text-muted)',
-              }}
-            >
-              <div className="font-semibold" style={{ color: 'var(--yuzu-text)' }}>
-                Theme Tips
-              </div>
-              <p>
-                Official themes stay protected; saving creates or updates your Custom theme entry in local IndexedDB storage.
-              </p>
-              <p>
-                Toggle <strong>Preview on App</strong> to inspect your palette live across the entire YuzuCode IDE before saving.
-              </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <MiniIdePreview colors={draftTheme.colors} compact />
+              <CodePreviewBlock colors={draftTheme.colors} />
             </div>
           </aside>
         </div>
       )}
+      </aside>
     </div>
   );
 }

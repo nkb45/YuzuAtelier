@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   addPanelTiled,
   computeOutputDiff,
+  dockNewWidgetIntoTarget,
+  dockWidgetsIntoTarget,
   evaluateMathExpression,
   evaluateTestCaseVerdict,
   findNextGridPosition,
@@ -11,6 +13,7 @@ import {
   packPanelsTightly,
   parseTerminalCommand,
   reclaimSpaceOnClose,
+  resizePanelEdge,
   resolveGridCollisions,
   searchWidgetsByName,
   summarizeOverallVerdict,
@@ -239,4 +242,84 @@ test('reclaimSpaceOnClose and packPanelsTightly eliminate vacated gaps', () => {
   const packedArea = packed.reduce((sum, p) => sum + p.colSpan * p.rowSpan, 0);
   assert.equal(packedArea, 12 * 6);
 });
+
+test('dockNewWidgetIntoTarget and dockWidgetsIntoTarget support 5-zone docking without leaving empty gaps', () => {
+  const initial = [
+    { id: 'p_exp', col: 0, row: 0, colSpan: 3, rowSpan: 6, widgetIds: ['w_exp'], activeWidgetId: 'w_exp' },
+    { id: 'p_ed', col: 3, row: 0, colSpan: 9, rowSpan: 6, widgetIds: ['w_ed'], activeWidgetId: 'w_ed' },
+  ];
+
+  // Dock a new widget into bottom of Code Editor
+  const afterNewBottom = dockNewWidgetIntoTarget({
+    panels: initial,
+    newPanelId: 'p_term',
+    widgetIds: ['w_term'],
+    targetPanelId: 'p_ed',
+    zone: 'bottom',
+  });
+  assert.equal(afterNewBottom.length, 3);
+  const edAfterNew = afterNewBottom.find((p) => p.id === 'p_ed')!;
+  const termAfterNew = afterNewBottom.find((p) => p.id === 'p_term')!;
+  assert.equal(edAfterNew.rowSpan + termAfterNew.rowSpan, 6);
+  assert.equal(edAfterNew.row + edAfterNew.rowSpan, termAfterNew.row);
+
+  // Move whole Explorer panel into Terminal as center-tab -> reclaims Explorer space for Editor + Terminal
+  const afterMerge = dockWidgetsIntoTarget({
+    panels: afterNewBottom,
+    sourcePanelId: 'p_exp',
+    widgetIds: ['w_exp'],
+    targetPanelId: 'p_term',
+    zone: 'center-tab',
+    newPanelId: 'p_unused',
+  });
+  assert.equal(afterMerge.length, 2);
+  const edMerged = afterMerge.find((p) => p.id === 'p_ed')!;
+  const termMerged = afterMerge.find((p) => p.id === 'p_term')!;
+  assert.equal(edMerged.col, 0);
+  assert.equal(edMerged.colSpan, 12);
+  assert.equal(termMerged.col, 0);
+  assert.equal(termMerged.colSpan, 12);
+  assert.deepEqual(termMerged.widgetIds, ['w_term', 'w_exp']);
+  assert.equal(termMerged.activeWidgetId, 'w_exp');
+});
+
+test('resizePanelEdge shifts shared horizontal and vertical seams cleanly and respects locked panels', () => {
+  const layout = [
+    { id: 'p_exp', col: 0, row: 0, colSpan: 3, rowSpan: 6, widgetIds: ['w_exp'], activeWidgetId: 'w_exp' },
+    { id: 'p_ed', col: 3, row: 0, colSpan: 9, rowSpan: 4, widgetIds: ['w_ed'], activeWidgetId: 'w_ed' },
+    { id: 'p_term', col: 3, row: 4, colSpan: 9, rowSpan: 2, widgetIds: ['w_term'], activeWidgetId: 'w_term' },
+  ];
+
+  // Resize Explorer's right edge (+2 cols): both Editor and Terminal shift right cleanly
+  const widened = resizePanelEdge(layout, {
+    panelId: 'p_exp',
+    edge: 'right',
+    delta: 2,
+  });
+  assert.equal(widened.find((p) => p.id === 'p_exp')!.colSpan, 5);
+  assert.equal(widened.find((p) => p.id === 'p_ed')!.col, 5);
+  assert.equal(widened.find((p) => p.id === 'p_ed')!.colSpan, 7);
+  assert.equal(widened.find((p) => p.id === 'p_term')!.col, 5);
+  assert.equal(widened.find((p) => p.id === 'p_term')!.colSpan, 7);
+
+  // Resize Terminal's top edge up (-1 row): Editor shrinks to 3, Terminal grows to 3
+  const tallerTerm = resizePanelEdge(widened, {
+    panelId: 'p_term',
+    edge: 'top',
+    delta: -1,
+  });
+  assert.equal(tallerTerm.find((p) => p.id === 'p_ed')!.rowSpan, 3);
+  assert.equal(tallerTerm.find((p) => p.id === 'p_term')!.row, 3);
+  assert.equal(tallerTerm.find((p) => p.id === 'p_term')!.rowSpan, 3);
+
+  // Respects locked panels
+  const lockedNoOp = resizePanelEdge(layout, {
+    panelId: 'p_exp',
+    edge: 'right',
+    delta: 2,
+    isPanelLocked: (p) => p.id === 'p_ed',
+  });
+  assert.equal(lockedNoOp.find((p) => p.id === 'p_exp')!.colSpan, 3);
+});
+
 

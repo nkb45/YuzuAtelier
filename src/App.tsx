@@ -60,6 +60,8 @@ import {
 } from './utils/connectionEngine';
 import {
   addPanelTiled,
+  dockNewWidgetIntoTarget,
+  DockZone,
   evaluateTestCaseVerdict,
   formatCppCode,
   generateRandomTestInput,
@@ -67,7 +69,6 @@ import {
   packPanelsTightly,
   RandomInputKind,
   reclaimSpaceOnClose,
-  resolveGridCollisions,
   summarizeOverallVerdict,
 } from './utils/cppUtils';
 import {
@@ -1058,32 +1059,81 @@ export default function App() {
   );
 
   const addWidgetToWorkspace = useCallback(
-    (type: WidgetTypeId, col?: number, row?: number, initialState?: Record<string, unknown>) => {
+    (
+      type: WidgetTypeId,
+      col?: number,
+      row?: number,
+      initialState?: Record<string, unknown>,
+      dockTarget?: { targetPanelId: string; zone: DockZone },
+      customDefId?: string
+    ) => {
       if (!activeProject) return;
+
+      const customDef = customDefId
+        ? settings.customWidgetDefs.find((d) => d.id === customDefId)
+        : undefined;
+
       const cat = getCatalogItem(type);
-      const instance = createWidgetInstance(type, initialState);
+      const instance: WidgetInstance = customDef
+        ? {
+            id: createId('w'),
+            type: 'custom-widget',
+            customDefId: customDef.id,
+            appearance: {
+              backgroundColor: '',
+              textColor: '',
+              borderColor: '',
+              borderWidth: 1,
+              borderRadius: 0,
+              opacity: 1,
+              shadow: 'none',
+              headerVisible: true,
+              headerMode: settings.defaultPanelHeaderMode,
+              title: customDef.name,
+              icon: customDef.icon,
+            },
+            state: {
+              content: customDef.defaultContent || '',
+              items: [],
+              ...(initialState || {}),
+            },
+          }
+        : createWidgetInstance(type, initialState);
+
+      const defaultColSpan = customDef?.defaultColSpan || cat.defaultColSpan;
+      const defaultRowSpan = customDef?.defaultRowSpan || cat.defaultRowSpan;
 
       updateActiveProject((p) => {
         let nextPanels: GridPanel[];
-        if (typeof col === 'number' && typeof row === 'number') {
-          const newPanel: GridPanel = {
-            id: createId('panel'),
-            col: Math.max(0, Math.min(12 - cat.defaultColSpan, col)),
-            row: Math.max(0, row),
-            colSpan: cat.defaultColSpan,
-            rowSpan: cat.defaultRowSpan,
+        if (dockTarget && p.workspace.panels.length > 0) {
+          nextPanels = dockNewWidgetIntoTarget({
+            panels: p.workspace.panels,
+            newPanelId: createId('panel'),
             widgetIds: [instance.id],
             activeWidgetId: instance.id,
-          };
-          nextPanels = resolveGridCollisions([...p.workspace.panels, newPanel], newPanel.id, 12);
+            targetPanelId: dockTarget.targetPanelId,
+            zone: dockTarget.zone,
+            totalCols: 12,
+          });
         } else {
+          const preferredPanel =
+            typeof col === 'number' && typeof row === 'number'
+              ? p.workspace.panels.find(
+                  (pl) =>
+                    col >= pl.col &&
+                    col < pl.col + pl.colSpan &&
+                    row >= pl.row &&
+                    row < pl.row + pl.rowSpan
+                )
+              : undefined;
           nextPanels = addPanelTiled(p.workspace.panels, {
             panelId: createId('panel'),
             widgetId: instance.id,
-            widgetType: type,
-            defaultColSpan: cat.defaultColSpan,
-            defaultRowSpan: cat.defaultRowSpan,
+            widgetType: instance.type,
+            defaultColSpan,
+            defaultRowSpan,
             totalCols: 12,
+            preferredTargetPanelId: preferredPanel?.id,
           });
         }
 
@@ -1097,16 +1147,24 @@ export default function App() {
         };
       });
 
+      const usageKey = customDef ? customDef.id : instance.type;
       updateGlobalSettings((s) => ({
         ...s,
-        widgetAddOrder: [...s.widgetAddOrder.filter((t) => t !== type), type],
+        widgetAddOrder: [...s.widgetAddOrder.filter((t) => t !== instance.type), instance.type],
         widgetUsageCounts: {
           ...s.widgetUsageCounts,
-          [type]: (s.widgetUsageCounts[type] || 0) + 1,
+          [usageKey]: (s.widgetUsageCounts[usageKey] || 0) + 1,
         },
       }));
     },
-    [activeProject, createWidgetInstance, updateActiveProject, updateGlobalSettings]
+    [
+      activeProject,
+      createWidgetInstance,
+      settings.customWidgetDefs,
+      settings.defaultPanelHeaderMode,
+      updateActiveProject,
+      updateGlobalSettings,
+    ]
   );
 
   const handleAddCustomWidget = useCallback(
@@ -2480,121 +2538,7 @@ export default function App() {
 
   return (
     <>
-      {showThemeStore ? (
-        <ThemeStoreView
-          settings={settings}
-          previewTheme={previewTheme}
-          returnLabel={activeProject ? `Back to ${activeProject.name}` : 'Back to Home'}
-          onBack={() => setShowThemeStore(false)}
-          onStartPreview={(t) => setPreviewTheme(t)}
-          onCancelPreview={() => setPreviewTheme(null)}
-          onApplyTheme={(t) => {
-            setPreviewTheme(null);
-            updateGlobalSettings((s) => ({
-              ...s,
-              theme: t.id,
-              installedThemeIds: s.installedThemeIds.includes(t.id)
-                ? s.installedThemeIds
-                : [...s.installedThemeIds, t.id],
-            }));
-            showNotice('ok', `Applied theme "${t.name}".`);
-          }}
-          onInstallTheme={(themeId) => {
-            updateGlobalSettings((s) => ({
-              ...s,
-              installedThemeIds: s.installedThemeIds.includes(themeId)
-                ? s.installedThemeIds
-                : [...s.installedThemeIds, themeId],
-            }));
-            showNotice('ok', 'Theme installed.');
-          }}
-          onToggleFavorite={(themeId) => {
-            updateGlobalSettings((s) => ({
-              ...s,
-              favoriteThemeIds: s.favoriteThemeIds.includes(themeId)
-                ? s.favoriteThemeIds.filter((id) => id !== themeId)
-                : [...s.favoriteThemeIds, themeId],
-            }));
-          }}
-          onSaveCustomTheme={(customTheme, applyImmediately) => {
-            const cleaned: ThemeDefinition = {
-              ...customTheme,
-              origin: 'custom',
-              updatedAt: new Date().toISOString().slice(0, 10),
-            };
-            if (applyImmediately) setPreviewTheme(null);
-            updateGlobalSettings((s) => {
-              const exists = s.customThemes.some((t) => t.id === cleaned.id);
-              const nextCustom = exists
-                ? s.customThemes.map((t) => (t.id === cleaned.id ? cleaned : t))
-                : [cleaned, ...s.customThemes];
-              return {
-                ...s,
-                customThemes: nextCustom,
-                installedThemeIds: s.installedThemeIds.includes(cleaned.id)
-                  ? s.installedThemeIds
-                  : [...s.installedThemeIds, cleaned.id],
-                theme: applyImmediately ? cleaned.id : s.theme,
-              };
-            });
-            showNotice(
-              'ok',
-              applyImmediately
-                ? `Saved & applied "${cleaned.name}".`
-                : `Saved custom theme "${cleaned.name}".`
-            );
-          }}
-          onDeleteCustomTheme={(themeId) => {
-            updateGlobalSettings((s) => ({
-              ...s,
-              customThemes: s.customThemes.filter((t) => t.id !== themeId),
-              installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
-              favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
-              theme: s.theme === themeId ? 'yuzu-light' : s.theme,
-            }));
-            showNotice('ok', 'Custom theme deleted.');
-          }}
-          onImportTheme={(importedTheme) => {
-            updateGlobalSettings((s) => {
-              if (importedTheme.origin === 'community') {
-                const exists = s.communityThemes.some((t) => t.id === importedTheme.id);
-                return {
-                  ...s,
-                  communityThemes: exists
-                    ? s.communityThemes.map((t) => (t.id === importedTheme.id ? importedTheme : t))
-                    : [importedTheme, ...s.communityThemes],
-                  installedThemeIds: s.installedThemeIds.includes(importedTheme.id)
-                    ? s.installedThemeIds
-                    : [...s.installedThemeIds, importedTheme.id],
-                };
-              }
-              const asCustom: ThemeDefinition = { ...importedTheme, origin: 'custom' };
-              const exists = s.customThemes.some((t) => t.id === asCustom.id);
-              return {
-                ...s,
-                customThemes: exists
-                  ? s.customThemes.map((t) => (t.id === asCustom.id ? asCustom : t))
-                  : [asCustom, ...s.customThemes],
-                installedThemeIds: s.installedThemeIds.includes(asCustom.id)
-                  ? s.installedThemeIds
-                  : [...s.installedThemeIds, asCustom.id],
-              };
-            });
-            showNotice('ok', `Imported theme "${importedTheme.name}".`);
-          }}
-          onDeleteCommunityTheme={(themeId) => {
-            updateGlobalSettings((s) => ({
-              ...s,
-              communityThemes: s.communityThemes.filter((t) => t.id !== themeId),
-              installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
-              favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
-              theme: s.theme === themeId ? 'yuzu-light' : s.theme,
-            }));
-            showNotice('ok', 'Imported community theme removed.');
-          }}
-          onNotice={showNotice}
-        />
-      ) : !activeProject || !ideContext ? (
+      {!activeProject || !ideContext ? (
         <HomeView
           projects={projects}
           settings={settings}
@@ -2676,7 +2620,7 @@ export default function App() {
                 {showConnectionEditor ? (
                   <ConnectionEditorView
                     embedded
-                    graph={activeProject.connectionGraph || createDefaultConnectionGraph()}
+                    graph={activeProject.connectionGraph}
                     workspaceWidgets={activeProject.workspace.widgets}
                     templates={settings.connectionTemplates || []}
                     nodeInputs={connectionNodeInputs}
@@ -2738,7 +2682,9 @@ export default function App() {
                         );
                       }
                     }}
-                    onAddWidgetAt={(type, col, row) => addWidgetToWorkspace(type, col, row)}
+                    onAddWidgetAt={(type, col, row, dockTarget, customDefId) =>
+                      addWidgetToWorkspace(type, col, row, undefined, dockTarget, customDefId)
+                    }
                     onOpenWidgetSettings={(wId) => {
                       setSettingsPanelWidgetId(wId);
                       setShowWidgetSettingsPanel(true);
@@ -2914,6 +2860,123 @@ export default function App() {
         onEmptyTrash={() => void handleEmptyTrash()}
         onResetAllData={() => void handleResetAllLocalData()}
       />
+
+      {/* Right-Side Slide-In Theme Store Drawer */}
+      {showThemeStore && (
+        <ThemeStoreView
+          settings={settings}
+          previewTheme={previewTheme}
+          returnLabel={activeProject ? `Back to ${activeProject.name}` : 'Back to Home'}
+          onBack={() => setShowThemeStore(false)}
+          onStartPreview={(t) => setPreviewTheme(t)}
+          onCancelPreview={() => setPreviewTheme(null)}
+          onApplyTheme={(t) => {
+            setPreviewTheme(null);
+            updateGlobalSettings((s) => ({
+              ...s,
+              theme: t.id,
+              installedThemeIds: s.installedThemeIds.includes(t.id)
+                ? s.installedThemeIds
+                : [...s.installedThemeIds, t.id],
+            }));
+            showNotice('ok', `Applied theme "${t.name}".`);
+          }}
+          onInstallTheme={(themeId) => {
+            updateGlobalSettings((s) => ({
+              ...s,
+              installedThemeIds: s.installedThemeIds.includes(themeId)
+                ? s.installedThemeIds
+                : [...s.installedThemeIds, themeId],
+            }));
+            showNotice('ok', 'Theme installed.');
+          }}
+          onToggleFavorite={(themeId) => {
+            updateGlobalSettings((s) => ({
+              ...s,
+              favoriteThemeIds: s.favoriteThemeIds.includes(themeId)
+                ? s.favoriteThemeIds.filter((id) => id !== themeId)
+                : [...s.favoriteThemeIds, themeId],
+            }));
+          }}
+          onSaveCustomTheme={(customTheme, applyImmediately) => {
+            const cleaned: ThemeDefinition = {
+              ...customTheme,
+              origin: 'custom',
+              updatedAt: new Date().toISOString().slice(0, 10),
+            };
+            if (applyImmediately) setPreviewTheme(null);
+            updateGlobalSettings((s) => {
+              const exists = s.customThemes.some((t) => t.id === cleaned.id);
+              const nextCustom = exists
+                ? s.customThemes.map((t) => (t.id === cleaned.id ? cleaned : t))
+                : [cleaned, ...s.customThemes];
+              return {
+                ...s,
+                customThemes: nextCustom,
+                installedThemeIds: s.installedThemeIds.includes(cleaned.id)
+                  ? s.installedThemeIds
+                  : [...s.installedThemeIds, cleaned.id],
+                theme: applyImmediately ? cleaned.id : s.theme,
+              };
+            });
+            showNotice(
+              'ok',
+              applyImmediately
+                ? `Saved & applied "${cleaned.name}".`
+                : `Saved custom theme "${cleaned.name}".`
+            );
+          }}
+          onDeleteCustomTheme={(themeId) => {
+            updateGlobalSettings((s) => ({
+              ...s,
+              customThemes: s.customThemes.filter((t) => t.id !== themeId),
+              installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
+              favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
+              theme: s.theme === themeId ? 'yuzu-light' : s.theme,
+            }));
+            showNotice('ok', 'Custom theme deleted.');
+          }}
+          onImportTheme={(importedTheme) => {
+            updateGlobalSettings((s) => {
+              if (importedTheme.origin === 'community') {
+                const exists = s.communityThemes.some((t) => t.id === importedTheme.id);
+                return {
+                  ...s,
+                  communityThemes: exists
+                    ? s.communityThemes.map((t) => (t.id === importedTheme.id ? importedTheme : t))
+                    : [importedTheme, ...s.communityThemes],
+                  installedThemeIds: s.installedThemeIds.includes(importedTheme.id)
+                    ? s.installedThemeIds
+                    : [...s.installedThemeIds, importedTheme.id],
+                };
+              }
+              const asCustom: ThemeDefinition = { ...importedTheme, origin: 'custom' };
+              const exists = s.customThemes.some((t) => t.id === asCustom.id);
+              return {
+                ...s,
+                customThemes: exists
+                  ? s.customThemes.map((t) => (t.id === asCustom.id ? asCustom : t))
+                  : [asCustom, ...s.customThemes],
+                installedThemeIds: s.installedThemeIds.includes(asCustom.id)
+                  ? s.installedThemeIds
+                  : [...s.installedThemeIds, asCustom.id],
+              };
+            });
+            showNotice('ok', `Imported theme "${importedTheme.name}".`);
+          }}
+          onDeleteCommunityTheme={(themeId) => {
+            updateGlobalSettings((s) => ({
+              ...s,
+              communityThemes: s.communityThemes.filter((t) => t.id !== themeId),
+              installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
+              favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
+              theme: s.theme === themeId ? 'yuzu-light' : s.theme,
+            }));
+            showNotice('ok', 'Imported community theme removed.');
+          }}
+          onNotice={showNotice}
+        />
+      )}
 
       {/* Backup Import Overwrite Confirmation Modal */}
       {pendingImportBackup && (

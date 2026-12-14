@@ -126,7 +126,7 @@ export function IdeTopBar({
 
   return (
     <header
-      className="h-12 px-3 border-b flex items-center justify-between gap-3 shrink-0 select-none backdrop-blur-md"
+      className="relative z-30 h-12 px-3 border-b flex items-center justify-between gap-3 shrink-0 select-none backdrop-blur-md"
       style={{
         backgroundColor: 'var(--yuzu-glass-header)',
         borderColor: 'var(--yuzu-hairline)',
@@ -134,7 +134,7 @@ export function IdeTopBar({
       }}
     >
       {/* Left Zone: Home, Brand, Project Switcher & Active File Breadcrumb */}
-      <div className="flex items-center gap-1 min-w-0">
+      <div className="flex items-center gap-1.5 min-w-0">
         <Tooltip content="Back to Home" side="bottom">
           <button
             type="button"
@@ -147,15 +147,15 @@ export function IdeTopBar({
           </button>
         </Tooltip>
 
-        <div className="hidden sm:inline-flex items-center shrink-0 dark:bg-[#FAF7EE] dark:px-1.5 dark:py-0.5 rounded">
+        <div className="inline-flex items-center shrink-0 dark:bg-[#FAF7EE] dark:px-2 dark:py-0.5 rounded-md">
           <img
             src="/assets/aistudio/yuzucode-logo__1__20246843.png"
             alt="YuzuCode"
-            className="h-4 w-auto object-contain block"
+            className="h-6 sm:h-7 w-auto object-contain block"
           />
         </div>
 
-        <span className="hidden sm:inline-block mx-1 text-xs shrink-0" style={{ color: 'var(--yuzu-text-subtle)' }} aria-hidden="true">/</span>
+        <span className="hidden sm:inline-block mx-0.5 text-xs shrink-0" style={{ color: 'var(--yuzu-text-subtle)' }} aria-hidden="true">/</span>
 
         <Dropdown
           align="left"

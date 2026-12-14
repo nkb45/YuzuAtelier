@@ -230,7 +230,7 @@ export function HomeView({
     >
       {/* Top Bar — Ultra-Slim 3-Zone Focus Studio Header */}
       <header
-        className="h-13 px-4 md:px-10 border-b flex items-center justify-between gap-6 shrink-0 backdrop-blur-md"
+        className="relative z-30 h-14 px-4 md:px-10 border-b flex items-center justify-between gap-6 shrink-0 backdrop-blur-md"
         style={{
           backgroundColor: 'var(--yuzu-glass-header)',
           borderColor: 'var(--yuzu-hairline)',
@@ -238,11 +238,11 @@ export function HomeView({
       >
         {/* Zone 1: Brand Wordmark */}
         <div className="flex items-center shrink-0">
-          <div className="dark:bg-[#FAF7EE] dark:px-2 dark:py-0.5 rounded-md flex items-center">
+          <div className="dark:bg-[#FAF7EE] dark:px-2.5 dark:py-1 rounded-lg flex items-center">
             <img
               src="/assets/aistudio/yuzucode-logo__1__20246843.png"
               alt="YuzuCode"
-              className="h-6 w-auto object-contain block"
+              className="h-9 sm:h-10 w-auto object-contain block"
             />
           </div>
         </div>

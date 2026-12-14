@@ -505,4 +505,27 @@ test('16, 17 & 18: Template missing-widget detection, instantiation, JSON import
     assert.equal(parsed.template.name, autoTestTpl.name);
     assert.equal(parsed.template.connections.length, autoTestTpl.connections.length);
   }
+
+  // Raw ProjectConnectionGraph JSON conversion
+  const rawGraphParsed = validateTemplateImportJson(JSON.parse(JSON.stringify(applied.graph)));
+  assert.equal(rawGraphParsed.valid, true);
+  if (rawGraphParsed.valid) {
+    assert.equal(rawGraphParsed.template.nodes.length, applied.graph.nodes.length);
+    assert.equal(rawGraphParsed.template.connections.length, applied.graph.connections.length);
+  }
+
+  // Malformed node / unknown widgetType rejected cleanly
+  const badWidgetTpl = validateTemplateImportJson({
+    name: 'Broken',
+    nodes: [{ key: 'a', kind: 'widget', widgetType: 'nonexistent-widget', title: 'Bad', x: 0, y: 0 }],
+    connections: [],
+  });
+  assert.equal(badWidgetTpl.valid, false);
+
+  const nullNodeTpl = validateTemplateImportJson({
+    name: 'Broken Null',
+    nodes: [null],
+    connections: [],
+  });
+  assert.equal(nullNodeTpl.valid, false);
 });

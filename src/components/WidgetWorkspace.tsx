@@ -29,6 +29,11 @@ import {
   WorkspaceLayout,
 } from '../types';
 import { IconResolver, SELECTABLE_ICONS } from './IconResolver';
+import {
+  DockZone,
+  dockWidgetsIntoTarget,
+  resizePanelEdge,
+} from '../utils/cppUtils';
 
 interface WidgetWorkspaceProps {
   workspace: WorkspaceLayout;
@@ -37,15 +42,19 @@ interface WidgetWorkspaceProps {
   showSettingsPanel: boolean;
   onOpenStore: () => void;
   onUpdateWorkspace: (next: WorkspaceLayout) => void;
-  onAddWidgetAt: (type: WidgetTypeId, col?: number, row?: number) => void;
+  onAddWidgetAt: (
+    type: WidgetTypeId,
+    col?: number,
+    row?: number,
+    dockTarget?: { targetPanelId: string; zone: DockZone },
+    customDefId?: string
+  ) => void;
   onOpenWidgetSettings: (widgetId: string) => void;
   onCloseSettingsPanel: () => void;
   onDuplicateWidget: (widgetId: string) => void;
   onCloseWidget: (widgetId: string) => void;
   renderWidgetBody: (widget: WidgetInstance) => React.ReactNode;
 }
-
-type DockZone = 'left' | 'right' | 'top' | 'bottom' | 'center-tab';
 
 const SHADOW_MAP: Record<WidgetAppearance['shadow'], string> = {
   none: 'none',
@@ -116,24 +125,26 @@ export function WidgetWorkspace({
 
   const [resizingState, setResizingState] = useState<{
     panelId: string;
+    edges: Array<'left' | 'right' | 'top' | 'bottom'>;
     startX: number;
     startY: number;
-    origColSpan: number;
-    origRowSpan: number;
-  } | null>(null);
-
-  const [movingState, setMovingState] = useState<{
-    panelId: string;
-    startX: number;
-    startY: number;
-    origCol: number;
-    origRow: number;
+    snapshotPanels: GridPanel[];
   } | null>(null);
 
   useEffect(() => {
     const close = () => setContextMenu(null);
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
+  }, []);
+
+  useEffect(() => {
+    const clearDock = () => setDockHover(null);
+    window.addEventListener('dragend', clearDock);
+    window.addEventListener('drop', clearDock);
+    return () => {
+      window.removeEventListener('dragend', clearDock);
+      window.removeEventListener('drop', clearDock);
+    };
   }, []);
 
   // Esc closes Widget Settings Drawer or Restores Maximized Panel
@@ -155,81 +166,110 @@ export function WidgetWorkspace({
   const maxRow = Math.max(1, workspace.panels.reduce((acc, p) => Math.max(acc, p.row + p.rowSpan), 0));
 
   useEffect(() => {
-    if (!resizingState && !movingState) return;
+    if (!resizingState) return;
+
+    const snapMaxRow = Math.max(
+      1,
+      resizingState.snapshotPanels.reduce((acc, p) => Math.max(acc, p.row + p.rowSpan), 0)
+    );
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
+    if (resizingState.edges.length === 2) {
+      document.body.style.cursor = 'nwse-resize';
+    } else if (resizingState.edges[0] === 'left' || resizingState.edges[0] === 'right') {
+      document.body.style.cursor = 'ew-resize';
+    } else {
+      document.body.style.cursor = 'ns-resize';
+    }
+
+    const isPanelLocked = (p: GridPanel) => {
+      const aw = workspace.widgets[p.activeWidgetId] || workspace.widgets[p.widgetIds[0]];
+      return Boolean(aw?.appearance.locked);
+    };
+
+    const getMinSpans = (p: GridPanel) => {
+      const aw = workspace.widgets[p.activeWidgetId] || workspace.widgets[p.widgetIds[0]];
+      const cat = aw ? getCatalogItem(aw.type) : null;
+      return {
+        minColSpan: cat?.minColSpan ?? 2,
+        minRowSpan: cat?.minRowSpan ?? 2,
+      };
+    };
 
     const handleMove = (e: MouseEvent) => {
       const container = gridRef.current;
       if (!container) return;
       const rect = container.getBoundingClientRect();
-      const colWidth = Math.max(40, rect.width / 12);
+      const colWidth = Math.max(36, rect.width / 12);
       const rowStep =
-        workspace.panels.length > 0
-          ? Math.max(32, (rect.height - Math.max(0, maxRow - 1) * workspace.gridGap) / maxRow + workspace.gridGap)
+        resizingState.snapshotPanels.length > 0
+          ? Math.max(
+              28,
+              (rect.height - Math.max(0, snapMaxRow - 1) * workspace.gridGap) / snapMaxRow +
+                workspace.gridGap
+            )
           : workspace.rowHeight + workspace.gridGap;
 
-      if (resizingState) {
-        const dx = e.clientX - resizingState.startX;
-        const dy = e.clientY - resizingState.startY;
-        const deltaCols = Math.round(dx / colWidth);
-        const deltaRows = Math.round(dy / rowStep);
+      const dx = e.clientX - resizingState.startX;
+      const dy = e.clientY - resizingState.startY;
+      const deltaCols = Math.round(dx / colWidth);
+      const deltaRows = Math.round(dy / rowStep);
 
-        const targetPanel = workspace.panels.find((p) => p.id === resizingState.panelId);
-        if (!targetPanel) return;
-        const activeWidget = workspace.widgets[targetPanel.activeWidgetId];
-        if (activeWidget?.appearance.locked) return;
-        const cat = activeWidget ? getCatalogItem(activeWidget.type) : null;
-        const minC = cat?.minColSpan ?? 2;
-        const minR = cat?.minRowSpan ?? 2;
+      const anchorSnap = resizingState.snapshotPanels.find((p) => p.id === resizingState.panelId);
+      if (!anchorSnap) return;
+      const { minColSpan, minRowSpan } = getMinSpans(anchorSnap);
 
-        const nextColSpan = Math.max(minC, Math.min(12 - targetPanel.col, resizingState.origColSpan + deltaCols));
-        const nextRowSpan = Math.max(minR, Math.min(16, resizingState.origRowSpan + deltaRows));
-
-        if (nextColSpan !== targetPanel.colSpan || nextRowSpan !== targetPanel.rowSpan) {
-          onUpdateWorkspace({
-            ...workspace,
-            panels: workspace.panels.map((p) =>
-              p.id === targetPanel.id ? { ...p, colSpan: nextColSpan, rowSpan: nextRowSpan } : p
-            ),
+      let nextPanels = resizingState.snapshotPanels;
+      for (const edge of resizingState.edges) {
+        const delta = edge === 'left' || edge === 'right' ? deltaCols : deltaRows;
+        if (delta !== 0) {
+          nextPanels = resizePanelEdge(nextPanels, {
+            panelId: resizingState.panelId,
+            edge,
+            delta,
+            minColSpan: Math.max(2, minColSpan),
+            minRowSpan: Math.max(2, minRowSpan),
+            isPanelLocked,
           });
         }
       }
 
-      if (movingState) {
-        const dx = e.clientX - movingState.startX;
-        const dy = e.clientY - movingState.startY;
-        const deltaCols = Math.round(dx / colWidth);
-        const deltaRows = Math.round(dy / rowStep);
-        const targetPanel = workspace.panels.find((p) => p.id === movingState.panelId);
-        if (!targetPanel) return;
-        const activeWidget = workspace.widgets[targetPanel.activeWidgetId];
-        if (activeWidget?.appearance.locked) return;
+      const changed =
+        nextPanels.length !== workspace.panels.length ||
+        nextPanels.some((np, idx) => {
+          const cp = workspace.panels[idx];
+          return (
+            !cp ||
+            np.id !== cp.id ||
+            np.col !== cp.col ||
+            np.row !== cp.row ||
+            np.colSpan !== cp.colSpan ||
+            np.rowSpan !== cp.rowSpan
+          );
+        });
 
-        const nextCol = Math.max(0, Math.min(12 - targetPanel.colSpan, movingState.origCol + deltaCols));
-        const nextRow = Math.max(0, movingState.origRow + deltaRows);
-
-        if (nextCol !== targetPanel.col || nextRow !== targetPanel.row) {
-          onUpdateWorkspace({
-            ...workspace,
-            panels: workspace.panels.map((p) =>
-              p.id === targetPanel.id ? { ...p, col: nextCol, row: nextRow } : p
-            ),
-          });
-        }
+      if (changed) {
+        onUpdateWorkspace({
+          ...workspace,
+          panels: nextPanels,
+        });
       }
     };
 
     const handleUp = () => {
       setResizingState(null);
-      setMovingState(null);
     };
 
     window.addEventListener('mousemove', handleMove);
     window.addEventListener('mouseup', handleUp);
     return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('mouseup', handleUp);
     };
-  }, [resizingState, movingState, workspace, maxRow, onUpdateWorkspace]);
+  }, [resizingState, workspace, onUpdateWorkspace]);
 
   const computeDockZone = (e: React.DragEvent<HTMLElement>): DockZone => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -264,135 +304,45 @@ export function WidgetWorkspace({
     });
   };
 
-  const handleDockWidgetToTarget = (
+  const handleDockWidgetsToTarget = (
     sourcePanelId: string,
-    widgetId: string,
+    widgetIds: string[],
     targetPanelId: string,
-    zone: DockZone
+    zone: DockZone,
+    activeWidgetId?: string
   ) => {
-    if (sourcePanelId === targetPanelId && zone === 'center-tab') return;
-    const srcPanel = workspace.panels.find((p) => p.id === sourcePanelId);
-    const targetPanel = workspace.panels.find((p) => p.id === targetPanelId);
-    if (!srcPanel || !targetPanel) return;
-
-    if (zone === 'center-tab') {
-      const nextPanels: GridPanel[] = [];
-      for (const p of workspace.panels) {
-        if (p.id === sourcePanelId) {
-          const remaining = p.widgetIds.filter((id) => id !== widgetId);
-          if (remaining.length > 0) {
-            nextPanels.push({
-              ...p,
-              widgetIds: remaining,
-              activeWidgetId: p.activeWidgetId === widgetId ? remaining[0] : p.activeWidgetId,
-            });
-          }
-        } else if (p.id === targetPanelId) {
-          const updatedIds = p.widgetIds.includes(widgetId) ? p.widgetIds : [...p.widgetIds, widgetId];
-          nextPanels.push({
-            ...p,
-            widgetIds: updatedIds,
-            activeWidgetId: widgetId,
-          });
-        } else {
-          nextPanels.push(p);
-        }
-      }
+    const nextPanels = dockWidgetsIntoTarget({
+      panels: workspace.panels,
+      sourcePanelId,
+      widgetIds,
+      activeWidgetId,
+      targetPanelId,
+      zone,
+      newPanelId: `panel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      totalCols: 12,
+    });
+    if (nextPanels !== workspace.panels) {
       onUpdateWorkspace({ ...workspace, panels: nextPanels });
-      return;
     }
+  };
 
-    // 4-Edge Split Docking (left / right / top / bottom)
-    if (sourcePanelId === targetPanelId && srcPanel.widgetIds.length <= 1) return;
-
-    let basePanels = workspace.panels
-      .map((p) => {
-        if (p.id !== sourcePanelId) return p;
-        const remaining = p.widgetIds.filter((id) => id !== widgetId);
-        return remaining.length > 0
-          ? {
-              ...p,
-              widgetIds: remaining,
-              activeWidgetId: p.activeWidgetId === widgetId ? remaining[0] : p.activeWidgetId,
-            }
-          : null;
-      })
-      .filter((p): p is GridPanel => Boolean(p));
-
-    const updatedTarget = basePanels.find((p) => p.id === targetPanelId);
-    if (!updatedTarget) return;
-
-    let createdPanel: GridPanel;
-    let modifiedTarget = { ...updatedTarget };
-
-    if ((zone === 'left' || zone === 'right') && updatedTarget.colSpan >= 4) {
-      const half = Math.floor(updatedTarget.colSpan / 2);
-      const rest = updatedTarget.colSpan - half;
-      if (zone === 'left') {
-        createdPanel = {
-          id: `panel_${Date.now().toString(36)}`,
-          col: updatedTarget.col,
-          row: updatedTarget.row,
-          colSpan: half,
-          rowSpan: updatedTarget.rowSpan,
-          widgetIds: [widgetId],
-          activeWidgetId: widgetId,
-        };
-        modifiedTarget = { ...updatedTarget, col: updatedTarget.col + half, colSpan: rest };
-      } else {
-        createdPanel = {
-          id: `panel_${Date.now().toString(36)}`,
-          col: updatedTarget.col + half,
-          row: updatedTarget.row,
-          colSpan: rest,
-          rowSpan: updatedTarget.rowSpan,
-          widgetIds: [widgetId],
-          activeWidgetId: widgetId,
-        };
-        modifiedTarget = { ...updatedTarget, colSpan: half };
+  const parseNewWidgetTransfer = (raw: string): { type: WidgetTypeId; customDefId?: string } | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed) as { kind?: string; customDefId?: string; type?: WidgetTypeId };
+        if (parsed.kind === 'custom' && parsed.customDefId) {
+          return { type: 'custom-widget', customDefId: parsed.customDefId };
+        }
+        if (parsed.type) {
+          return { type: parsed.type, customDefId: parsed.customDefId };
+        }
+      } catch {
+        return null;
       }
-    } else if ((zone === 'top' || zone === 'bottom') && updatedTarget.rowSpan >= 4) {
-      const topH = Math.floor(updatedTarget.rowSpan / 2);
-      const botH = updatedTarget.rowSpan - topH;
-      if (zone === 'top') {
-        createdPanel = {
-          id: `panel_${Date.now().toString(36)}`,
-          col: updatedTarget.col,
-          row: updatedTarget.row,
-          colSpan: updatedTarget.colSpan,
-          rowSpan: topH,
-          widgetIds: [widgetId],
-          activeWidgetId: widgetId,
-        };
-        modifiedTarget = { ...updatedTarget, row: updatedTarget.row + topH, rowSpan: botH };
-      } else {
-        createdPanel = {
-          id: `panel_${Date.now().toString(36)}`,
-          col: updatedTarget.col,
-          row: updatedTarget.row + topH,
-          colSpan: updatedTarget.colSpan,
-          rowSpan: botH,
-          widgetIds: [widgetId],
-          activeWidgetId: widgetId,
-        };
-        modifiedTarget = { ...updatedTarget, rowSpan: topH };
-      }
-    } else {
-      // Fallback if target is already minimum size: stack below cleanly
-      const nextR = basePanels.reduce((acc, p) => Math.max(acc, p.row + p.rowSpan), 0);
-      createdPanel = {
-        id: `panel_${Date.now().toString(36)}`,
-        col: updatedTarget.col,
-        row: nextR,
-        colSpan: updatedTarget.colSpan,
-        rowSpan: Math.max(2, updatedTarget.rowSpan),
-        widgetIds: [widgetId],
-        activeWidgetId: widgetId,
-      };
     }
-
-    basePanels = basePanels.map((p) => (p.id === targetPanelId ? modifiedTarget : p)).concat(createdPanel);
-    onUpdateWorkspace({ ...workspace, panels: basePanels });
+    return { type: trimmed as WidgetTypeId };
   };
 
   const handleReorderTab = (panelId: string, widgetId: string, dir: -1 | 1) => {
@@ -626,33 +576,71 @@ export function WidgetWorkspace({
           });
         }}
         onDragOver={(e) => {
+          if (isMaxOverlay || isNarrowViewport) return;
           if (
             e.dataTransfer.types.includes('application/x-yuzucode-widget-tab') ||
-            e.dataTransfer.types.includes('application/x-yuzucode-panel-move')
+            e.dataTransfer.types.includes('application/x-yuzucode-panel-move') ||
+            e.dataTransfer.types.includes('application/x-yuzucode-new-widget')
           ) {
             e.preventDefault();
+            e.stopPropagation();
             const zone = computeDockZone(e);
             if (dockHover?.panelId !== panel.id || dockHover.zone !== zone) {
               setDockHover({ panelId: panel.id, zone });
             }
           }
         }}
-        onDragLeave={() => {
+        onDragLeave={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
           if (dockHover?.panelId === panel.id) setDockHover(null);
         }}
         onDrop={(e) => {
           const zone = computeDockZone(e);
           setDockHover(null);
+
+          const newWidgetRaw = e.dataTransfer.getData('application/x-yuzucode-new-widget');
+          if (newWidgetRaw) {
+            const parsedNew = parseNewWidgetTransfer(newWidgetRaw);
+            if (parsedNew) {
+              e.preventDefault();
+              e.stopPropagation();
+              onAddWidgetAt(
+                parsedNew.type,
+                panel.col,
+                panel.row,
+                { targetPanelId: panel.id, zone },
+                parsedNew.customDefId
+              );
+              return;
+            }
+          }
+
           const raw =
             e.dataTransfer.getData('application/x-yuzucode-widget-tab') ||
             e.dataTransfer.getData('application/x-yuzucode-panel-move');
           if (!raw) return;
           try {
-            const parsed = JSON.parse(raw) as { sourcePanelId: string; widgetId: string };
-            if (parsed.widgetId && parsed.sourcePanelId) {
+            const parsed = JSON.parse(raw) as {
+              sourcePanelId?: string;
+              widgetIds?: string[];
+              widgetId?: string;
+              activeWidgetId?: string;
+            };
+            const ids = Array.isArray(parsed.widgetIds)
+              ? parsed.widgetIds
+              : parsed.widgetId
+              ? [parsed.widgetId]
+              : [];
+            if (parsed.sourcePanelId && ids.length > 0) {
               e.preventDefault();
               e.stopPropagation();
-              handleDockWidgetToTarget(parsed.sourcePanelId, parsed.widgetId, panel.id, zone);
+              handleDockWidgetsToTarget(
+                parsed.sourcePanelId,
+                ids,
+                panel.id,
+                zone,
+                parsed.activeWidgetId
+              );
             }
           } catch {
             // ignore
@@ -708,16 +696,26 @@ export function WidgetWorkspace({
         {/* Panel Header / Tab Bar */}
         {app.headerVisible ? (
           <div
-            onMouseDown={(e) => {
-              if (!editMode || isLocked || isMaxOverlay) return;
-              if ((e.target as HTMLElement).closest('button')) return;
-              setMovingState({
-                panelId: panel.id,
-                startX: e.clientX,
-                startY: e.clientY,
-                origCol: panel.col,
-                origRow: panel.row,
-              });
+            draggable={!isLocked && !isMaxOverlay && !isNarrowViewport}
+            title={!isLocked && !isMaxOverlay && !isNarrowViewport ? 'Drag header to dock into Left / Right / Top / Bottom / Tab zones' : undefined}
+            onDragStart={(e) => {
+              if (isLocked || isMaxOverlay || isNarrowViewport) {
+                e.preventDefault();
+                return;
+              }
+              if ((e.target as HTMLElement).closest('[data-no-drag="true"]')) {
+                e.preventDefault();
+                return;
+              }
+              e.dataTransfer.setData(
+                'application/x-yuzucode-panel-move',
+                JSON.stringify({
+                  sourcePanelId: panel.id,
+                  widgetIds: panel.widgetIds,
+                  activeWidgetId: activeWidget.id,
+                })
+              );
+              e.dataTransfer.effectAllowed = 'move';
             }}
             className={`border-b flex items-center justify-between gap-2 shrink-0 select-none ${
               headerMode === 'compact'
@@ -725,28 +723,21 @@ export function WidgetWorkspace({
                 : headerMode === 'minimal'
                 ? 'px-2.5 py-0.5 min-h-[28px]'
                 : 'px-3 py-0.5 min-h-[34px]'
-            } ${editMode && !isLocked ? 'cursor-grab active:cursor-grabbing' : ''}`}
+            } ${!isLocked && !isMaxOverlay && !isNarrowViewport ? 'cursor-grab active:cursor-grabbing' : ''}`}
             style={{
               backgroundColor: 'var(--yuzu-header-bg)',
               borderColor: app.borderColor || 'var(--yuzu-hairline)',
             }}
           >
             <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
-              {editMode && !isLocked && (
+              {!isLocked && !isMaxOverlay && !isNarrowViewport && (
                 <span
-                  draggable
-                  title="Drag to 5-Zone Dock into another panel"
-                  onDragStart={(e) => {
-                    e.stopPropagation();
-                    e.dataTransfer.setData(
-                      'application/x-yuzucode-panel-move',
-                      JSON.stringify({ sourcePanelId: panel.id, widgetId: activeWidget.id })
-                    );
-                    e.dataTransfer.effectAllowed = 'move';
-                  }}
-                  className="p-0.5 cursor-grab shrink-0 opacity-60 hover:opacity-100"
+                  className={`p-0.5 shrink-0 transition-opacity ${
+                    editMode ? 'opacity-75' : 'opacity-30 group-hover:opacity-80'
+                  }`}
+                  aria-hidden="true"
                 >
-                  <GripHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                  <GripHorizontal className="w-3.5 h-3.5" />
                 </span>
               )}
 
@@ -757,11 +748,16 @@ export function WidgetWorkspace({
                 return (
                   <div
                     key={w.id}
-                    draggable={!w.appearance.locked}
+                    draggable={!w.appearance.locked && !isMaxOverlay && !isNarrowViewport}
                     onDragStart={(e) => {
+                      e.stopPropagation();
                       e.dataTransfer.setData(
                         'application/x-yuzucode-widget-tab',
-                        JSON.stringify({ sourcePanelId: panel.id, widgetId: w.id })
+                        JSON.stringify({
+                          sourcePanelId: panel.id,
+                          widgetIds: [w.id],
+                          activeWidgetId: w.id,
+                        })
                       );
                       e.dataTransfer.effectAllowed = 'move';
                     }}
@@ -817,6 +813,7 @@ export function WidgetWorkspace({
             </div>
 
             <div
+              data-no-drag="true"
               className={`flex items-center gap-0.5 shrink-0 transition-opacity ${
                 editMode || isMaxOverlay
                   ? 'opacity-70 group-hover:opacity-100 focus-within:opacity-100'
@@ -908,27 +905,111 @@ export function WidgetWorkspace({
           <div className="flex-1 min-h-0 overflow-hidden">{renderWidgetBody(activeWidget)}</div>
         )}
 
-        {/* Resize Corner Handle */}
-        {editMode && !isLocked && !isMaxOverlay && !isMinimized && (
-          <div
-            role="separator"
-            aria-label={`Resize ${activeWidget.appearance.title}`}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setResizingState({
-                panelId: panel.id,
-                startX: e.clientX,
-                startY: e.clientY,
-                origColSpan: panel.colSpan,
-                origRowSpan: panel.rowSpan,
-              });
-            }}
-            className="absolute right-0 bottom-0 w-3.5 h-3.5 cursor-nwse-resize opacity-55 hover:opacity-100"
-            style={{
-              background: 'linear-gradient(135deg, transparent 50%, var(--yuzu-accent) 50%)',
-            }}
-          />
+        {/* Edge & Corner Resize Handles (Always available unless locked/maximized) */}
+        {!isLocked && !isMaxOverlay && !isMinimized && !isNarrowViewport && (
+          <>
+            {panel.row > 0 && (
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label={`Resize top edge of ${activeWidget.appearance.title}`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setResizingState({
+                    panelId: panel.id,
+                    edges: ['top'],
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    snapshotPanels: workspace.panels.map((p) => ({ ...p, widgetIds: [...p.widgetIds] })),
+                  });
+                }}
+                className="absolute top-0 left-2 right-2 h-1.5 cursor-ns-resize z-20 transition-colors hover:bg-[var(--yuzu-accent)]/40"
+              />
+            )}
+
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label={`Resize bottom edge of ${activeWidget.appearance.title}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setResizingState({
+                  panelId: panel.id,
+                  edges: ['bottom'],
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  snapshotPanels: workspace.panels.map((p) => ({ ...p, widgetIds: [...p.widgetIds] })),
+                });
+              }}
+              className="absolute bottom-0 left-2 right-2 h-1.5 cursor-ns-resize z-20 transition-colors hover:bg-[var(--yuzu-accent)]/40"
+            />
+
+            {panel.col > 0 && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={`Resize left edge of ${activeWidget.appearance.title}`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setResizingState({
+                    panelId: panel.id,
+                    edges: ['left'],
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    snapshotPanels: workspace.panels.map((p) => ({ ...p, widgetIds: [...p.widgetIds] })),
+                  });
+                }}
+                className="absolute left-0 top-2 bottom-2 w-1.5 cursor-ew-resize z-20 transition-colors hover:bg-[var(--yuzu-accent)]/40"
+              />
+            )}
+
+            {panel.col + panel.colSpan < 12 && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={`Resize right edge of ${activeWidget.appearance.title}`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setResizingState({
+                    panelId: panel.id,
+                    edges: ['right'],
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    snapshotPanels: workspace.panels.map((p) => ({ ...p, widgetIds: [...p.widgetIds] })),
+                  });
+                }}
+                className="absolute right-0 top-2 bottom-2 w-1.5 cursor-ew-resize z-20 transition-colors hover:bg-[var(--yuzu-accent)]/40"
+              />
+            )}
+
+            <div
+              role="separator"
+              aria-label={`Resize ${activeWidget.appearance.title}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const cornerEdges: Array<'right' | 'bottom'> =
+                  panel.col + panel.colSpan < 12 ? ['right', 'bottom'] : ['bottom'];
+                setResizingState({
+                  panelId: panel.id,
+                  edges: cornerEdges,
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  snapshotPanels: workspace.panels.map((p) => ({ ...p, widgetIds: [...p.widgetIds] })),
+                });
+              }}
+              className={`absolute right-0 bottom-0 w-3.5 h-3.5 z-20 transition-opacity ${
+                panel.col + panel.colSpan < 12 ? 'cursor-nwse-resize' : 'cursor-ns-resize'
+              } ${editMode ? 'opacity-70 hover:opacity-100' : 'opacity-20 group-hover:opacity-75 hover:!opacity-100'}`}
+              style={{
+                background: 'linear-gradient(135deg, transparent 50%, var(--yuzu-accent) 50%)',
+              }}
+            />
+          </>
         )}
       </section>
     );
@@ -946,7 +1027,7 @@ export function WidgetWorkspace({
             borderRadius: 'var(--yuzu-card-radius)',
           }}
         >
-          Edit Mode · Drag headers to move or dock onto edges, drag corners to resize
+          Edit Mode · Drag headers or tabs to dock into zones · Drag any panel edge to resize
         </div>
       )}
 
@@ -960,24 +1041,13 @@ export function WidgetWorkspace({
           }
         }}
         onDrop={(e) => {
-          const newType = e.dataTransfer.getData('application/x-yuzucode-new-widget') as WidgetTypeId | '';
-          if (!newType) return;
+          setDockHover(null);
+          const rawNew = e.dataTransfer.getData('application/x-yuzucode-new-widget');
+          if (!rawNew) return;
+          const parsedNew = parseNewWidgetTransfer(rawNew);
+          if (!parsedNew) return;
           e.preventDefault();
-          const container = gridRef.current;
-          if (container) {
-            const rect = container.getBoundingClientRect();
-            const relX = Math.max(0, e.clientX - rect.left);
-            const relY = Math.max(0, e.clientY - rect.top);
-            const col = Math.min(11, Math.floor((relX / Math.max(1, rect.width)) * 12));
-            const rowStep =
-              workspace.panels.length > 0
-                ? Math.max(32, (rect.height - Math.max(0, maxRow - 1) * workspace.gridGap) / maxRow + workspace.gridGap)
-                : workspace.rowHeight + workspace.gridGap;
-            const row = Math.max(0, Math.floor(relY / rowStep));
-            onAddWidgetAt(newType, col, row);
-          } else {
-            onAddWidgetAt(newType);
-          }
+          onAddWidgetAt(parsedNew.type, undefined, undefined, undefined, parsedNew.customDefId);
         }}
       >
         {maximizedPanel ? (
@@ -1657,7 +1727,13 @@ export function WidgetWorkspace({
                   value=""
                   onChange={(e) => {
                     if (e.target.value) {
-                      handleDockWidgetToTarget(selectedPanel.id, selectedWidget.id, e.target.value, 'center-tab');
+                      handleDockWidgetsToTarget(
+                        selectedPanel.id,
+                        [selectedWidget.id],
+                        e.target.value,
+                        'center-tab',
+                        selectedWidget.id
+                      );
                     }
                   }}
                   className="w-full px-2.5 py-1.5 border outline-none cursor-pointer"

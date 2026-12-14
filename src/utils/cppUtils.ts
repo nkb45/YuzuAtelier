@@ -712,6 +712,417 @@ export function packPanelsTightly(
   return acc;
 }
 
+export type DockZone = 'left' | 'right' | 'top' | 'bottom' | 'center-tab';
+
+/**
+ * Docks one or more new/external widget IDs into a specific target panel and zone
+ * (left/right/top/bottom split or center-tab merge) without leaving empty grid gaps.
+ */
+export function dockNewWidgetIntoTarget(params: {
+  panels: GridPanel[];
+  newPanelId: string;
+  widgetIds: string[];
+  activeWidgetId?: string;
+  targetPanelId: string;
+  zone: DockZone;
+  totalCols?: number;
+}): GridPanel[] {
+  const totalCols = params.totalCols ?? 12;
+  const widgetIds = params.widgetIds.filter(Boolean);
+  if (widgetIds.length === 0) return params.panels;
+  const activeId =
+    params.activeWidgetId && widgetIds.includes(params.activeWidgetId)
+      ? params.activeWidgetId
+      : widgetIds[0];
+
+  const cloned = params.panels.map((p) => ({ ...p, widgetIds: [...p.widgetIds] }));
+  const target = cloned.find((p) => p.id === params.targetPanelId);
+  if (!target) {
+    const maxRow = cloned.reduce((acc, p) => Math.max(acc, p.row + p.rowSpan), 0);
+    return [
+      ...cloned,
+      {
+        id: params.newPanelId,
+        col: 0,
+        row: maxRow,
+        colSpan: totalCols,
+        rowSpan: 4,
+        widgetIds,
+        activeWidgetId: activeId,
+      },
+    ];
+  }
+
+  if (params.zone === 'center-tab') {
+    for (const wid of widgetIds) {
+      if (!target.widgetIds.includes(wid)) {
+        target.widgetIds.push(wid);
+      }
+    }
+    target.activeWidgetId = activeId;
+    return cloned;
+  }
+
+  let createdPanel: GridPanel;
+  if ((params.zone === 'left' || params.zone === 'right') && target.colSpan >= 2) {
+    const splitW =
+      target.colSpan >= 4
+        ? Math.max(2, Math.floor(target.colSpan / 2))
+        : Math.max(1, Math.floor(target.colSpan / 2));
+    const restW = target.colSpan - splitW;
+
+    if (params.zone === 'left') {
+      createdPanel = {
+        id: params.newPanelId,
+        col: target.col,
+        row: target.row,
+        colSpan: splitW,
+        rowSpan: target.rowSpan,
+        widgetIds,
+        activeWidgetId: activeId,
+      };
+      target.col += splitW;
+      target.colSpan = restW;
+    } else {
+      createdPanel = {
+        id: params.newPanelId,
+        col: target.col + restW,
+        row: target.row,
+        colSpan: splitW,
+        rowSpan: target.rowSpan,
+        widgetIds,
+        activeWidgetId: activeId,
+      };
+      target.colSpan = restW;
+    }
+  } else if ((params.zone === 'top' || params.zone === 'bottom') && target.rowSpan >= 2) {
+    const splitH =
+      target.rowSpan >= 4
+        ? Math.max(2, Math.floor(target.rowSpan / 2))
+        : Math.max(1, Math.floor(target.rowSpan / 2));
+    const restH = target.rowSpan - splitH;
+
+    if (params.zone === 'top') {
+      createdPanel = {
+        id: params.newPanelId,
+        col: target.col,
+        row: target.row,
+        colSpan: target.colSpan,
+        rowSpan: splitH,
+        widgetIds,
+        activeWidgetId: activeId,
+      };
+      target.row += splitH;
+      target.rowSpan = restH;
+    } else {
+      createdPanel = {
+        id: params.newPanelId,
+        col: target.col,
+        row: target.row + restH,
+        colSpan: target.colSpan,
+        rowSpan: splitH,
+        widgetIds,
+        activeWidgetId: activeId,
+      };
+      target.rowSpan = restH;
+    }
+  } else {
+    const maxRow = cloned.reduce((acc, p) => Math.max(acc, p.row + p.rowSpan), 0);
+    createdPanel = {
+      id: params.newPanelId,
+      col: target.col,
+      row: maxRow,
+      colSpan: target.colSpan,
+      rowSpan: Math.max(2, target.rowSpan),
+      widgetIds,
+      activeWidgetId: activeId,
+    };
+  }
+
+  return [...cloned, createdPanel];
+}
+
+/**
+ * Moves a single tab or all widgets of a source panel into a target panel's 5-zone dock.
+ * Reclaims vacated space cleanly whenever the source panel becomes empty.
+ */
+export function dockWidgetsIntoTarget(params: {
+  panels: GridPanel[];
+  sourcePanelId: string;
+  widgetIds: string[];
+  activeWidgetId?: string;
+  targetPanelId: string;
+  zone: DockZone;
+  newPanelId: string;
+  totalCols?: number;
+}): GridPanel[] {
+  const srcPanel = params.panels.find((p) => p.id === params.sourcePanelId);
+  const targetPanel = params.panels.find((p) => p.id === params.targetPanelId);
+  if (!srcPanel || !targetPanel) return params.panels;
+
+  const movingIds = params.widgetIds.filter((id) => srcPanel.widgetIds.includes(id));
+  if (movingIds.length === 0) return params.panels;
+
+  const remainingFromSrc = srcPanel.widgetIds.filter((id) => !movingIds.includes(id));
+
+  if (params.sourcePanelId === params.targetPanelId) {
+    if (params.zone === 'center-tab' || remainingFromSrc.length === 0) {
+      return params.panels;
+    }
+    const stripped = params.panels.map((p) =>
+      p.id === srcPanel.id
+        ? {
+            ...p,
+            widgetIds: remainingFromSrc,
+            activeWidgetId: remainingFromSrc.includes(p.activeWidgetId)
+              ? p.activeWidgetId
+              : remainingFromSrc[0],
+          }
+        : { ...p, widgetIds: [...p.widgetIds] }
+    );
+    return dockNewWidgetIntoTarget({
+      panels: stripped,
+      newPanelId: params.newPanelId,
+      widgetIds: movingIds,
+      activeWidgetId: params.activeWidgetId,
+      targetPanelId: params.targetPanelId,
+      zone: params.zone,
+      totalCols: params.totalCols,
+    });
+  }
+
+  let basePanels: GridPanel[];
+  if (remainingFromSrc.length > 0) {
+    basePanels = params.panels.map((p) =>
+      p.id === srcPanel.id
+        ? {
+            ...p,
+            widgetIds: remainingFromSrc,
+            activeWidgetId: remainingFromSrc.includes(p.activeWidgetId)
+              ? p.activeWidgetId
+              : remainingFromSrc[0],
+          }
+        : { ...p, widgetIds: [...p.widgetIds] }
+    );
+  } else {
+    basePanels = reclaimSpaceOnClose(params.panels, srcPanel);
+  }
+
+  return dockNewWidgetIntoTarget({
+    panels: basePanels,
+    newPanelId: params.newPanelId,
+    widgetIds: movingIds,
+    activeWidgetId: params.activeWidgetId,
+    targetPanelId: params.targetPanelId,
+    zone: params.zone,
+    totalCols: params.totalCols,
+  });
+}
+
+/**
+ * Resizes a panel by shifting one of its edges ('left' | 'right' | 'top' | 'bottom')
+ * along its contiguous shared seam with neighboring panels so the workspace stays gapless.
+ */
+export function resizePanelEdge(
+  panels: GridPanel[],
+  params: {
+    panelId: string;
+    edge: 'left' | 'right' | 'top' | 'bottom';
+    delta: number;
+    minColSpan?: number;
+    minRowSpan?: number;
+    maxRowSpan?: number;
+    totalCols?: number;
+    isPanelLocked?: (panel: GridPanel) => boolean;
+  }
+): GridPanel[] {
+  const delta = Math.round(params.delta);
+  if (delta === 0) return panels;
+
+  const minC = params.minColSpan ?? 2;
+  const minR = params.minRowSpan ?? 2;
+  const maxR = params.maxRowSpan ?? 16;
+  const totalCols = params.totalCols ?? 12;
+
+  const anchor = panels.find((p) => p.id === params.panelId);
+  if (!anchor) return panels;
+  if (params.isPanelLocked?.(anchor)) return panels;
+
+  const intervalsOverlap = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 && a1 > b0;
+  const formsContiguousSpan = (
+    items: GridPanel[],
+    start: number,
+    end: number,
+    getStart: (p: GridPanel) => number,
+    getEnd: (p: GridPanel) => number
+  ): boolean => {
+    if (items.length === 0) return false;
+    const sorted = [...items].sort((a, b) => getStart(a) - getStart(b));
+    let cursor = start;
+    for (const item of sorted) {
+      if (getStart(item) !== cursor) return false;
+      cursor = getEnd(item);
+    }
+    return cursor === end;
+  };
+
+  const cloned = panels.map((p) => ({ ...p, widgetIds: [...p.widgetIds] }));
+
+  if (params.edge === 'left' || params.edge === 'right') {
+    const seam = params.edge === 'left' ? anchor.col : anchor.col + anchor.colSpan;
+    if (seam <= 0 || seam >= totalCols) return panels;
+
+    const beforeIds = new Set<string>();
+    const afterIds = new Set<string>();
+    if (params.edge === 'right') beforeIds.add(anchor.id);
+    else afterIds.add(anchor.id);
+
+    let rangeStart = anchor.row;
+    let rangeEnd = anchor.row + anchor.rowSpan;
+    let prevCount = -1;
+
+    while (beforeIds.size + afterIds.size !== prevCount) {
+      prevCount = beforeIds.size + afterIds.size;
+      for (const p of cloned) {
+        const pStart = p.row;
+        const pEnd = p.row + p.rowSpan;
+        if (p.col + p.colSpan === seam && intervalsOverlap(pStart, pEnd, rangeStart, rangeEnd)) {
+          beforeIds.add(p.id);
+          rangeStart = Math.min(rangeStart, pStart);
+          rangeEnd = Math.max(rangeEnd, pEnd);
+        } else if (p.col === seam && intervalsOverlap(pStart, pEnd, rangeStart, rangeEnd)) {
+          afterIds.add(p.id);
+          rangeStart = Math.min(rangeStart, pStart);
+          rangeEnd = Math.max(rangeEnd, pEnd);
+        }
+      }
+    }
+
+    const beforePanels = cloned.filter((p) => beforeIds.has(p.id));
+    const afterPanels = cloned.filter((p) => afterIds.has(p.id));
+
+    if (
+      !formsContiguousSpan(beforePanels, rangeStart, rangeEnd, (p) => p.row, (p) => p.row + p.rowSpan) ||
+      !formsContiguousSpan(afterPanels, rangeStart, rangeEnd, (p) => p.row, (p) => p.row + p.rowSpan)
+    ) {
+      return panels;
+    }
+
+    if ([...beforePanels, ...afterPanels].some((p) => params.isPanelLocked?.(p))) {
+      return panels;
+    }
+
+    let minDelta = -Infinity;
+    let maxDelta = Infinity;
+    for (const p of beforePanels) {
+      minDelta = Math.max(minDelta, minC - p.colSpan);
+    }
+    for (const p of afterPanels) {
+      maxDelta = Math.min(maxDelta, p.colSpan - minC);
+    }
+
+    const clamped = Math.max(minDelta, Math.min(maxDelta, delta));
+    if (clamped === 0) return panels;
+
+    for (const p of beforePanels) {
+      p.colSpan += clamped;
+    }
+    for (const p of afterPanels) {
+      p.col += clamped;
+      p.colSpan -= clamped;
+    }
+    return cloned;
+  }
+
+  // Vertical edge ('top' | 'bottom')
+  const seam = params.edge === 'top' ? anchor.row : anchor.row + anchor.rowSpan;
+  if (seam <= 0) return panels;
+
+  const hasNeighborAtSeam = cloned.some(
+    (p) =>
+      p.id !== anchor.id &&
+      (params.edge === 'top' ? p.row + p.rowSpan === seam : p.row === seam) &&
+      intervalsOverlap(p.col, p.col + p.colSpan, anchor.col, anchor.col + anchor.colSpan)
+  );
+
+  if (params.edge === 'bottom' && !hasNeighborAtSeam) {
+    const hasAnyBelow = cloned.some(
+      (p) =>
+        p.id !== anchor.id &&
+        p.row >= seam &&
+        intervalsOverlap(p.col, p.col + p.colSpan, anchor.col, anchor.col + anchor.colSpan)
+    );
+    if (!hasAnyBelow) {
+      const targetAnchor = cloned.find((p) => p.id === anchor.id)!;
+      const nextRowSpan = Math.max(minR, Math.min(maxR, targetAnchor.rowSpan + delta));
+      if (nextRowSpan === targetAnchor.rowSpan) return panels;
+      targetAnchor.rowSpan = nextRowSpan;
+      return cloned;
+    }
+  }
+
+  const beforeIds = new Set<string>();
+  const afterIds = new Set<string>();
+  if (params.edge === 'bottom') beforeIds.add(anchor.id);
+  else afterIds.add(anchor.id);
+
+  let rangeStart = anchor.col;
+  let rangeEnd = anchor.col + anchor.colSpan;
+  let prevCount = -1;
+
+  while (beforeIds.size + afterIds.size !== prevCount) {
+    prevCount = beforeIds.size + afterIds.size;
+    for (const p of cloned) {
+      const pStart = p.col;
+      const pEnd = p.col + p.colSpan;
+      if (p.row + p.rowSpan === seam && intervalsOverlap(pStart, pEnd, rangeStart, rangeEnd)) {
+        beforeIds.add(p.id);
+        rangeStart = Math.min(rangeStart, pStart);
+        rangeEnd = Math.max(rangeEnd, pEnd);
+      } else if (p.row === seam && intervalsOverlap(pStart, pEnd, rangeStart, rangeEnd)) {
+        afterIds.add(p.id);
+        rangeStart = Math.min(rangeStart, pStart);
+        rangeEnd = Math.max(rangeEnd, pEnd);
+      }
+    }
+  }
+
+  const beforePanels = cloned.filter((p) => beforeIds.has(p.id));
+  const afterPanels = cloned.filter((p) => afterIds.has(p.id));
+
+  if (
+    !formsContiguousSpan(beforePanels, rangeStart, rangeEnd, (p) => p.col, (p) => p.col + p.colSpan) ||
+    !formsContiguousSpan(afterPanels, rangeStart, rangeEnd, (p) => p.col, (p) => p.col + p.colSpan)
+  ) {
+    return panels;
+  }
+
+  if ([...beforePanels, ...afterPanels].some((p) => params.isPanelLocked?.(p))) {
+    return panels;
+  }
+
+  let minDelta = -Infinity;
+  let maxDelta = Infinity;
+  for (const p of beforePanels) {
+    minDelta = Math.max(minDelta, minR - p.rowSpan);
+  }
+  for (const p of afterPanels) {
+    maxDelta = Math.min(maxDelta, p.rowSpan - minR);
+  }
+
+  const clamped = Math.max(minDelta, Math.min(maxDelta, delta));
+  if (clamped === 0) return panels;
+
+  for (const p of beforePanels) {
+    p.rowSpan += clamped;
+  }
+  for (const p of afterPanels) {
+    p.row += clamped;
+    p.rowSpan -= clamped;
+  }
+  return cloned;
+}
+
 /**
  * Safe recursive-descent math expression evaluator (supports +, -, *, /, %, ^, parentheses, bitwise & | ^).
  */

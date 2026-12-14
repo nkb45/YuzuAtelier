@@ -103,7 +103,7 @@ interface PendingWireState {
 }
 
 export interface ConnectionEditorViewProps {
-  graph: ProjectConnectionGraph;
+  graph?: ProjectConnectionGraph;
   workspaceWidgets: Record<string, WidgetInstance>;
   templates: ConnectionTemplate[];
   nodeInputs: Record<string, Record<string, unknown>>;
@@ -139,7 +139,11 @@ export function ConnectionEditorView({
   onClose,
   onNotice,
 }: ConnectionEditorViewProps) {
-  const safeGraph = graph || createDefaultConnectionGraph();
+  const defaultGraphRef = useRef<ProjectConnectionGraph | null>(null);
+  if (!defaultGraphRef.current) {
+    defaultGraphRef.current = createDefaultConnectionGraph();
+  }
+  const safeGraph = graph || defaultGraphRef.current;
   const [history, setHistory] = useState<GraphHistoryStack>(() => createGraphHistory(safeGraph));
 
   // Sync external updates (e.g. from template application or live execution counters) into present without wiping history unnecessarily
@@ -691,15 +695,26 @@ export function ConnectionEditorView({
                     type="button"
                     onClick={() => {
                       let next = currentGraph;
+                      let addedCount = 0;
+                      const wasEmpty = next.nodes.length === 0;
                       widgetList.forEach((w, idx) => {
                         if (!next.nodes.some((n) => n.widgetId === w.id)) {
                           next = addNodeToGraph(
                             next,
                             createWidgetConnectionNode(w, 60 + (idx % 3) * 290, 60 + Math.floor(idx / 3) * 220)
                           );
+                          addedCount++;
                         }
                       });
-                      commitGraph(next, true);
+                      if (wasEmpty && addedCount > 0) {
+                        next = { ...next, viewport: { x: 0, y: 0, zoom: 1 } };
+                      }
+                      if (addedCount > 0) {
+                        commitGraph(next, true);
+                        onNotice('ok', `Added ${addedCount} workspace widget node(s).`);
+                      } else {
+                        onNotice('ok', 'All workspace widgets are already in the graph.');
+                      }
                     }}
                     className="text-[11px] font-medium hover:underline cursor-pointer"
                     style={{ color: 'var(--yuzu-accent)' }}
@@ -941,13 +956,22 @@ export function ConnectionEditorView({
                       variant="secondary"
                       onClick={() => {
                         let next = currentGraph;
+                        let addedCount = 0;
                         widgetList.forEach((w, idx) => {
-                          next = addNodeToGraph(
-                            next,
-                            createWidgetConnectionNode(w, 60 + (idx % 3) * 290, 60 + Math.floor(idx / 3) * 220)
-                          );
+                          if (!next.nodes.some((n) => n.widgetId === w.id)) {
+                            next = addNodeToGraph(
+                              next,
+                              createWidgetConnectionNode(w, 60 + (idx % 3) * 290, 60 + Math.floor(idx / 3) * 220)
+                            );
+                            addedCount++;
+                          }
                         });
-                        commitGraph(next, true);
+                        if (addedCount > 0) {
+                          next = { ...next, viewport: { x: 0, y: 0, zoom: 1 } };
+                          commitGraph(next, true);
+                          setSelectedNodeIds(next.nodes[0] ? [next.nodes[0].nodeId] : []);
+                          onNotice('ok', `Imported ${addedCount} workspace widget(s) into Connection Studio.`);
+                        }
                       }}
                     >
                       Import Workspace Widgets ({widgetList.length})

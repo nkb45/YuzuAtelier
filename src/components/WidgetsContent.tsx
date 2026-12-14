@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   Play,
@@ -8,6 +10,7 @@ import {
   RotateCcw,
   Trash2,
   Upload,
+  Wrench,
 } from 'lucide-react';
 import { ALGORITHM_TEMPLATES, getCatalogItem } from '../data/catalog';
 import {
@@ -29,7 +32,6 @@ import {
   ThemeDefinition,
   WidgetInstance,
 } from '../types';
-import { createDefaultConnectionGraph } from '../utils/connectionEngine';
 import {
   computeOutputDiff,
   evaluateMathExpression,
@@ -667,97 +669,56 @@ function TerminalWidget({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActio
   );
 }
 
-/* Main Widget Body Dispatcher */
-export function WidgetBodyRenderer({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActionsContext }) {
-  return (
-    <WidgetErrorBoundary
-      title={widget.appearance.title}
-      onClose={() => ctx.closeWidget(widget.id)}
-    >
-      <WidgetBodyInner widget={widget} ctx={ctx} />
-    </WidgetErrorBoundary>
-  );
-}
-
-function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActionsContext }) {
+/* Integrated Code Editor + Collapsible Stdin / Stdout Split Pane */
+function CodeEditorWithIoWidget({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActionsContext }) {
   const { project } = ctx;
+  const openTabIds = Array.isArray(widget.state.openTabIds)
+    ? (widget.state.openTabIds as string[])
+    : project.activeFileId
+    ? [project.activeFileId]
+    : [];
+  const activeTabId =
+    typeof widget.state.activeTabId === 'string'
+      ? widget.state.activeTabId
+      : openTabIds[0] || null;
+  const showMinimap =
+    typeof widget.state.showMinimap === 'boolean'
+      ? widget.state.showMinimap
+      : ctx.settings.editorMinimap;
 
-  // Local states for interactive widgets
-  const [snipForm, setSnipForm] = useState({ name: '', prefix: '', code: '', category: 'General', tags: '' });
-  const [snipCatFilter, setSnipCatFilter] = useState('All');
-  const [snipFavOnly, setSnipFavOnly] = useState(false);
-  const [snipImportNotice, setSnipImportNotice] = useState('');
-  const snipFileInputRef = React.useRef<HTMLInputElement | null>(null);
-  const [tcForm, setTcForm] = useState({ name: '', input: '', expected: '' });
-  const [selectedDiffCaseId, setSelectedDiffCaseId] = useState<string>('');
-  const [randCfg, setRandCfg] = useState<{ kind: RandomInputKind; count: number; minVal: number; maxVal: number }>({
-    kind: 'array',
-    count: 6,
-    minVal: 1,
-    maxVal: 100,
-  });
-  const [randPreview, setRandPreview] = useState('');
-  const [bruteCode, setBruteCode] = useState('');
-  const [stressTrials, setStressTrials] = useState(3);
-  const [stressReport, setStressReport] = useState<{
-    status: string;
-    counterexample?: string;
-    mainOut?: string;
-    bruteOut?: string;
-  } | null>(null);
-  const [stressRunning, setStressRunning] = useState(false);
+  const [ioCollapsed, setIoCollapsed] = useState(false);
+  const [ioHeight, setIoHeight] = useState(160);
+  const [copiedIo, setCopiedIo] = useState(false);
 
-  const [newProblemTitle, setNewProblemTitle] = useState('');
-  const [todoInput, setTodoInput] = useState('');
-  const [studyForm, setStudyForm] = useState({ topic: '', content: '' });
-  const [calcInput, setCalcInput] = useState('');
-  const [calcHistory, setCalcHistory] = useState<Array<{ expr: string; res: string }>>([]);
-  const [counterCustom, setCounterCustom] = useState('');
-  const [counterMode, setCounterMode] = useState<'active-file' | 'connected' | 'custom'>('active-file');
-  const [pickedColor, setPickedColor] = useState('#D97706');
-  const [nowTime, setNowTime] = useState(() => new Date());
-  const [swRunning, setSwRunning] = useState(false);
-  const [swMs, setSwMs] = useState(0);
-  const [convBytes, setConvBytes] = useState('256');
-  const [convDec, setConvDec] = useState('255');
+  const rec = project.lastExecution;
+  const outputText = !rec
+    ? 'Run your C++ code to see stdout and compiler diagnostics here.'
+    : rec.errorType === 'compilation_error'
+    ? rec.compileOutput || rec.statusDescription
+    : rec.errorType !== 'none'
+    ? `${rec.statusDescription}\n${rec.stderr || rec.stdout}`
+    : rec.stdout || '(program produced empty stdout)';
 
-  const connectedReceivedAt =
-    typeof widget.state.lastConnectionReceivedAt === 'number'
-      ? widget.state.lastConnectionReceivedAt
-      : 0;
-  useEffect(() => {
-    if (widget.type === 'char-line-counter' && connectedReceivedAt > 0) {
-      setCounterMode('connected');
-    }
-  }, [widget.type, connectedReceivedAt]);
+  const startResizeIo = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = ioHeight;
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.max(96, Math.min(380, startH - (ev.clientY - startY)));
+      setIoHeight(next);
+      if (ioCollapsed && next > 100) setIoCollapsed(false);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
-  useEffect(() => {
-    if (widget.type !== 'clock') return;
-    const t = setInterval(() => {
-      setNowTime(new Date());
-      if (swRunning) setSwMs((m) => m + 1000);
-    }, 1000);
-    return () => clearInterval(t);
-  }, [widget.type, swRunning]);
-
-  switch (widget.type) {
-    /* ---------------- A. EDITOR & CODE ---------------- */
-    case 'code-editor': {
-      const openTabIds = Array.isArray(widget.state.openTabIds)
-        ? (widget.state.openTabIds as string[])
-        : project.activeFileId
-        ? [project.activeFileId]
-        : [];
-      const activeTabId =
-        typeof widget.state.activeTabId === 'string'
-          ? widget.state.activeTabId
-          : openTabIds[0] || null;
-      const showMinimap =
-        typeof widget.state.showMinimap === 'boolean'
-          ? widget.state.showMinimap
-          : ctx.settings.editorMinimap;
-
-      return (
+  return (
+    <div className="h-full w-full flex flex-col min-h-0 overflow-hidden">
+      <div className="flex-1 min-h-0 overflow-hidden">
         <CodeEditorPane
           widgetId={widget.id}
           files={project.files}
@@ -837,8 +798,237 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
           }}
           registerEditorActions={ctx.registerEditorActions}
         />
-      );
+      </div>
+
+      {ctx.settings.editorCombinedIo && (
+        <div
+          className="shrink-0 flex flex-col border-t"
+          style={{
+            borderColor: 'var(--yuzu-hairline)',
+            backgroundColor: 'var(--yuzu-surface)',
+            height: ioCollapsed ? 28 : ioHeight,
+          }}
+        >
+          {!ioCollapsed && (
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize integrated Input/Output pane"
+              onMouseDown={startResizeIo}
+              className="h-1 w-full cursor-row-resize hover:bg-[var(--yuzu-accent)] transition-colors shrink-0"
+            />
+          )}
+
+          {/* Header Bar */}
+          <div
+            className="h-7 px-2.5 border-b flex items-center justify-between gap-2 text-[11px] shrink-0 select-none"
+            style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => setIoCollapsed((c) => !c)}
+                className="flex items-center gap-1 font-semibold cursor-pointer hover:opacity-80"
+                style={{ color: 'var(--yuzu-text)' }}
+                title={ioCollapsed ? 'Expand Input / Output' : 'Collapse Input / Output'}
+              >
+                {ioCollapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                <span>Input / Output</span>
+              </button>
+              <span
+                className="text-[10px] font-mono truncate tabular-nums"
+                style={{
+                  color:
+                    ctx.executionPhase !== 'idle'
+                      ? 'var(--yuzu-accent)'
+                      : rec && rec.errorType !== 'none'
+                      ? 'var(--yuzu-red)'
+                      : rec
+                      ? 'var(--yuzu-green)'
+                      : 'var(--yuzu-text-subtle)',
+                }}
+              >
+                {ctx.executionPhase !== 'idle'
+                  ? `${ctx.executionPhase}…`
+                  : rec
+                  ? `${rec.errorType === 'none' ? 'OK' : rec.statusDescription} · ${rec.executionTimeMs}ms`
+                  : 'Ready'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                disabled={ctx.isExecuting}
+                onClick={() => void ctx.runActiveCode('', true)}
+                className="px-1.5 py-0.5 border text-[10px] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-45 hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                style={{ borderColor: 'var(--yuzu-border)', backgroundColor: 'var(--yuzu-surface)' }}
+                title="Compile Only"
+              >
+                <Wrench className="w-2.5 h-2.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Build</span>
+              </button>
+              <button
+                type="button"
+                disabled={ctx.isExecuting}
+                onClick={() => void ctx.runActiveCode(undefined, false)}
+                className="px-2 py-0.5 text-[10px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-45 hover:brightness-95 rounded-[var(--yuzu-control-radius)]"
+                style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+                title="Compile & Run with Stdin"
+              >
+                <Play className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                <span>Run</span>
+              </button>
+            </div>
+          </div>
+
+          {!ioCollapsed && (
+            <div className="flex-1 min-h-0 grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--yuzu-hairline)] overflow-hidden">
+              {/* Integrated Stdin */}
+              <div className="flex flex-col min-h-0 p-2 gap-1">
+                <div className="flex items-center justify-between text-[10px] shrink-0">
+                  <span className="font-semibold uppercase tracking-wider" style={{ color: 'var(--yuzu-text-muted)' }}>
+                    Stdin Input
+                  </span>
+                  {project.stdin && (
+                    <button
+                      type="button"
+                      onClick={() => ctx.updateProject((p) => ({ ...p, stdin: '' }))}
+                      className="px-1.5 py-0.5 border text-[10px] cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                      style={{ borderColor: 'var(--yuzu-border)' }}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  value={project.stdin}
+                  onChange={(e) => ctx.updateProject((p) => ({ ...p, stdin: e.target.value }))}
+                  placeholder="Enter stdin for your C++ program..."
+                  aria-label="Integrated Standard Input"
+                  className="flex-1 min-h-0 w-full p-1.5 border font-mono text-[11px] outline-none resize-none rounded-[var(--yuzu-control-radius)]"
+                  style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-border)' }}
+                />
+              </div>
+
+              {/* Integrated Stdout */}
+              <div className="flex flex-col min-h-0 p-2 gap-1">
+                <div className="flex items-center justify-between text-[10px] shrink-0">
+                  <span className="font-semibold uppercase tracking-wider" style={{ color: 'var(--yuzu-text-muted)' }}>
+                    Stdout Output
+                  </span>
+                  {rec && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(rec.stdout || rec.compileOutput || rec.stderr || '');
+                        setCopiedIo(true);
+                        window.setTimeout(() => setCopiedIo(false), 1200);
+                      }}
+                      className="px-1.5 py-0.5 border text-[10px] flex items-center gap-1 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                      style={{ borderColor: 'var(--yuzu-border)' }}
+                    >
+                      {copiedIo ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
+                      <span>{copiedIo ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  )}
+                </div>
+                <pre
+                  className="flex-1 min-h-0 p-1.5 border font-mono text-[11px] overflow-auto whitespace-pre-wrap break-words rounded-[var(--yuzu-control-radius)]"
+                  style={{
+                    backgroundColor: 'var(--yuzu-bg)',
+                    borderColor: 'var(--yuzu-border)',
+                    color: rec && rec.errorType !== 'none' ? 'var(--yuzu-red)' : 'var(--yuzu-text)',
+                  }}
+                >
+                  {outputText}
+                </pre>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* Main Widget Body Dispatcher */
+export function WidgetBodyRenderer({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActionsContext }) {
+  return (
+    <WidgetErrorBoundary
+      title={widget.appearance.title}
+      onClose={() => ctx.closeWidget(widget.id)}
+    >
+      <WidgetBodyInner widget={widget} ctx={ctx} />
+    </WidgetErrorBoundary>
+  );
+}
+
+function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActionsContext }) {
+  const { project } = ctx;
+
+  // Local states for interactive widgets
+  const [snipForm, setSnipForm] = useState({ name: '', prefix: '', code: '', category: 'General', tags: '' });
+  const [snipCatFilter, setSnipCatFilter] = useState('All');
+  const [snipFavOnly, setSnipFavOnly] = useState(false);
+  const [snipImportNotice, setSnipImportNotice] = useState('');
+  const snipFileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [tcForm, setTcForm] = useState({ name: '', input: '', expected: '' });
+  const [selectedDiffCaseId, setSelectedDiffCaseId] = useState<string>('');
+  const [randCfg, setRandCfg] = useState<{ kind: RandomInputKind; count: number; minVal: number; maxVal: number }>({
+    kind: 'array',
+    count: 6,
+    minVal: 1,
+    maxVal: 100,
+  });
+  const [randPreview, setRandPreview] = useState('');
+  const [bruteCode, setBruteCode] = useState('');
+  const [stressTrials, setStressTrials] = useState(3);
+  const [stressReport, setStressReport] = useState<{
+    status: string;
+    counterexample?: string;
+    mainOut?: string;
+    bruteOut?: string;
+  } | null>(null);
+  const [stressRunning, setStressRunning] = useState(false);
+
+  const [newProblemTitle, setNewProblemTitle] = useState('');
+  const [todoInput, setTodoInput] = useState('');
+  const [studyForm, setStudyForm] = useState({ topic: '', content: '' });
+  const [calcInput, setCalcInput] = useState('');
+  const [calcHistory, setCalcHistory] = useState<Array<{ expr: string; res: string }>>([]);
+  const [counterCustom, setCounterCustom] = useState('');
+  const [counterMode, setCounterMode] = useState<'active-file' | 'connected' | 'custom'>('active-file');
+  const [pickedColor, setPickedColor] = useState('#D97706');
+  const [nowTime, setNowTime] = useState(() => new Date());
+  const [swRunning, setSwRunning] = useState(false);
+  const [swMs, setSwMs] = useState(0);
+  const [convBytes, setConvBytes] = useState('256');
+  const [convDec, setConvDec] = useState('255');
+
+  const connectedReceivedAt =
+    typeof widget.state.lastConnectionReceivedAt === 'number'
+      ? widget.state.lastConnectionReceivedAt
+      : 0;
+  useEffect(() => {
+    if (widget.type === 'char-line-counter' && connectedReceivedAt > 0) {
+      setCounterMode('connected');
     }
+  }, [widget.type, connectedReceivedAt]);
+
+  useEffect(() => {
+    if (widget.type !== 'clock') return;
+    const t = setInterval(() => {
+      setNowTime(new Date());
+      if (swRunning) setSwMs((m) => m + 1000);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [widget.type, swRunning]);
+
+  switch (widget.type) {
+    /* ---------------- A. EDITOR & CODE ---------------- */
+    case 'code-editor':
+      return <CodeEditorWithIoWidget widget={widget} ctx={ctx} />;
 
     case 'file-explorer':
       return (
@@ -2689,7 +2879,7 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
     case 'connection-editor':
       return (
         <ConnectionEditorView
-          graph={project.connectionGraph || createDefaultConnectionGraph()}
+          graph={project.connectionGraph}
           workspaceWidgets={project.workspace.widgets}
           templates={ctx.settings.connectionTemplates || []}
           nodeInputs={ctx.connectionNodeInputs}

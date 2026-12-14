@@ -1,8 +1,12 @@
+import { VALID_WIDGET_TYPE_IDS } from '../data/catalog';
 import {
   getDefaultPortsForLogic,
   getDefaultPortsForTransform,
   getDefaultPortsForUtility,
   getDefaultPortsForWidgetType,
+  LOGIC_NODE_CATALOG,
+  TRANSFORM_NODE_CATALOG,
+  UTILITY_NODE_CATALOG,
 } from '../data/connectionCatalog';
 import {
   ConnectionErrorRecord,
@@ -1688,15 +1692,26 @@ export function redoGraphHistory(stack: GraphHistoryStack): GraphHistoryStack {
 /* Connection Templates: Check Missing Widgets, Apply, Import/Export  */
 /* ------------------------------------------------------------------ */
 
+const VALID_TRANSFORM_KINDS = new Set<string>(TRANSFORM_NODE_CATALOG.map((t) => t.kind));
+const VALID_LOGIC_KINDS = new Set<string>(LOGIC_NODE_CATALOG.map((l) => l.kind));
+const VALID_UTILITY_KINDS = new Set<string>(UTILITY_NODE_CATALOG.map((u) => u.kind));
+
 export function findMissingWidgetTypesForTemplate(
   template: ConnectionTemplate,
   workspaceWidgets: Record<string, WidgetInstance>
 ): WidgetTypeId[] {
-  const presentTypes = new Set(Object.values(workspaceWidgets).map((w) => w.type));
-  const requiredFromNodes = template.nodes
-    .filter((n) => n.kind === 'widget' && n.widgetType)
+  const presentTypes = new Set(Object.values(workspaceWidgets || {}).map((w) => w.type));
+  const rawRequired = Array.isArray(template?.requiredWidgetTypes) ? template.requiredWidgetTypes : [];
+  const rawNodes = Array.isArray(template?.nodes) ? template.nodes : [];
+  const requiredFromNodes = rawNodes
+    .filter((n) => n && n.kind === 'widget' && n.widgetType && VALID_WIDGET_TYPE_IDS.has(n.widgetType))
     .map((n) => n.widgetType!);
-  const allRequired = Array.from(new Set([...template.requiredWidgetTypes, ...requiredFromNodes]));
+  const allRequired = Array.from(
+    new Set([
+      ...rawRequired.filter((t): t is WidgetTypeId => typeof t === 'string' && VALID_WIDGET_TYPE_IDS.has(t as WidgetTypeId)),
+      ...requiredFromNodes,
+    ])
+  );
   return allRequired.filter((t) => !presentTypes.has(t));
 }
 
@@ -1724,12 +1739,24 @@ export function applyConnectionTemplate(params: {
   // Offset new template nodes below existing nodes if merging
   const yOffset =
     !replaceExisting && workingGraph.nodes.length > 0
-      ? Math.max(...workingGraph.nodes.map((n) => n.y + n.height)) + 40
+      ? Math.max(
+          0,
+          ...workingGraph.nodes.map((n) => (Number.isFinite(n.y) ? n.y : 0) + (Number.isFinite(n.height) ? n.height : 160))
+        ) + 40
       : 0;
 
-  for (const spec of template.nodes) {
-    if (spec.kind === 'widget' && spec.widgetType) {
-      const matchingWidget = Object.values(workspaceWidgets).find((w) => w.type === spec.widgetType);
+  const templateNodes = Array.isArray(template?.nodes) ? template.nodes : [];
+  const templateConnections = Array.isArray(template?.connections) ? template.connections : [];
+
+  for (const spec of templateNodes) {
+    if (!spec || typeof spec !== 'object' || typeof spec.key !== 'string' || !spec.key) continue;
+    const sx = typeof spec.x === 'number' && Number.isFinite(spec.x) ? spec.x : 60;
+    const sy = (typeof spec.y === 'number' && Number.isFinite(spec.y) ? spec.y : 60) + yOffset;
+    const title = typeof spec.title === 'string' && spec.title.trim() ? spec.title : 'Node';
+    const config = spec.config && typeof spec.config === 'object' ? spec.config : {};
+
+    if (spec.kind === 'widget' && spec.widgetType && VALID_WIDGET_TYPE_IDS.has(spec.widgetType)) {
+      const matchingWidget = Object.values(workspaceWidgets || {}).find((w) => w.type === spec.widgetType);
       if (!matchingWidget) {
         continue;
       }
@@ -1738,39 +1765,39 @@ export function applyConnectionTemplate(params: {
         keyToNodeId.set(spec.key, existingNode.nodeId);
         continue;
       }
-      const newNode = createWidgetConnectionNode(matchingWidget, spec.x, spec.y + yOffset);
+      const newNode = createWidgetConnectionNode(matchingWidget, sx, sy);
       workingGraph = addNodeToGraph(workingGraph, newNode);
       keyToNodeId.set(spec.key, newNode.nodeId);
       addedNodes++;
-    } else if (spec.kind === 'transform' && spec.subKind) {
+    } else if (spec.kind === 'transform' && spec.subKind && VALID_TRANSFORM_KINDS.has(spec.subKind)) {
       const newNode = createTransformConnectionNode(
         spec.subKind as TransformNodeKind,
-        spec.title,
-        spec.x,
-        spec.y + yOffset,
-        spec.config || {}
+        title,
+        sx,
+        sy,
+        config
       );
       workingGraph = addNodeToGraph(workingGraph, newNode);
       keyToNodeId.set(spec.key, newNode.nodeId);
       addedNodes++;
-    } else if (spec.kind === 'logic' && spec.subKind) {
+    } else if (spec.kind === 'logic' && spec.subKind && VALID_LOGIC_KINDS.has(spec.subKind)) {
       const newNode = createLogicConnectionNode(
         spec.subKind as LogicNodeKind,
-        spec.title,
-        spec.x,
-        spec.y + yOffset,
-        spec.config || {}
+        title,
+        sx,
+        sy,
+        config
       );
       workingGraph = addNodeToGraph(workingGraph, newNode);
       keyToNodeId.set(spec.key, newNode.nodeId);
       addedNodes++;
-    } else if (spec.kind === 'utility' && spec.subKind) {
+    } else if (spec.kind === 'utility' && spec.subKind && VALID_UTILITY_KINDS.has(spec.subKind)) {
       const newNode = createUtilityConnectionNode(
         spec.subKind as UtilityNodeKind,
-        spec.title,
-        spec.x,
-        spec.y + yOffset,
-        spec.config || {}
+        title,
+        sx,
+        sy,
+        config
       );
       workingGraph = addNodeToGraph(workingGraph, newNode);
       keyToNodeId.set(spec.key, newNode.nodeId);
@@ -1778,16 +1805,17 @@ export function applyConnectionTemplate(params: {
     }
   }
 
-  for (const link of template.connections) {
+  for (const link of templateConnections) {
+    if (!link || typeof link !== 'object') continue;
     const srcId = keyToNodeId.get(link.sourceKey);
     const tgtId = keyToNodeId.get(link.targetKey);
-    if (!srcId || !tgtId) continue;
+    if (!srcId || !tgtId || !link.sourcePortId || !link.targetPortId) continue;
     const res = addConnection(workingGraph, {
       sourceNodeId: srcId,
       sourcePortId: link.sourcePortId,
       targetNodeId: tgtId,
       targetPortId: link.targetPortId,
-      label: link.label,
+      label: typeof link.label === 'string' ? link.label : undefined,
     });
     if (res.ok) {
       workingGraph = res.graph;
@@ -1814,7 +1842,7 @@ export function createTemplateFromGraph(
   const nodes = graph.nodes.map((n, idx) => {
     const key = `n${idx + 1}`;
     nodeIdToKey.set(n.nodeId, key);
-    if (n.kind === 'widget' && n.widgetType) {
+    if (n.kind === 'widget' && n.widgetType && VALID_WIDGET_TYPE_IDS.has(n.widgetType)) {
       requiredWidgetTypes.add(n.widgetType);
     }
     return {
@@ -1873,23 +1901,181 @@ export function serializeTemplateJson(template: ConnectionTemplate): string {
 export function validateTemplateImportJson(
   raw: unknown
 ): { valid: true; template: ConnectionTemplate } | { valid: false; error: string } {
-  if (!raw || typeof raw !== 'object') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { valid: false, error: 'Template JSON must be an object.' };
   }
   const obj = raw as Record<string, unknown>;
+
+  // Support importing a YuzuCode-Project export directly by converting its connectionGraph
+  if (
+    obj.app === 'YuzuCode-Project' &&
+    obj.project &&
+    typeof obj.project === 'object' &&
+    (obj.project as Record<string, unknown>).connectionGraph
+  ) {
+    const projObj = obj.project as Record<string, unknown>;
+    const sanitizedGraph = sanitizeConnectionGraph(projObj.connectionGraph);
+    if (sanitizedGraph.nodes.length === 0) {
+      return { valid: false, error: 'Project JSON does not contain any connection nodes.' };
+    }
+    const projName = typeof projObj.name === 'string' && projObj.name.trim() ? projObj.name.trim() : 'Imported Project';
+    return {
+      valid: true,
+      template: createTemplateFromGraph(sanitizedGraph, {
+        name: `${projName} Workflow`,
+        description: 'Imported from YuzuCode project JSON.',
+        category: 'Imported',
+      }),
+    };
+  }
+
   const candidate =
     obj.app === 'YuzuCode-ConnectionTemplate' && obj.template && typeof obj.template === 'object'
       ? (obj.template as Record<string, unknown>)
       : obj;
 
-  if (
-    typeof candidate.name !== 'string' ||
-    !candidate.name.trim() ||
-    !Array.isArray(candidate.nodes) ||
-    !Array.isArray(candidate.connections)
-  ) {
-    return { valid: false, error: 'Invalid connection template format (missing name, nodes, or connections).' };
+  if (!Array.isArray(candidate.nodes) || !Array.isArray(candidate.connections)) {
+    return { valid: false, error: 'Invalid connection template format (missing nodes or connections arrays).' };
   }
+
+  // Support importing raw ProjectConnectionGraph JSON (nodes have nodeId, connections have sourceNodeId)
+  const looksLikeRawGraph =
+    candidate.nodes.some(
+      (n) => n && typeof n === 'object' && typeof (n as Record<string, unknown>).nodeId === 'string'
+    ) ||
+    candidate.connections.some(
+      (c) => c && typeof c === 'object' && typeof (c as Record<string, unknown>).sourceNodeId === 'string'
+    );
+
+  if (looksLikeRawGraph) {
+    const sanitizedGraph = sanitizeConnectionGraph(candidate);
+    if (sanitizedGraph.nodes.length === 0) {
+      return { valid: false, error: 'Connection graph JSON contains no valid nodes.' };
+    }
+    const graphName =
+      typeof candidate.name === 'string' && candidate.name.trim()
+        ? candidate.name.trim()
+        : 'Imported Connection Graph';
+    return {
+      valid: true,
+      template: createTemplateFromGraph(sanitizedGraph, {
+        name: graphName,
+        description:
+          typeof candidate.description === 'string' && candidate.description.trim()
+            ? candidate.description.trim()
+            : 'Imported from connection graph JSON.',
+        category:
+          typeof candidate.category === 'string' && candidate.category.trim()
+            ? candidate.category.trim()
+            : 'Imported',
+      }),
+    };
+  }
+
+  if (typeof candidate.name !== 'string' || !candidate.name.trim()) {
+    return { valid: false, error: 'Invalid connection template format (missing template name).' };
+  }
+
+  // Strictly validate and sanitize template nodes
+  const sanitizedNodes: ConnectionTemplate['nodes'] = [];
+  const validKeys = new Set<string>();
+  const derivedRequiredWidgets = new Set<WidgetTypeId>();
+
+  for (let idx = 0; idx < candidate.nodes.length; idx++) {
+    const rawNode = candidate.nodes[idx];
+    if (!rawNode || typeof rawNode !== 'object') {
+      return { valid: false, error: `Invalid node entry at index ${idx}.` };
+    }
+    const n = rawNode as Record<string, unknown>;
+    const kind = n.kind;
+    if (kind !== 'widget' && kind !== 'transform' && kind !== 'logic' && kind !== 'utility') {
+      return { valid: false, error: `Unsupported node kind "${String(kind)}" at index ${idx}.` };
+    }
+
+    let key = typeof n.key === 'string' && n.key.trim() ? n.key.trim() : `n${idx + 1}`;
+    while (validKeys.has(key)) {
+      key = `${key}_${idx + 1}`;
+    }
+
+    let widgetType: WidgetTypeId | undefined;
+    let subKind: ConnectionTemplate['nodes'][number]['subKind'];
+
+    if (kind === 'widget') {
+      if (typeof n.widgetType !== 'string' || !VALID_WIDGET_TYPE_IDS.has(n.widgetType as WidgetTypeId)) {
+        return { valid: false, error: `Unknown widget type "${String(n.widgetType || '')}" at node "${key}".` };
+      }
+      widgetType = n.widgetType as WidgetTypeId;
+      derivedRequiredWidgets.add(widgetType);
+    } else if (kind === 'transform') {
+      if (typeof n.subKind !== 'string' || !VALID_TRANSFORM_KINDS.has(n.subKind)) {
+        return { valid: false, error: `Unknown transform node "${String(n.subKind || '')}" at node "${key}".` };
+      }
+      subKind = n.subKind as TransformNodeKind;
+    } else if (kind === 'logic') {
+      if (typeof n.subKind !== 'string' || !VALID_LOGIC_KINDS.has(n.subKind)) {
+        return { valid: false, error: `Unknown logic node "${String(n.subKind || '')}" at node "${key}".` };
+      }
+      subKind = n.subKind as LogicNodeKind;
+    } else if (kind === 'utility') {
+      if (typeof n.subKind !== 'string' || !VALID_UTILITY_KINDS.has(n.subKind)) {
+        return { valid: false, error: `Unknown utility node "${String(n.subKind || '')}" at node "${key}".` };
+      }
+      subKind = n.subKind as UtilityNodeKind;
+    }
+
+    const x = typeof n.x === 'number' && Number.isFinite(n.x) ? Math.round(n.x) : 60 + (idx % 3) * 290;
+    const y = typeof n.y === 'number' && Number.isFinite(n.y) ? Math.round(n.y) : 80 + Math.floor(idx / 3) * 200;
+    const title = typeof n.title === 'string' && n.title.trim() ? n.title.trim() : key;
+    const config = n.config && typeof n.config === 'object' && !Array.isArray(n.config)
+      ? { ...(n.config as Record<string, unknown>) }
+      : undefined;
+
+    validKeys.add(key);
+    sanitizedNodes.push({
+      key,
+      kind,
+      widgetType,
+      subKind,
+      title,
+      x,
+      y,
+      config,
+    });
+  }
+
+  // Strictly validate and filter connections
+  const sanitizedConnections: ConnectionTemplate['connections'] = [];
+  for (let idx = 0; idx < candidate.connections.length; idx++) {
+    const rawConn = candidate.connections[idx];
+    if (!rawConn || typeof rawConn !== 'object') continue;
+    const c = rawConn as Record<string, unknown>;
+    if (
+      typeof c.sourceKey !== 'string' ||
+      typeof c.sourcePortId !== 'string' ||
+      typeof c.targetKey !== 'string' ||
+      typeof c.targetPortId !== 'string' ||
+      !c.sourcePortId.trim() ||
+      !c.targetPortId.trim()
+    ) {
+      continue;
+    }
+    if (!validKeys.has(c.sourceKey) || !validKeys.has(c.targetKey) || c.sourceKey === c.targetKey) {
+      continue;
+    }
+    sanitizedConnections.push({
+      sourceKey: c.sourceKey,
+      sourcePortId: c.sourcePortId.trim(),
+      targetKey: c.targetKey,
+      targetPortId: c.targetPortId.trim(),
+      label: typeof c.label === 'string' && c.label.trim() ? c.label.trim() : undefined,
+    });
+  }
+
+  const requiredFromField = Array.isArray(candidate.requiredWidgetTypes)
+    ? candidate.requiredWidgetTypes.filter(
+        (t): t is WidgetTypeId => typeof t === 'string' && VALID_WIDGET_TYPE_IDS.has(t as WidgetTypeId)
+      )
+    : [];
 
   const now = Date.now();
   return {
@@ -1897,14 +2083,18 @@ export function validateTemplateImportJson(
     template: {
       id: generateEngineId('tpl'),
       name: candidate.name.trim(),
-      description: typeof candidate.description === 'string' ? candidate.description : 'Imported workflow template.',
-      category: typeof candidate.category === 'string' && candidate.category.trim() ? candidate.category : 'Imported',
+      description:
+        typeof candidate.description === 'string' && candidate.description.trim()
+          ? candidate.description.trim()
+          : 'Imported workflow template.',
+      category:
+        typeof candidate.category === 'string' && candidate.category.trim()
+          ? candidate.category.trim()
+          : 'Imported',
       isBuiltin: false,
-      requiredWidgetTypes: Array.isArray(candidate.requiredWidgetTypes)
-        ? candidate.requiredWidgetTypes.filter((t): t is WidgetTypeId => typeof t === 'string')
-        : [],
-      nodes: candidate.nodes as ConnectionTemplate['nodes'],
-      connections: candidate.connections as ConnectionTemplate['connections'],
+      requiredWidgetTypes: Array.from(new Set([...requiredFromField, ...derivedRequiredWidgets])),
+      nodes: sanitizedNodes,
+      connections: sanitizedConnections,
       createdAt: now,
       updatedAt: now,
     },

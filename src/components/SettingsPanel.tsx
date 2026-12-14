@@ -259,6 +259,7 @@ export function SettingsPanel({
           editorHighlightActiveLine: DEFAULT_GLOBAL_SETTINGS.editorHighlightActiveLine,
           editorAutoIndent: DEFAULT_GLOBAL_SETTINGS.editorAutoIndent,
           editorBracketMatching: DEFAULT_GLOBAL_SETTINGS.editorBracketMatching,
+          editorCombinedIo: DEFAULT_GLOBAL_SETTINGS.editorCombinedIo,
         };
       }
       if (category === 'workspace') {
@@ -1216,6 +1217,11 @@ export function SettingsPanel({
                       { key: 'editorHighlightActiveLine', label: 'Highlight Active Line', desc: 'Tint the active cursor row and gutter line.' },
                       { key: 'editorAutoIndent', label: 'Auto Indent', desc: 'Automatically indent on Enter and brace insertion.' },
                       { key: 'editorBracketMatching', label: 'Bracket Matching', desc: 'Highlight matching (), [], and {} pairs near cursor.' },
+                      {
+                        key: 'editorCombinedIo',
+                        label: 'Combined Input & Output in Code Editor',
+                        desc: 'Show an integrated Stdin Input & Stdout Output pane inside Code Editor. Disable to place Stdin Input / Stdout Output as separate widgets.',
+                      },
                     ] as const
                   ).map((item) => (
                     <label key={item.key} className="flex items-center justify-between gap-3 py-1 cursor-pointer">

@@ -1133,6 +1133,9 @@ export function ConnectionInspectorAndManager({
                     const f = e.target.files?.[0];
                     if (!f) return;
                     const reader = new FileReader();
+                    reader.onerror = () => {
+                      onNotice('err', 'Failed to read selected JSON file.');
+                    };
                     reader.onload = () => {
                       try {
                         const parsed = JSON.parse(String(reader.result));
@@ -1144,8 +1147,11 @@ export function ConnectionInspectorAndManager({
                         onSaveTemplates((prev) => [check.template, ...prev]);
                         setPreviewTplId(check.template.id);
                         onNotice('ok', `Imported template "${check.template.name}".`);
-                      } catch {
-                        onNotice('err', 'Invalid JSON template file.');
+                      } catch (err: unknown) {
+                        onNotice(
+                          'err',
+                          err instanceof Error ? `Invalid JSON template: ${err.message}` : 'Invalid JSON template file.'
+                        );
                       }
                     };
                     reader.readAsText(f);
@@ -1254,7 +1260,8 @@ export function ConnectionInspectorAndManager({
                         >
                           <div className="font-semibold truncate">{tpl.name}</div>
                           <div className="text-[10px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-                            {tpl.category} · {tpl.nodes.length} nodes · {tpl.connections.length} links
+                            {tpl.category} · {Array.isArray(tpl.nodes) ? tpl.nodes.length : 0} nodes ·{' '}
+                            {Array.isArray(tpl.connections) ? tpl.connections.length : 0} links
                             {tpl.isBuiltin ? ' · Built-in' : ' · Custom'}
                           </div>
                         </button>
@@ -1328,7 +1335,7 @@ export function ConnectionInspectorAndManager({
                     {isPreview && (
                       <div className="p-2 border text-[10px] space-y-1" style={{ borderColor: 'var(--yuzu-border)', backgroundColor: 'var(--yuzu-surface)' }}>
                         <div className="font-semibold">Workflow Steps:</div>
-                        {tpl.connections.map((c, idx) => (
+                        {(Array.isArray(tpl.connections) ? tpl.connections : []).map((c, idx) => (
                           <div key={idx} className="font-mono truncate">
                             {c.sourceKey}.{c.sourcePortId} → {c.targetKey}.{c.targetPortId}
                           </div>
