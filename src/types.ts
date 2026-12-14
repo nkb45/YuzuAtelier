@@ -615,6 +615,7 @@ export interface GlobalSettings {
   sidePanelWidth: number;
   activeActivitySection: ActivitySectionId;
   defaultPanelHeaderMode: PanelHeaderMode;
+  widgetHeadersVisible: boolean;
   workspaceEditMode: boolean;
   customLayouts: SavedLayoutDefinition[];
   favoriteLayoutIds: string[];

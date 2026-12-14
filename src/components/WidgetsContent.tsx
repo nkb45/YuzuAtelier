@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -55,6 +55,7 @@ import {
 import { CodeEditorPane, EditorRegisteredActions } from './CodeEditorPane';
 import { ConnectionEditorView } from './ConnectionEditorView';
 import { FileExplorerView } from './FileExplorerView';
+import { TerminalPromptLine } from './TerminalPromptLine';
 
 export interface PendingAiSelectionInfo {
   fileId: string;
@@ -246,6 +247,12 @@ function TerminalWidget({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActio
   const [cmdInput, setCmdInput] = useState('');
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
   const [histCursor, setHistCursor] = useState(-1);
+  const termInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const termEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    termEndRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [lines.length, cmdInput]);
 
   useEffect(() => {
     if (!Array.isArray(widget.state.lines)) return;
@@ -595,8 +602,12 @@ function TerminalWidget({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActio
 
   return (
     <div
-      className="h-full flex flex-col font-mono text-xs overflow-hidden"
+      className="h-full flex flex-col font-mono text-xs overflow-hidden cursor-text"
       style={{ backgroundColor: 'var(--yuzu-terminal-bg)', color: 'var(--yuzu-terminal-text)' }}
+      onClick={() => {
+        const sel = window.getSelection()?.toString();
+        if (!sel) termInputRef.current?.focus();
+      }}
     >
       <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
         {lines.map((l) => (
@@ -617,27 +628,21 @@ function TerminalWidget({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActio
             {l.text}
           </pre>
         ))}
-      </div>
 
-      <div className="border-t border-white/10 px-3 py-2 flex items-start gap-2 shrink-0">
-        <span className="pt-0.5 select-none font-bold" style={{ color: 'var(--yuzu-accent)' }}>$</span>
-        <textarea
-          rows={cmdInput.includes('\n') ? Math.min(5, cmdInput.split('\n').length) : 1}
-          value={cmdInput}
-          onChange={(e) => setCmdInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              void executeTerminal();
-            } else if (e.key === 'ArrowUp' && !cmdInput.includes('\n')) {
-              e.preventDefault();
+        <div className="pt-0.5">
+          <TerminalPromptLine
+            inputRef={termInputRef}
+            value={cmdInput}
+            onChange={setCmdInput}
+            onSubmit={() => void executeTerminal()}
+            onHistoryUp={() => {
               const next = Math.min(cmdHistory.length - 1, histCursor + 1);
               if (cmdHistory[next] !== undefined) {
                 setHistCursor(next);
                 setCmdInput(cmdHistory[next]);
               }
-            } else if (e.key === 'ArrowDown' && !cmdInput.includes('\n')) {
-              e.preventDefault();
+            }}
+            onHistoryDown={() => {
               const next = histCursor - 1;
               if (next < 0) {
                 setHistCursor(-1);
@@ -646,24 +651,14 @@ function TerminalWidget({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActio
                 setHistCursor(next);
                 setCmdInput(cmdHistory[next]);
               }
-            }
-          }}
-          placeholder="yuzu help  (Shift+Enter for multiline stdin)"
-          aria-label="Terminal command input"
-          className="flex-1 bg-transparent outline-none resize-none text-xs leading-relaxed"
-        />
-        <button
-          type="button"
-          onClick={() => void executeTerminal()}
-          className="px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-opacity hover:opacity-90"
-          style={{
-            backgroundColor: 'var(--yuzu-accent)',
-            color: 'var(--yuzu-accent-text)',
-            borderRadius: 'var(--yuzu-control-radius)',
-          }}
-        >
-          Exec
-        </button>
+            }}
+            promptLabel="$"
+            placeholder="yuzu help  (Shift+Enter for multiline)"
+            ariaLabel="Terminal command input"
+            allowMultiline
+          />
+        </div>
+        <div ref={termEndRef} />
       </div>
     </div>
   );

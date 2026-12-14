@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { evaluateMathExpression, parseTerminalCommand } from '../utils/cppUtils';
 import { createId } from '../utils/storage';
+import { TerminalPromptLine } from './TerminalPromptLine';
 import { Button, IconButton, StatusIndicator } from './ui';
 import type { IdeActionsContext } from './WidgetsContent';
 
@@ -91,6 +92,7 @@ export function BottomPanel({
   const [showQuickStdin, setShowQuickStdin] = useState(false);
   const [logScope, setLogScope] = useState<'executions' | 'connections'>('executions');
   const termEndRef = useRef<HTMLDivElement | null>(null);
+  const bottomTermInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     setQuickStdin(project.stdin);
@@ -522,7 +524,13 @@ export function BottomPanel({
                 </button>
               ))}
             </div>
-            <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
+            <div
+              className="flex-1 overflow-y-auto px-3 py-2 space-y-1 cursor-text"
+              onClick={() => {
+                const sel = window.getSelection()?.toString();
+                if (!sel) bottomTermInputRef.current?.focus();
+              }}
+            >
               {termLines.map((line) => (
                 <pre
                   key={line.id}
@@ -541,30 +549,19 @@ export function BottomPanel({
                   {line.text}
                 </pre>
               ))}
-              <div ref={termEndRef} />
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void runTerminalCommand(cmdInput);
-              }}
-              className="px-3 py-1.5 border-t border-white/10 flex items-center gap-2 shrink-0"
-            >
-              <span className="font-bold select-none" style={{ color: 'var(--yuzu-accent)' }}>
-                $
-              </span>
-              <input
-                type="text"
-                value={cmdInput}
-                onChange={(e) => setCmdInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowUp' && cmdHistory.length > 0) {
-                    e.preventDefault();
+              <div className="pt-0.5">
+                <TerminalPromptLine
+                  inputRef={bottomTermInputRef}
+                  value={cmdInput}
+                  onChange={setCmdInput}
+                  onSubmit={() => void runTerminalCommand(cmdInput)}
+                  onHistoryUp={() => {
+                    if (cmdHistory.length === 0) return;
                     const nextIdx = Math.min(cmdHistory.length - 1, histIdx + 1);
                     setHistIdx(nextIdx);
                     setCmdInput(cmdHistory[nextIdx]);
-                  } else if (e.key === 'ArrowDown') {
-                    e.preventDefault();
+                  }}
+                  onHistoryDown={() => {
                     if (histIdx <= 0) {
                       setHistIdx(-1);
                       setCmdInput('');
@@ -573,13 +570,15 @@ export function BottomPanel({
                       setHistIdx(nextIdx);
                       setCmdInput(cmdHistory[nextIdx]);
                     }
-                  }
-                }}
-                placeholder='Enter command (e.g. yuzu run, yuzu test)...'
-                aria-label="Bottom Terminal command input"
-                className="flex-1 bg-transparent outline-none font-mono text-xs text-white placeholder:text-white/40"
-              />
-            </form>
+                  }}
+                  promptLabel="$"
+                  placeholder="yuzu run, yuzu test..."
+                  ariaLabel="Bottom Terminal command input"
+                  allowMultiline={false}
+                />
+              </div>
+              <div ref={termEndRef} />
+            </div>
           </div>
         )}
 

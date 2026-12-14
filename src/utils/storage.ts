@@ -86,6 +86,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   sidePanelWidth: 276,
   activeActivitySection: 'explorer',
   defaultPanelHeaderMode: 'standard',
+  widgetHeadersVisible: true,
   workspaceEditMode: false,
   customLayouts: [],
   favoriteLayoutIds: ['layout-blank', 'layout-default', 'layout-competitive'],
@@ -152,6 +153,10 @@ export function mergeGlobalSettings(raw?: Partial<GlobalSettings> | null): Globa
   return {
     ...DEFAULT_GLOBAL_SETTINGS,
     ...src,
+    widgetHeadersVisible:
+      typeof src.widgetHeadersVisible === 'boolean'
+        ? src.widgetHeadersVisible
+        : DEFAULT_GLOBAL_SETTINGS.widgetHeadersVisible,
     activeActivitySection,
     installedThemeIds: Array.from(installedSet),
     favoriteThemeIds: Array.isArray(src.favoriteThemeIds)

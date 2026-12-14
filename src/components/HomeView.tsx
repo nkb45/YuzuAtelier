@@ -238,13 +238,16 @@ export function HomeView({
       >
         {/* Zone 1: Brand Wordmark */}
         <div className="flex items-center shrink-0">
-          <div className="dark:bg-[#FAF7EE] dark:px-2.5 dark:py-1 rounded-lg flex items-center">
-            <img
-              src="/assets/aistudio/yuzucode-logo__1__20246843.png"
-              alt="YuzuCode"
-              className="h-9 sm:h-10 w-auto object-contain block"
-            />
-          </div>
+          <img
+            src="/assets/aistudio/yuzucode-logo__1__20246843.png"
+            alt="YuzuCode"
+            className="h-9 sm:h-10 w-auto object-contain block dark:hidden"
+          />
+          <img
+            src="/assets/aistudio/yuzucode-logo-dark.png"
+            alt="YuzuCode"
+            className="h-9 sm:h-10 w-auto object-contain hidden dark:block"
+          />
         </div>
 
         {/* Zone 2: Minimal Ghost Navigation Links */}

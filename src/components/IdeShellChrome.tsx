@@ -150,11 +150,16 @@ export function IdeTopBar({
           </button>
         </Tooltip>
 
-        <div className="inline-flex items-center shrink-0 dark:bg-[#FAF7EE] dark:px-2 dark:py-0.5 rounded-md">
+        <div className="inline-flex items-center shrink-0">
           <img
             src="/assets/aistudio/yuzucode-logo__1__20246843.png"
             alt="YuzuCode"
-            className="h-6 sm:h-7 w-auto object-contain block"
+            className="h-6 sm:h-7 w-auto object-contain block dark:hidden"
+          />
+          <img
+            src="/assets/aistudio/yuzucode-logo-dark.png"
+            alt="YuzuCode"
+            className="h-6 sm:h-7 w-auto object-contain hidden dark:block"
           />
         </div>
 

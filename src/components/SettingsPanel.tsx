@@ -275,6 +275,7 @@ export function SettingsPanel({
           sidePanelAutoHide: DEFAULT_GLOBAL_SETTINGS.sidePanelAutoHide,
           sidePanelWidth: DEFAULT_GLOBAL_SETTINGS.sidePanelWidth,
           defaultPanelHeaderMode: DEFAULT_GLOBAL_SETTINGS.defaultPanelHeaderMode,
+          widgetHeadersVisible: DEFAULT_GLOBAL_SETTINGS.widgetHeadersVisible,
           workspaceEditMode: DEFAULT_GLOBAL_SETTINGS.workspaceEditMode,
           aiIncludeSurroundingContext: DEFAULT_GLOBAL_SETTINGS.aiIncludeSurroundingContext,
           aiRequireReviewConfirm: DEFAULT_GLOBAL_SETTINGS.aiRequireReviewConfirm,
@@ -1339,6 +1340,7 @@ export function SettingsPanel({
                   <div className="space-y-2 pt-1">
                     {(
                       [
+                        { key: 'widgetHeadersVisible', label: 'Show Widget Header Above Tabs', desc: 'Display the widget name bar above panel tabs (e.g. Code Editor above file tabs).' },
                         { key: 'activityBarVisible', label: 'Show Activity Bar', desc: 'Display the left vertical icon navigation strip.' },
                         { key: 'statusBarVisible', label: 'Show Status Bar', desc: 'Display the bottom status bar with Ln/Col, C++ standard, and theme.' },
                         { key: 'sidePanelPinned', label: 'Pin Side Panel (Dock Mode)', desc: 'Dock Side Panel beside the grid instead of floating over it.' },
@@ -1884,11 +1886,16 @@ export function SettingsPanel({
                   style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
                 >
                   <div className="flex items-center gap-3">
-                    <div className="dark:bg-[#FAF7EE] dark:px-2 dark:py-1 inline-flex rounded-[var(--yuzu-control-radius)]">
+                    <div className="inline-flex items-center">
                       <img
                         src="/assets/aistudio/yuzucode-logo__1__20246843.png"
                         alt="YuzuCode"
-                        className="h-7 w-auto object-contain block"
+                        className="h-7 w-auto object-contain block dark:hidden"
+                      />
+                      <img
+                        src="/assets/aistudio/yuzucode-logo-dark.png"
+                        alt="YuzuCode"
+                        className="h-7 w-auto object-contain hidden dark:block"
                       />
                     </div>
                     <div>

@@ -38,6 +38,7 @@ import {
 interface WidgetWorkspaceProps {
   workspace: WorkspaceLayout;
   editMode: boolean;
+  widgetHeadersVisible?: boolean;
   selectedWidgetIdForSettings: string | null;
   showSettingsPanel: boolean;
   onOpenStore: () => void;
@@ -74,6 +75,7 @@ const DOCK_LABEL: Record<DockZone, string> = {
 export function WidgetWorkspace({
   workspace,
   editMode,
+  widgetHeadersVisible = true,
   selectedWidgetIdForSettings,
   showSettingsPanel,
   onOpenStore,
@@ -562,6 +564,7 @@ export function WidgetWorkspace({
     const isLocked = Boolean(app.locked);
     const isPinned = Boolean(app.pinned);
     const isMinimized = Boolean(app.minimized) && !isMaxOverlay;
+    const showPanelHeader = isTabbed || isMinimized ? true : widgetHeadersVisible && app.headerVisible;
     const useHairlineCollapse =
       !isMaxOverlay && workspace.gridGap === 0 && app.borderWidth === 1 && !app.borderColor;
     const isFlushRight = panel.col + panel.colSpan >= gridCols;
@@ -706,7 +709,7 @@ export function WidgetWorkspace({
         {renderDockPreviewOverlay(panel.id)}
 
         {/* Panel Header / Tab Bar */}
-        {app.headerVisible ? (
+        {showPanelHeader ? (
           <div
             draggable={editMode && !isLocked && !isMaxOverlay && !isNarrowViewport}
             title={
@@ -905,18 +908,73 @@ export function WidgetWorkspace({
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => onOpenWidgetSettings(activeWidget.id)}
-            aria-label={`Open settings for ${activeWidget.appearance.title}`}
-            className="absolute top-1.5 right-1.5 z-10 p-1.5 border opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shadow-sm"
+          <div
+            data-no-drag="true"
+            className={`absolute top-1 left-1/2 -translate-x-1/2 z-20 flex items-center gap-0.5 px-1 py-0.5 border shadow-sm transition-opacity rounded-[var(--yuzu-control-radius)] ${
+              editMode ? 'opacity-85 hover:opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+            }`}
             style={{
               backgroundColor: 'var(--yuzu-surface)',
               borderColor: 'var(--yuzu-border)',
             }}
           >
-            <Settings2 className="w-3 h-3" aria-hidden="true" />
-          </button>
+            {editMode && !isLocked && !isMaxOverlay && !isNarrowViewport && (
+              <span
+                draggable
+                title="Drag to move or dock widget"
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(
+                    'application/x-yuzucode-panel-move',
+                    JSON.stringify({
+                      sourcePanelId: panel.id,
+                      widgetIds: panel.widgetIds,
+                      activeWidgetId: activeWidget.id,
+                    })
+                  );
+                  e.dataTransfer.effectAllowed = 'move';
+                }}
+                className="p-0.5 cursor-grab active:cursor-grabbing"
+                style={{ color: 'var(--yuzu-text-muted)' }}
+              >
+                <GripHorizontal className="w-3 h-3" aria-hidden="true" />
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setMaximizedPanelId((curr) => (curr === panel.id ? null : panel.id))}
+              title={isMaxOverlay ? 'Restore Panel (Esc)' : 'Maximize Panel'}
+              aria-label={isMaxOverlay ? `Restore ${activeWidget.appearance.title}` : `Maximize ${activeWidget.appearance.title}`}
+              className="p-0.5 cursor-pointer hover:bg-black/[0.06] dark:hover:bg-white/[0.08] rounded-[var(--yuzu-control-radius)]"
+              style={{ color: isMaxOverlay ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)' }}
+            >
+              {isMaxOverlay ? <Minimize2 className="w-3 h-3" aria-hidden="true" /> : <Maximize2 className="w-3 h-3" aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenWidgetSettings(activeWidget.id)}
+              title="Widget Settings"
+              aria-label={`Open settings for ${activeWidget.appearance.title}`}
+              className="p-0.5 cursor-pointer hover:bg-black/[0.06] dark:hover:bg-white/[0.08] rounded-[var(--yuzu-control-radius)]"
+              style={{ color: 'var(--yuzu-text-muted)' }}
+            >
+              <Settings2 className="w-3 h-3" aria-hidden="true" />
+            </button>
+            {!isLocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (isMaxOverlay) setMaximizedPanelId(null);
+                  onCloseWidget(activeWidget.id);
+                }}
+                title="Close Widget"
+                aria-label={`Close ${activeWidget.appearance.title}`}
+                className="p-0.5 cursor-pointer hover:bg-black/[0.06] dark:hover:bg-white/[0.08] rounded-[var(--yuzu-control-radius)]"
+                style={{ color: 'var(--yuzu-text-muted)' }}
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         )}
 
         {/* Widget Body */}

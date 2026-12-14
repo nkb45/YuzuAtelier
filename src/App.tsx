@@ -2261,6 +2261,16 @@ export default function App() {
         run: () => updateGlobalSettings((s) => ({ ...s, statusBarVisible: !s.statusBarVisible })),
       },
       {
+        id: 'view-toggle-widget-headers',
+        title: settings.widgetHeadersVisible
+          ? 'Hide Widget Headers Above Tabs'
+          : 'Show Widget Headers Above Tabs',
+        category: 'View',
+        disabledReason: !activeProject ? 'Open a project first.' : undefined,
+        run: () =>
+          updateGlobalSettings((s) => ({ ...s, widgetHeadersVisible: !s.widgetHeadersVisible })),
+      },
+      {
         id: 'view-toggle-bottom-panel',
         title: bottomPanelOpen ? 'Hide Integrated Bottom Panel' : 'Show Integrated Bottom Panel',
         category: 'View',
@@ -2657,6 +2667,7 @@ export default function App() {
                   <WidgetWorkspace
                     workspace={activeProject.workspace}
                     editMode={settings.workspaceEditMode}
+                    widgetHeadersVisible={settings.widgetHeadersVisible}
                     selectedWidgetIdForSettings={settingsPanelWidgetId}
                     showSettingsPanel={showWidgetSettingsPanel}
                     onOpenStore={() => setShowStore(true)}
