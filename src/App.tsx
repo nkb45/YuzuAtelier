@@ -826,7 +826,9 @@ export default function App() {
     (preset: DefaultLayoutPreset, files: ProjectFile[], rowHeight: number): WorkspaceLayout => {
       const mappedId = mapLegacyPresetToLayoutId(preset);
       const found =
-        allAvailableLayouts.find((l) => l.id === mappedId) || STANDARD_LAYOUT_PRESETS[0];
+        allAvailableLayouts.find((l) => l.id === mappedId) ||
+        allAvailableLayouts.find((l) => l.id === 'layout-blank') ||
+        STANDARD_LAYOUT_PRESETS[0];
       return buildWorkspaceFromSavedLayout({
         layout: found,
         files,
@@ -866,9 +868,11 @@ export default function App() {
       defaultRowHeight: settings.defaultWidgetRowHeight,
     });
     const fallbackLayoutId =
-      data.initialLayoutId || settings.defaultLayoutId || mapLegacyPresetToLayoutId(settings.defaultLayoutPreset);
+      data.initialLayoutId || settings.defaultLayoutId || mapLegacyPresetToLayoutId(settings.defaultLayoutPreset) || 'layout-blank';
     const chosenLayout =
-      allAvailableLayouts.find((l) => l.id === fallbackLayoutId) || STANDARD_LAYOUT_PRESETS[0];
+      allAvailableLayouts.find((l) => l.id === fallbackLayoutId) ||
+      allAvailableLayouts.find((l) => l.id === 'layout-blank') ||
+      STANDARD_LAYOUT_PRESETS[0];
     const workspace = buildWorkspaceFromSavedLayout({
       layout: chosenLayout,
       files: baseProj.files,
@@ -2981,13 +2985,13 @@ export default function App() {
       {/* Backup Import Overwrite Confirmation Modal */}
       {pendingImportBackup && (
         <div
-          className="yuzu-anim-fade fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="import-confirm-title"
         >
           <div
-            className="yuzu-modal yuzu-anim-modal w-full max-w-md border p-5 flex flex-col gap-3.5 text-xs"
+            className="yuzu-modal w-full max-w-md border p-5 flex flex-col gap-3.5 text-xs"
             style={{
               backgroundColor: 'var(--yuzu-surface)',
               borderColor: 'var(--yuzu-border)',
@@ -3027,7 +3031,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className="yuzu-anim-toast fixed bottom-4 right-4 z-50 px-4 py-2.5 border shadow-xl backdrop-blur-sm flex items-center gap-2 text-xs font-medium"
+          className="fixed bottom-4 right-4 z-50 px-4 py-2.5 border shadow-xl backdrop-blur-sm flex items-center gap-2 text-xs font-medium"
           style={{
             backgroundColor: toast.kind === 'err' ? 'var(--yuzu-red-soft)' : 'var(--yuzu-surface)',
             borderColor: toast.kind === 'err' ? 'var(--yuzu-red)' : 'var(--yuzu-border)',

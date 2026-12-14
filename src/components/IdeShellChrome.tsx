@@ -117,7 +117,10 @@ export function IdeTopBar({
     [settings.customLayouts]
   );
   const currentLayout =
-    availableLayouts.find((l) => l.id === project.activeLayoutId) || STANDARD_LAYOUT_PRESETS[0];
+    availableLayouts.find((l) => l.id === project.activeLayoutId) ||
+    (project.workspace.panels.length === 0
+      ? availableLayouts.find((l) => l.id === 'layout-blank') || STANDARD_LAYOUT_PRESETS[0]
+      : STANDARD_LAYOUT_PRESETS[0]);
 
   const activeProjects = useMemo(
     () => allProjects.filter((p) => p.trashedAt === null),
@@ -622,7 +625,7 @@ export function ActivityBarAndSidePanel({
       {settings.sidePanelOpen && (
           <aside
             aria-label={activeMeta.label}
-            className={`yuzu-anim-drawer-left h-full border-r flex flex-col shrink-0 relative ${
+            className={`h-full border-r flex flex-col shrink-0 relative ${
               !settings.sidePanelPinned
                 ? 'yuzu-glass absolute left-12 top-0 bottom-0 z-30 shadow-2xl'
                 : 'max-md:yuzu-glass max-md:absolute max-md:left-12 max-md:top-0 max-md:bottom-0 max-md:z-30 max-md:shadow-2xl'
@@ -861,19 +864,6 @@ export function ActivityBarAndSidePanel({
                       checked={settings.editorWordWrap}
                       onChange={(e) =>
                         ctx.updateGlobalSettings((s) => ({ ...s, editorWordWrap: e.target.checked }))
-                      }
-                    />
-                  </label>
-                  <label className="flex items-center justify-between cursor-pointer">
-                    <span>Animations Enabled</span>
-                    <input
-                      type="checkbox"
-                      checked={settings.appearance.animationsEnabled}
-                      onChange={(e) =>
-                        ctx.updateGlobalSettings((s) => ({
-                          ...s,
-                          appearance: { ...s.appearance, animationsEnabled: e.target.checked },
-                        }))
                       }
                     />
                   </label>

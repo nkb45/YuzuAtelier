@@ -568,11 +568,7 @@ export function applyThemeToDocument(
   const uiFontWeight = typeof appearance?.uiFontWeight === 'number' ? Math.max(300, Math.min(700, appearance.uiFontWeight)) : 400;
   root.style.setProperty('--yuzu-ui-font-weight', `${uiFontWeight}`);
 
-  const animEnabled = appearance?.animationsEnabled !== false;
-  root.setAttribute('data-animations', animEnabled ? 'on' : 'off');
-  const speedMs = typeof appearance?.animationSpeedMs === 'number' ? Math.max(0, Math.min(400, appearance.animationSpeedMs)) : 160;
-  root.style.setProperty('--yuzu-motion-ms', animEnabled ? `${speedMs}ms` : '0ms');
-
-  const panelAnim = appearance?.panelAnimationsEnabled !== false && animEnabled;
-  root.setAttribute('data-panel-animations', panelAnim ? 'on' : 'off');
+  root.setAttribute('data-animations', 'off');
+  root.style.setProperty('--yuzu-motion-ms', '0ms');
+  root.setAttribute('data-panel-animations', 'off');
 }

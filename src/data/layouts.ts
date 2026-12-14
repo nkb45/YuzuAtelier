@@ -155,10 +155,20 @@ export const STANDARD_LAYOUT_PRESETS: SavedLayoutDefinition[] = [
       { col: 16, row: 0, colSpan: 8, rowSpan: 12, widgetTypes: ['ai-assistant', 'notepad'] },
     ],
   },
+  {
+    id: 'layout-blank',
+    name: 'Blank (No Widgets)',
+    description: 'Empty workspace with no widgets — drag or add widgets from the Widget Store.',
+    presetId: 'blank',
+    gridCols: 24,
+    isBuiltin: true,
+    updatedAt: 1764547200000,
+    slots: [],
+  },
 ];
 
 export function mapLegacyPresetToLayoutId(preset: DefaultLayoutPreset): string {
-  if (preset === 'blank') return 'layout-minimal';
+  if (preset === 'blank') return 'layout-blank';
   if (preset === 'competitive') return 'layout-competitive';
   return 'layout-default';
 }

@@ -519,14 +519,14 @@ export function ThemeStoreView({
     >
       {/* Subtle scrim so underlying IDE/Home visibly previews theme changes live */}
       <div
-        className="yuzu-anim-fade fixed inset-0 bg-black/30 backdrop-blur-sm"
+        className="fixed inset-0 bg-black/30 backdrop-blur-sm"
         onClick={onBack}
         aria-hidden="true"
       />
 
       {/* Right-Side Settings-Style Drawer */}
       <aside
-        className="yuzu-anim-drawer-right relative z-10 w-full md:w-[760px] lg:w-[860px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal"
+        className="relative z-10 w-full md:w-[760px] lg:w-[860px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal"
         style={{
           backgroundColor: 'var(--yuzu-surface)',
           borderColor: 'var(--yuzu-border)',
@@ -846,7 +846,7 @@ export function ThemeStoreView({
                       return (
                         <article
                           key={theme.id}
-                          className="yuzu-card border flex flex-col justify-between overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-lg group"
+                          className="yuzu-card border flex flex-col justify-between overflow-hidden hover:shadow-lg group"
                           style={{
                             backgroundColor: 'var(--yuzu-bg)',
                             borderColor: isActive || isPreviewing ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',

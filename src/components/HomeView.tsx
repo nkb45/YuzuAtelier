@@ -93,7 +93,7 @@ export function HomeView({
   const [newDesc, setNewDesc] = useState('');
   const [newType, setNewType] = useState<ProjectType>('multi-file');
   const [newTemplate, setNewTemplate] = useState<ProjectTemplateKind>('hello-world');
-  const [newLayoutId, setNewLayoutId] = useState<string>(settings.defaultLayoutId || 'layout-default');
+  const [newLayoutId, setNewLayoutId] = useState<string>(settings.defaultLayoutId || 'layout-blank');
   const [newIcon, setNewIcon] = useState('FolderCode');
   const [newColor, setNewColor] = useState('#D97706');
   const [newTagsText, setNewTagsText] = useState('');
@@ -135,7 +135,7 @@ export function HomeView({
     const ids =
       settings.recentLayoutIds.length > 0
         ? settings.recentLayoutIds
-        : ['layout-default', 'layout-competitive', 'layout-full-stack'];
+        : ['layout-blank', 'layout-default', 'layout-competitive'];
     return ids
       .map((id) => allLayouts.find((l) => l.id === id))
       .filter((l): l is NonNullable<typeof l> => Boolean(l))
@@ -181,7 +181,7 @@ export function HomeView({
     setNewDesc('');
     setNewType('multi-file');
     setNewTemplate('hello-world');
-    setNewLayoutId(settings.defaultLayoutId || 'layout-default');
+    setNewLayoutId(settings.defaultLayoutId || 'layout-blank');
     setNewIcon('FolderCode');
     setNewColor('#D97706');
     setNewTagsText('');
@@ -313,7 +313,7 @@ export function HomeView({
           <button
             type="button"
             onClick={handleOpenCreate}
-            className="px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 shadow-xs hover:brightness-95 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer rounded-[var(--yuzu-control-radius)]"
+            className="px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 shadow-xs hover:brightness-95 whitespace-nowrap shrink-0 cursor-pointer rounded-[var(--yuzu-control-radius)]"
             style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -353,7 +353,7 @@ export function HomeView({
                     <button
                       type="button"
                       onClick={() => onOpenProject(lastOpenedProject.id)}
-                      className="px-4 py-2 text-xs font-semibold flex items-center gap-2 shadow-xs hover:brightness-95 active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0 rounded-[var(--yuzu-control-radius)]"
+                      className="px-4 py-2 text-xs font-semibold flex items-center gap-2 shadow-xs hover:brightness-95 cursor-pointer whitespace-nowrap shrink-0 rounded-[var(--yuzu-control-radius)]"
                       style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
                     >
                       <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
@@ -367,7 +367,7 @@ export function HomeView({
                   <button
                     type="button"
                     onClick={handleOpenCreate}
-                    className={`px-4 py-2 text-xs font-semibold flex items-center gap-1.5 active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0 rounded-[var(--yuzu-control-radius)] ${
+                    className={`px-4 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 rounded-[var(--yuzu-control-radius)] ${
                       lastOpenedProject ? 'border hover:bg-[var(--yuzu-hover-tint)]' : 'shadow-xs hover:brightness-95'
                     }`}
                     style={
@@ -445,7 +445,7 @@ export function HomeView({
                                 {latestAction ? latestAction.action : `${rp.files.length} files`}
                               </span>
                               <ArrowRight
-                                className="w-3 h-3 opacity-0 group-hover:opacity-80 group-hover:translate-x-0.5 transition-all"
+                                className="w-3 h-3 opacity-0 group-hover:opacity-80"
                                 style={{ color: 'var(--yuzu-accent)' }}
                                 aria-hidden="true"
                               />
@@ -473,7 +473,7 @@ export function HomeView({
                             {ly.slots.length} panels
                           </span>
                           <ArrowRight
-                            className="w-3 h-3 opacity-0 group-hover:opacity-80 group-hover:translate-x-0.5 transition-all"
+                            className="w-3 h-3 opacity-0 group-hover:opacity-80"
                             style={{ color: 'var(--yuzu-accent)' }}
                             aria-hidden="true"
                           />
@@ -970,7 +970,7 @@ export function HomeView({
       {/* Project Card Context Menu */}
       {menuState && menuProject && (
         <div
-          className="yuzu-glass yuzu-anim-popover fixed z-50 w-48 border shadow-2xl p-1 text-xs"
+          className="yuzu-glass fixed z-50 w-48 border shadow-2xl p-1 text-xs"
           style={{
             left: Math.min(window.innerWidth - 200, menuState.x),
             top: Math.min(window.innerHeight - 240, menuState.y),
@@ -1054,7 +1054,7 @@ export function HomeView({
       {/* Rename Project Modal */}
       {renameTarget && (
         <div
-          className="yuzu-anim-fade fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="rename-proj-title"
@@ -1066,7 +1066,7 @@ export function HomeView({
               onRenameProject(renameTarget.project.id, renameTarget.name.trim());
               setRenameTarget(null);
             }}
-            className="yuzu-anim-modal w-full max-w-sm border p-5 flex flex-col gap-3.5 text-xs yuzu-modal"
+            className="w-full max-w-sm border p-5 flex flex-col gap-3.5 text-xs yuzu-modal"
             style={{
               backgroundColor: 'var(--yuzu-surface)',
               borderColor: 'var(--yuzu-hairline)',
@@ -1109,13 +1109,13 @@ export function HomeView({
       {/* New Project Modal */}
       {showCreateModal && (
         <div
-          className="yuzu-anim-fade fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="new-project-title"
         >
           <div
-            className="yuzu-anim-modal w-full max-w-xl max-h-[92vh] overflow-y-auto border p-6 flex flex-col gap-4 yuzu-modal"
+            className="w-full max-w-xl max-h-[92vh] overflow-y-auto border p-6 flex flex-col gap-4 yuzu-modal"
             style={{
               backgroundColor: 'var(--yuzu-surface)',
               borderColor: 'var(--yuzu-hairline)',
@@ -1340,13 +1340,13 @@ export function HomeView({
       {/* Permanent Delete / Empty Trash Confirmation Modal */}
       {confirmAction && (
         <div
-          className="yuzu-anim-fade fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-delete-title"
         >
           <div
-            className="yuzu-anim-modal w-full max-w-sm border p-5 flex flex-col gap-4 yuzu-modal"
+            className="w-full max-w-sm border p-5 flex flex-col gap-4 yuzu-modal"
             style={{
               backgroundColor: 'var(--yuzu-surface)',
               borderColor: 'var(--yuzu-hairline)',

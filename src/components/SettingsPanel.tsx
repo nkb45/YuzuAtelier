@@ -320,14 +320,14 @@ export function SettingsPanel({
     <div className="fixed inset-0 z-40 flex justify-end md:p-3" role="dialog" aria-modal="true" aria-labelledby="settings-drawer-title">
       {/* Subtle scrim so background IDE remains clearly visible for live preview */}
       <div
-        className="yuzu-anim-fade fixed inset-0 bg-black/30 backdrop-blur-sm"
+        className="fixed inset-0 bg-black/30 backdrop-blur-sm"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Right-Side Floating Settings Sheet */}
       <aside
-        className="yuzu-anim-drawer-right relative z-10 w-full md:w-[700px] lg:w-[760px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal"
+        className="relative z-10 w-full md:w-[700px] lg:w-[760px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal"
         style={{
           backgroundColor: 'var(--yuzu-surface)',
           borderColor: 'var(--yuzu-border)',
@@ -1035,72 +1035,6 @@ export function SettingsPanel({
                   </div>
                 </section>
 
-                <section
-                  id="setting-appearance-motion"
-                  className="yuzu-card border p-4 space-y-2.5"
-                  style={{
-                    backgroundColor: 'var(--yuzu-bg)',
-                    borderColor: highlightSectionId === 'setting-appearance-motion' ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
-                  }}
-                >
-                  <div className="font-semibold">Motion & Animations</div>
-                  <label className="flex items-center justify-between gap-2 cursor-pointer">
-                    <div>
-                      <div className="font-medium">UI Animations</div>
-                      <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-                        Smooth transitions for drawers, tabs, and hover interactions.
-                      </div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={settings.appearance.animationsEnabled}
-                      onChange={(e) =>
-                        onUpdateSettings((s) => ({
-                          ...s,
-                          appearance: { ...s.appearance, animationsEnabled: e.target.checked },
-                        }))
-                      }
-                    />
-                  </label>
-                  <label className="flex items-center justify-between gap-2 cursor-pointer">
-                    <div>
-                      <div className="font-medium">Panel Docking & Resize Animations</div>
-                      <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-                        Animate side panels and docked grid transitions.
-                      </div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={settings.appearance.panelAnimationsEnabled !== false}
-                      onChange={(e) =>
-                        onUpdateSettings((s) => ({
-                          ...s,
-                          appearance: { ...s.appearance, panelAnimationsEnabled: e.target.checked },
-                        }))
-                      }
-                    />
-                  </label>
-                  <div>
-                    <label htmlFor="set-anim-speed" className="block font-semibold mb-1 tabular-nums">
-                      Animation Duration ({settings.appearance.animationSpeedMs ?? 160}ms)
-                    </label>
-                    <input
-                      id="set-anim-speed"
-                      type="range"
-                      min={0}
-                      max={320}
-                      step={20}
-                      value={settings.appearance.animationSpeedMs ?? 160}
-                      onChange={(e) =>
-                        onUpdateSettings((s) => ({
-                          ...s,
-                          appearance: { ...s.appearance, animationSpeedMs: Number(e.target.value) },
-                        }))
-                      }
-                      className="w-full"
-                    />
-                  </div>
-                </section>
               </div>
             )}
 
@@ -1256,7 +1190,7 @@ export function SettingsPanel({
                   }}
                 >
                   <div>
-                    <div className="font-semibold">Default Layout Preset (10 Built-in + Custom)</div>
+                    <div className="font-semibold">Default Layout Preset (11 Built-in + Custom)</div>
                     <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
                       Select the default workspace layout for new projects, or apply any preset to the active project.
                     </div>
@@ -1264,7 +1198,7 @@ export function SettingsPanel({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {[...STANDARD_LAYOUT_PRESETS, ...settings.customLayouts].map((preset) => {
-                      const selected = (settings.defaultLayoutId || 'layout-default') === preset.id;
+                      const selected = (settings.defaultLayoutId || 'layout-blank') === preset.id;
                       return (
                         <div
                           key={preset.id}
@@ -1293,7 +1227,7 @@ export function SettingsPanel({
                                   ...s,
                                   defaultLayoutId: preset.id,
                                   defaultLayoutPreset:
-                                    preset.id === 'layout-minimal'
+                                    preset.id === 'layout-blank'
                                       ? 'blank'
                                       : preset.id === 'layout-competitive'
                                       ? 'competitive'

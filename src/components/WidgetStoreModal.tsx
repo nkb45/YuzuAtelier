@@ -224,20 +224,21 @@ export function WidgetStoreModal({
       aria-modal="true"
       aria-labelledby="widget-store-title"
     >
-      {/* Subtle scrim matching SettingsPanel */}
-      <div
-        className={`yuzu-anim-fade fixed inset-0 bg-black/30 backdrop-blur-sm transition-opacity ${
-          isDraggingWidget ? 'opacity-0 pointer-events-none' : 'opacity-100'
-        }`}
-        onClick={onClose}
-        aria-hidden="true"
-      />
+      {/* Subtle scrim matching SettingsPanel — unmounted during drag so background has zero blur */}
+      {!isDraggingWidget && (
+        <div
+          className="fixed inset-0 bg-black/30 backdrop-blur-sm"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+      )}
 
-      {/* Placement guide pill shown while dragging a widget onto the workspace */}
+      {/* Placement guide shown while dragging a widget onto the workspace (solid surface, zero blur) */}
       {isDraggingWidget && (
         <div
-          className="yuzu-glass yuzu-anim-popover fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 border shadow-2xl text-xs font-semibold pointer-events-none"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 border shadow-2xl text-xs font-semibold pointer-events-none"
           style={{
+            backgroundColor: 'var(--yuzu-surface)',
             borderColor: 'var(--yuzu-accent)',
             color: 'var(--yuzu-text)',
             borderRadius: 'var(--yuzu-card-radius)',
@@ -249,10 +250,11 @@ export function WidgetStoreModal({
 
       {/* Right-Side Settings-Style Drawer */}
       <aside
-        className={`yuzu-anim-drawer-right relative z-10 w-full md:w-[760px] lg:w-[860px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal transition-all ${
+        aria-hidden={isDraggingWidget}
+        className={`relative z-10 w-full md:w-[760px] lg:w-[860px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal ${
           isDraggingWidget
-            ? 'opacity-0 translate-x-6 pointer-events-none'
-            : 'opacity-100 translate-x-0'
+            ? 'opacity-0 pointer-events-none'
+            : 'opacity-100'
         }`}
         style={{
           backgroundColor: 'var(--yuzu-surface)',
@@ -527,7 +529,7 @@ export function WidgetStoreModal({
                           )
                         }
                         onDragEnd={() => setIsDraggingWidget(false)}
-                        className="yuzu-card border flex flex-col justify-between overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-lg group cursor-grab active:cursor-grabbing"
+                        className="yuzu-card border flex flex-col justify-between overflow-hidden hover:shadow-lg group cursor-grab active:cursor-grabbing"
                         style={{
                           backgroundColor: 'var(--yuzu-bg)',
                           borderColor: 'var(--yuzu-hairline)',
@@ -601,7 +603,7 @@ export function WidgetStoreModal({
                         draggable
                         onDragStart={(e) => startWidgetDrag(e, item.type)}
                         onDragEnd={() => setIsDraggingWidget(false)}
-                        className="yuzu-card border flex flex-col justify-between overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-lg group cursor-grab active:cursor-grabbing"
+                        className="yuzu-card border flex flex-col justify-between overflow-hidden hover:shadow-lg group cursor-grab active:cursor-grabbing"
                         style={{
                           backgroundColor: 'var(--yuzu-bg)',
                           borderColor: 'var(--yuzu-hairline)',

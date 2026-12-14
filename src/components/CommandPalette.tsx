@@ -87,14 +87,14 @@ export function CommandPalette({
 
   return (
     <div
-      className="yuzu-anim-fade fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-start justify-center pt-[14vh] p-4"
+      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-start justify-center pt-[14vh] p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Command Palette"
       onClick={onClose}
     >
       <div
-        className="yuzu-modal yuzu-glass yuzu-anim-modal w-full max-w-xl border overflow-hidden flex flex-col"
+        className="yuzu-modal yuzu-glass w-full max-w-xl border overflow-hidden flex flex-col"
         style={{
           borderColor: 'var(--yuzu-border)',
           color: 'var(--yuzu-text)',

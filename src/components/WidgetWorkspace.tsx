@@ -530,7 +530,7 @@ export function WidgetWorkspace({
         : 'inset-2';
     return (
       <div
-        className={`yuzu-anim-dock pointer-events-none absolute z-30 border-2 backdrop-blur-[1px] flex items-center justify-center ${boxClass}`}
+        className={`pointer-events-none absolute z-30 border-2 flex items-center justify-center ${boxClass}`}
         style={{
           backgroundColor: 'var(--yuzu-accent-soft)',
           borderColor: 'var(--yuzu-accent)',
@@ -658,7 +658,7 @@ export function WidgetWorkspace({
             // ignore
           }
         }}
-        className={`yuzu-anim-panel flex flex-col min-h-0 min-w-0 overflow-hidden relative group ${
+        className={`flex flex-col min-h-0 min-w-0 overflow-hidden relative group ${
           isMaxOverlay ? 'w-full h-full z-40' : ''
         } ${densityScale}`}
         style={{
@@ -1039,7 +1039,7 @@ export function WidgetWorkspace({
       {/* Edit Mode Banner */}
       {editMode && workspace.panels.length > 0 && !maximizedPanel && (
         <div
-          className="yuzu-glass yuzu-anim-fade absolute bottom-3 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 border text-[11px] font-medium pointer-events-none shadow-2xl"
+          className="yuzu-glass absolute bottom-3 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 border text-[11px] font-medium pointer-events-none shadow-2xl"
           style={{
             borderColor: 'var(--yuzu-accent)',
             color: 'var(--yuzu-text)',
@@ -1090,12 +1090,12 @@ export function WidgetWorkspace({
             </div>
             <h2 className="font-display font-bold text-base">Blank Workspace</h2>
             <p className="text-xs max-w-md leading-relaxed" style={{ color: 'var(--yuzu-text-muted)' }}>
-              Your workspace starts clean. Open the Widget Store or pick one of the 10 Layout Presets from the Top Bar or Activity Bar.
+              Your workspace starts clean. Open the Widget Store or pick one of the 11 Layout Presets from the Top Bar or Activity Bar.
             </p>
             <button
               type="button"
               onClick={onOpenStore}
-              className="mt-1 px-4 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs hover:brightness-95 transition-all"
+              className="mt-1 px-4 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs hover:brightness-95"
               style={{
                 backgroundColor: 'var(--yuzu-accent)',
                 color: 'var(--yuzu-accent-text)',
@@ -1184,7 +1184,7 @@ export function WidgetWorkspace({
         return (
           <div
             role="menu"
-            className="yuzu-glass yuzu-anim-popover fixed z-50 w-52 border p-1 shadow-2xl text-xs"
+            className="yuzu-glass fixed z-50 w-52 border p-1 shadow-2xl text-xs"
             style={{
               left: Math.min(contextMenu.x, window.innerWidth - 220),
               top: Math.min(contextMenu.y, window.innerHeight - 320),
@@ -1343,7 +1343,7 @@ export function WidgetWorkspace({
       {showSettingsPanel && selectedWidget && selectedPanel && (
         <aside
           aria-label="Widget Settings Panel"
-          className="yuzu-anim-drawer-right fixed inset-0 z-30 w-full md:static md:w-80 h-full border-l flex flex-col shrink-0 overflow-hidden shadow-lg md:shadow-none"
+          className="fixed inset-0 z-30 w-full md:static md:w-80 h-full border-l flex flex-col shrink-0 overflow-hidden shadow-lg md:shadow-none"
           style={{
             backgroundColor: 'var(--yuzu-surface)',
             borderColor: 'var(--yuzu-hairline)',

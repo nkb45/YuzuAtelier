@@ -20,7 +20,7 @@ export const DEFAULT_APPEARANCE_OVERRIDES: AppearanceOverrides = {
   terminalBgColor: '',
   uiDensity: 'comfortable',
   borderRadius: 0,
-  animationsEnabled: true,
+  animationsEnabled: false,
   panelGap: 0,
   spacingScale: 1,
   buttonSize: 'md',
@@ -30,8 +30,8 @@ export const DEFAULT_APPEARANCE_OVERRIDES: AppearanceOverrides = {
   uiFontSize: 13,
   uiLineHeight: 1.5,
   uiFontWeight: 400,
-  animationSpeedMs: 160,
-  panelAnimationsEnabled: true,
+  animationSpeedMs: 0,
+  panelAnimationsEnabled: false,
 };
 
 export const DEFAULT_SHORTCUTS: ShortcutBindingMap = {
@@ -84,7 +84,6 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchItem[] = [
   { id: 'set-accent', category: 'appearance', title: 'Accent, Background, Sidebar, Editor & Terminal Colors', keywords: 'accent color orange primary hex sidebar editor terminal', targetElementId: 'setting-appearance-colors' },
   { id: 'set-layout-ui', category: 'appearance', title: 'UI Radius, Density, Panel Gap, Spacing, Border & Shadow', keywords: 'density compact spacious radius rounded corners gap spacing border shadow button', targetElementId: 'setting-appearance-layout' },
   { id: 'set-ui-typo', category: 'appearance', title: 'UI Font Family, Font Size, Line Height & Font Weight', keywords: 'ui font typography size weight line height', targetElementId: 'setting-appearance-typography' },
-  { id: 'set-motion', category: 'appearance', title: 'Motion & Panel Animation Speed', keywords: 'animation motion speed panel duration reduce', targetElementId: 'setting-appearance-motion' },
   { id: 'set-font', category: 'editor', title: 'Editor Font Family, Font Size & Line Height', keywords: 'font family size line height monospace jetbrains', targetElementId: 'setting-editor-typography' },
   { id: 'set-indent', category: 'editor', title: 'Indent Width (Tab Size) & Auto Indent', keywords: 'indent tab spaces auto indent', targetElementId: 'setting-editor-behavior' },
   { id: 'set-editor-toggles', category: 'editor', title: 'Minimap, Word Wrap, Line Numbers, Active Line, Bracket Matching & Combined I/O', keywords: 'minimap word wrap line numbers active line bracket matching combined input output stdin stdout io editor', targetElementId: 'setting-editor-toggles' },

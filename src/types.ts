@@ -8,6 +8,7 @@ export type StartupScreen = 'home' | 'last-project';
 export type DefaultLayoutPreset = 'blank' | 'standard-cpp' | 'competitive';
 
 export type LayoutPresetId =
+  | 'blank'
   | 'default'
   | 'coding'
   | 'split-editor'
