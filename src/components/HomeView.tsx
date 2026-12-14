@@ -332,21 +332,13 @@ export function HomeView({
               style={{ borderColor: 'var(--yuzu-hairline)' }}
             >
               {/* Left: Editorial Launcher & Focal Action */}
-              <div className="lg:col-span-7 flex flex-col justify-between gap-6">
-                <div className="space-y-3">
-                  <div className="text-xs font-medium tracking-tight" style={{ color: 'var(--yuzu-accent)' }}>
-                    Modular C++ Studio
-                  </div>
-                  <h1
-                    className="font-display text-2xl md:text-[32px] font-bold tracking-tight leading-[1.15] max-w-xl"
-                    style={{ textWrap: 'balance' }}
-                  >
-                    Build Your Own Workspace.
-                  </h1>
-                  <p className="text-xs md:text-[13px] max-w-lg leading-relaxed" style={{ color: 'var(--yuzu-text-muted)' }}>
-                    Distraction-free C++17/20/23 studio with 5-zone widget docking, node-based workflow wiring, and integrated execution.
-                  </p>
-                </div>
+              <div className="lg:col-span-7 flex flex-col justify-between gap-5">
+                <h1
+                  className="font-display text-2xl md:text-[32px] font-bold tracking-tight leading-[1.15] max-w-xl"
+                  style={{ textWrap: 'balance' }}
+                >
+                  Workspaces
+                </h1>
 
                 <div className="flex flex-wrap items-center gap-2.5">
                   {lastOpenedProject ? (
@@ -419,7 +411,7 @@ export function HomeView({
                 {quickJumpTab === 'recent' ? (
                   recentProjects.length === 0 ? (
                     <div className="py-5 text-xs text-center" style={{ color: 'var(--yuzu-text-subtle)' }}>
-                      No recent workspaces yet. Create a project to get started.
+                      No recent projects
                     </div>
                   ) : (
                     <div className="flex flex-col gap-0.5">
@@ -496,11 +488,6 @@ export function HomeView({
                   ? 'Favorite Workspaces'
                   : 'Trash Bin'}
               </h2>
-              <p className="text-xs mt-0.5" style={{ color: 'var(--yuzu-text-muted)' }}>
-                {activeTab === 'trash'
-                  ? 'Restore deleted projects or remove them permanently from local IndexedDB storage.'
-                  : 'Select a project to launch its workspace, or right-click for quick actions.'}
-              </p>
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
@@ -642,13 +629,6 @@ export function HomeView({
                   ? 'No Projects Yet'
                   : 'No Matching Projects'}
               </div>
-              <p className="text-xs max-w-md leading-relaxed" style={{ color: 'var(--yuzu-text-muted)' }}>
-                {activeTab === 'trash'
-                  ? 'Projects moved to Trash can be restored or permanently removed here.'
-                  : activeTab === 'favorites'
-                  ? 'Star any project card to pin it to your Favorites list.'
-                  : 'Create a Single-file or Multi-file C++ project with a layout preset to launch your workspace.'}
-              </p>
               {activeTab === 'projects' && (
                 <button
                   type="button"
@@ -742,12 +722,14 @@ export function HomeView({
                       )}
                     </div>
 
-                    <p
-                      className="text-xs line-clamp-2 min-h-[2.25rem] leading-relaxed"
-                      style={{ color: 'var(--yuzu-text-muted)' }}
-                    >
-                      {project.description || 'No description provided.'}
-                    </p>
+                    {project.description && (
+                      <p
+                        className="text-xs line-clamp-2 leading-relaxed"
+                        style={{ color: 'var(--yuzu-text-muted)' }}
+                      >
+                        {project.description}
+                      </p>
+                    )}
                   </div>
 
                   {activeTab !== 'trash' ? (

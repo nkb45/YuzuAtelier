@@ -300,13 +300,15 @@ export function CodeEditorPane({
   const searchStateRef = useRef({ showSearch: false, searchText: '', caseSensitive: false });
   searchStateRef.current = { showSearch, searchText, caseSensitive };
 
+  const MINIMAP_LINE_STEP = 6;
+
   const drawMinimap = (view: EditorView) => {
     const canvas = minimapCanvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const cssWidth = Math.max(48, Math.round(rect.width || 80));
+    const cssWidth = Math.max(64, Math.round(rect.width || 96));
     const cssHeight = Math.max(48, Math.round(rect.height || 320));
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.max(2, Math.min(3, window.devicePixelRatio || 1));
 
     if (canvas.width !== Math.round(cssWidth * dpr) || canvas.height !== Math.round(cssHeight * dpr)) {
       canvas.width = Math.round(cssWidth * dpr);
@@ -326,7 +328,7 @@ export function CodeEditorPane({
       borderColor: borderOverride,
       textColor: textOverride,
     });
-    ctx.fillStyle = colors.headerBg;
+    ctx.fillStyle = editorBgOverride ? colors.editorBg : colors.headerBg;
     ctx.fillRect(0, 0, cssWidth, cssHeight);
 
     const doc = view.state.doc;
@@ -339,26 +341,25 @@ export function CodeEditorPane({
       scrollTop: scroller.scrollTop,
       scrollHeight: scroller.scrollHeight,
       clientHeight: scroller.clientHeight,
-      lineStep: 3,
+      lineStep: MINIMAP_LINE_STEP,
       activeLine,
     });
 
-    // Subtle viewport slider behind code tokens
+    // Subtle viewport slider behind code text
     ctx.fillStyle = isDark ? 'rgba(250, 204, 21, 0.12)' : 'rgba(217, 119, 6, 0.11)';
     ctx.fillRect(0, layout.vpTop, cssWidth, layout.vpHeight);
 
     // Active cursor line indicator
     if (layout.activeLineY !== null) {
       ctx.fillStyle = isDark ? 'rgba(250, 204, 21, 0.22)' : 'rgba(217, 119, 6, 0.18)';
-      ctx.fillRect(0, layout.activeLineY, cssWidth, Math.max(2, layout.lineStep));
+      ctx.fillRect(0, layout.activeLineY + 1.5, cssWidth, Math.max(2, layout.lineStep));
     }
 
     const searchQuery = searchStateRef.current.showSearch ? searchStateRef.current.searchText.trim() : '';
     const searchNeedle = searchStateRef.current.caseSensitive ? searchQuery : searchQuery.toLowerCase();
 
-    const charW = 0.72;
-    const leftPad = 5;
-    const maxX = cssWidth - 4;
+    const leftPad = 4;
+    const maxX = cssWidth - 3;
     const tokenColorMap: Record<string, string> = {
       comment: colors.syntaxComment,
       preprocessor: isDark ? '#C084FC' : '#7E22CE',
@@ -369,6 +370,15 @@ export function CodeEditorPane({
       identifier: colors.syntaxVariable || colors.text,
       symbol: colors.textMuted,
     };
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(leftPad, 0, Math.max(1, maxX - leftPad), cssHeight);
+    ctx.clip();
+    ctx.font = "5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    const spaceAdvance = Math.max(2.6, ctx.measureText(' ').width);
 
     for (let lineNum = layout.startLine; lineNum <= layout.endLine; lineNum++) {
       const lineText = doc.line(lineNum).text;
@@ -391,19 +401,18 @@ export function CodeEditorPane({
       let cursorX = leftPad;
       for (const token of tokens) {
         if (cursorX >= maxX) break;
-        const expandedLen =
-          token.kind === 'whitespace' ? token.text.replace(/\t/g, '  ').length : token.text.length;
-        const pxW = expandedLen * charW;
-        if (token.kind !== 'whitespace') {
-          const drawW = Math.min(maxX - cursorX, Math.max(1.2, pxW - 0.25));
+        if (token.kind === 'whitespace') {
+          const expandedLen = token.text.replace(/\t/g, '  ').length;
+          cursorX += expandedLen * spaceAdvance;
+        } else {
           ctx.fillStyle = tokenColorMap[token.kind] || colors.textMuted;
-          ctx.globalAlpha = token.kind === 'symbol' ? 0.65 : 0.9;
-          ctx.fillRect(cursorX, y, drawW, 1.8);
+          ctx.globalAlpha = token.kind === 'symbol' ? 0.85 : 0.96;
+          ctx.fillText(token.text, cursorX, y);
+          cursorX += ctx.measureText(token.text).width;
         }
-        cursorX += pxW;
       }
-      ctx.globalAlpha = 1;
     }
+    ctx.restore();
 
     // Crisp viewport border
     ctx.strokeStyle = colors.accent;
@@ -411,6 +420,9 @@ export function CodeEditorPane({
     ctx.strokeRect(0.5, layout.vpTop + 0.5, cssWidth - 1, Math.max(2, layout.vpHeight - 1));
     ctx.restore();
   };
+
+  const drawMinimapRef = useRef(drawMinimap);
+  drawMinimapRef.current = drawMinimap;
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -462,8 +474,8 @@ export function CodeEditorPane({
             setHasSelection(!sel.empty);
             onCursorRef.current?.(line.number, col);
           }
-          if (update.docChanged || update.geometryChanged || update.selectionSet) {
-            drawMinimap(update.view);
+          if (update.docChanged || update.geometryChanged || update.selectionSet || update.viewportChanged) {
+            drawMinimapRef.current(update.view);
           }
         }),
       ],
@@ -476,17 +488,16 @@ export function CodeEditorPane({
     viewRef.current = view;
 
     const scroller = view.scrollDOM;
-    const onScroll = () => drawMinimap(view);
+    const onScroll = () => drawMinimapRef.current(view);
     scroller.addEventListener('scroll', onScroll, { passive: true });
 
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(() => drawMinimap(view));
-      if (minimapCanvasRef.current) ro.observe(minimapCanvasRef.current);
+      ro = new ResizeObserver(() => drawMinimapRef.current(view));
       ro.observe(scroller);
     }
 
-    drawMinimap(view);
+    drawMinimapRef.current(view);
 
     return () => {
       ro?.disconnect();
@@ -496,6 +507,30 @@ export function CodeEditorPane({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [widgetId]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    const canvas = minimapCanvasRef.current;
+    if (!view || !showMinimap || !canvas) return;
+
+    drawMinimapRef.current(view);
+    const raf = requestAnimationFrame(() => {
+      if (viewRef.current) drawMinimapRef.current(viewRef.current);
+    });
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => {
+        if (viewRef.current) drawMinimapRef.current(viewRef.current);
+      });
+      ro.observe(canvas);
+    }
+
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+    };
+  }, [widgetId, showMinimap, activeFile?.id]);
 
   useEffect(() => {
     if (!registerEditorActions) return;
@@ -535,7 +570,7 @@ export function CodeEditorPane({
         changes: { from: 0, to: currentText.length, insert: targetText },
       });
     }
-    drawMinimap(view);
+    drawMinimapRef.current(view);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeFile?.id, activeFile?.content]);
 
@@ -557,7 +592,7 @@ export function CodeEditorPane({
         bracketMatchCompRef.current.reconfigure(bracketMatchingEnabled ? bracketMatching() : []),
       ],
     });
-    drawMinimap(view);
+    drawMinimapRef.current(view);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     themeDef,
@@ -586,7 +621,7 @@ export function CodeEditorPane({
       caseSensitive,
     });
     view.dispatch({ effects: setSearchQuery.of(query) });
-    drawMinimap(view);
+    drawMinimapRef.current(view);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showSearch, searchText, replaceText, caseSensitive]);
 
@@ -602,7 +637,7 @@ export function CodeEditorPane({
       totalLines: view.state.doc.lines,
       scrollHeight: scroller.scrollHeight,
       clientHeight: scroller.clientHeight,
-      lineStep: 3,
+      lineStep: MINIMAP_LINE_STEP,
     });
   };
 
@@ -903,8 +938,11 @@ export function CodeEditorPane({
               onMouseDown={handleMinimapMouseDown}
               title="Editor Minimap (click or drag to scroll)"
               aria-label="Editor Minimap (click or drag to scroll)"
-              className="w-20 h-full shrink-0 border-l cursor-pointer block"
-              style={{ borderColor: 'var(--yuzu-border)' }}
+              className="w-24 h-full shrink-0 border-l cursor-pointer block"
+              style={{
+                borderColor: 'var(--yuzu-border)',
+                backgroundColor: editorBgOverride || 'var(--yuzu-header-bg)',
+              }}
             />
           )}
         </div>

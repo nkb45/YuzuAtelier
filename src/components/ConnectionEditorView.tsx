@@ -923,9 +923,10 @@ export function ConnectionEditorView({
           {currentGraph.nodes.length === 0 && (
             <div
               data-canvas-bg="true"
-              className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center pointer-events-none"
+              className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center pointer-events-none"
             >
               <div
+                onMouseDown={(e) => e.stopPropagation()}
                 className="p-6 border max-w-md space-y-2.5 pointer-events-auto shadow-lg rounded-[var(--yuzu-modal-radius)]"
                 style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-border)' }}
               >
@@ -985,7 +986,7 @@ export function ConnectionEditorView({
           {/* Transformed World Layer */}
           <div
             data-canvas-bg="true"
-            className="absolute inset-0 origin-top-left"
+            className={`absolute inset-0 z-0 origin-top-left ${currentGraph.nodes.length === 0 ? 'pointer-events-none' : ''}`}
             style={{
               transform: `translate(${currentGraph.viewport.x}px, ${currentGraph.viewport.y}px) scale(${currentGraph.viewport.zoom})`,
             }}
