@@ -230,6 +230,79 @@ textarea,
   transition-timing-function: var(--yuzu-motion-easing);
 }
 
+/* Subtle compositor-only motion primitives */
+@keyframes yuzuFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes yuzuModalIn {
+  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.985); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes yuzuDrawerRightIn {
+  from { opacity: 0; transform: translate3d(16px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes yuzuDrawerLeftIn {
+  from { opacity: 0; transform: translate3d(-12px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes yuzuPopoverIn {
+  from { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.98); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes yuzuPanelIn {
+  from { opacity: 0; transform: scale(0.988); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes yuzuDockZoneIn {
+  from { opacity: 0; transform: scale(0.975); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes yuzuToastIn {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.yuzu-anim-fade {
+  animation: yuzuFadeIn calc(var(--yuzu-motion-ms, 160ms) * 0.9) var(--yuzu-motion-easing) both;
+}
+
+.yuzu-anim-modal {
+  animation: yuzuModalIn var(--yuzu-motion-ms, 160ms) var(--yuzu-motion-easing) both;
+}
+
+.yuzu-anim-drawer-right {
+  animation: yuzuDrawerRightIn calc(var(--yuzu-motion-ms, 160ms) * 1.15) var(--yuzu-motion-easing) both;
+}
+
+.yuzu-anim-drawer-left {
+  animation: yuzuDrawerLeftIn calc(var(--yuzu-motion-ms, 160ms) * 1.1) var(--yuzu-motion-easing) both;
+}
+
+.yuzu-anim-popover {
+  animation: yuzuPopoverIn calc(var(--yuzu-motion-ms, 160ms) * 0.85) var(--yuzu-motion-easing) both;
+}
+
+.yuzu-anim-panel {
+  animation: yuzuPanelIn var(--yuzu-motion-ms, 160ms) var(--yuzu-motion-easing) both;
+}
+
+.yuzu-anim-dock {
+  animation: yuzuDockZoneIn calc(var(--yuzu-motion-ms, 160ms) * 0.8) var(--yuzu-motion-easing) both;
+}
+
+.yuzu-anim-toast {
+  animation: yuzuToastIn var(--yuzu-motion-ms, 160ms) var(--yuzu-motion-easing) both;
+}
+
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
@@ -249,8 +322,11 @@ textarea:focus-visible,
 }
 
 [data-panel-animations="off"] section,
-[data-panel-animations="off"] aside {
+[data-panel-animations="off"] aside,
+[data-panel-animations="off"] .yuzu-anim-panel,
+[data-panel-animations="off"] .yuzu-anim-dock {
   transition-duration: 0ms !important;
+  animation-duration: 0ms !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

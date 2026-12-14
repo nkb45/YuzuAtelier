@@ -482,13 +482,16 @@ export function addPanelTiled(
     return a.row - b.row || a.col - b.col;
   };
 
+  const colScale = Math.max(1, Math.round(totalCols / 12));
+
   if (options.widgetType === 'file-explorer') {
+    const minTargetCols = 5 * colScale;
     const leftCandidates = cloned
-      .filter((p) => p.col === 0 && p.colSpan >= 5)
+      .filter((p) => p.col === 0 && p.colSpan >= minTargetCols)
       .sort(byAreaDesc);
     const target = leftCandidates[0] ?? [...cloned].sort(byAreaDesc)[0];
-    if (target && target.colSpan >= 5) {
-      const leftW = Math.max(2, Math.min(3, Math.floor(target.colSpan / 2)));
+    if (target && target.colSpan >= minTargetCols) {
+      const leftW = Math.max(2 * colScale, Math.min(3 * colScale, Math.floor(target.colSpan / 2)));
       const newPanel: GridPanel = {
         id: options.panelId,
         col: target.col,
@@ -514,12 +517,15 @@ export function addPanelTiled(
     ? [preferred, ...cloned.filter((p) => p.id !== preferred.id).sort(byAreaDesc)]
     : [...cloned].sort(byAreaDesc);
 
+  const minSplitCol = Math.max(2, 2 * colScale);
+  const minSplitRow = Math.max(2, 2 * colScale);
+
   for (const target of candidates) {
-    const canSplitVert = target.rowSpan >= 4;
-    const canSplitHoriz = target.colSpan >= 4;
+    const canSplitVert = target.rowSpan >= minSplitRow * 2;
+    const canSplitHoriz = target.colSpan >= minSplitCol * 2;
 
     if (preferBottom && canSplitVert) {
-      const topH = Math.max(2, Math.min(target.rowSpan - 2, Math.ceil(target.rowSpan * 0.6)));
+      const topH = Math.max(minSplitRow, Math.min(target.rowSpan - minSplitRow, Math.ceil(target.rowSpan * 0.6)));
       const botH = target.rowSpan - topH;
       const newPanel: GridPanel = {
         id: options.panelId,
@@ -534,10 +540,10 @@ export function addPanelTiled(
       return [...cloned, newPanel];
     }
 
-    if (canSplitHoriz && (target.colSpan >= 5 || !canSplitVert)) {
+    if (canSplitHoriz && (target.colSpan >= 5 * colScale || !canSplitVert)) {
       const rightW = Math.max(
-        2,
-        Math.min(target.colSpan - 2, Math.min(options.defaultColSpan, Math.floor(target.colSpan / 2)))
+        minSplitCol,
+        Math.min(target.colSpan - minSplitCol, Math.min(options.defaultColSpan, Math.floor(target.colSpan / 2)))
       );
       const leftW = target.colSpan - rightW;
       const newPanel: GridPanel = {
@@ -554,7 +560,7 @@ export function addPanelTiled(
     }
 
     if (canSplitVert) {
-      const topH = Math.max(2, Math.floor(target.rowSpan / 2));
+      const topH = Math.max(minSplitRow, Math.floor(target.rowSpan / 2));
       const botH = target.rowSpan - topH;
       const newPanel: GridPanel = {
         id: options.panelId,

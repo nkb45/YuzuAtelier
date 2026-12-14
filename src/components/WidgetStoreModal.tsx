@@ -16,6 +16,7 @@ import { CustomWidgetDefinition, WidgetCategory, WidgetTypeId } from '../types';
 import { searchWidgetsByName } from '../utils/cppUtils';
 import { createId } from '../utils/storage';
 import { IconResolver, SELECTABLE_ICONS } from './IconResolver';
+import { CustomWidgetPanelReplica, WidgetPanelReplica } from './WidgetPanelPreview';
 
 interface WidgetStoreModalProps {
   open: boolean;
@@ -34,53 +35,6 @@ interface WidgetStoreModalProps {
 
 type StoreSort = 'category' | 'name' | 'added' | 'popular';
 type StoreSubView = 'browse' | 'detail' | 'creator';
-
-function MiniWidgetPreview({ item }: { item: WidgetCatalogItem }) {
-  return (
-    <div
-      className="w-full overflow-hidden border select-none shadow-xs flex flex-col"
-      style={{
-        backgroundColor: 'var(--yuzu-bg)',
-        borderColor: 'var(--yuzu-hairline)',
-        height: 126,
-        borderRadius: 'var(--yuzu-control-radius)',
-      }}
-    >
-      {/* Mini Panel Header */}
-      <div
-        className="px-2.5 h-6 border-b flex items-center justify-between gap-2 shrink-0"
-        style={{
-          backgroundColor: 'var(--yuzu-header-bg)',
-          borderColor: 'var(--yuzu-hairline)',
-        }}
-      >
-        <div className="flex items-center gap-1.5 min-w-0">
-          <IconResolver name={item.icon} className="w-3 h-3 shrink-0" style={{ color: 'var(--yuzu-accent)' }} />
-          <span className="font-display font-semibold text-[10px] truncate">{item.name}</span>
-        </div>
-        <span className="text-[9px] font-mono tabular-nums shrink-0" style={{ color: 'var(--yuzu-text-subtle)' }}>
-          {item.defaultColSpan}×{item.defaultRowSpan}
-        </span>
-      </div>
-
-      {/* Mini Highlights Body */}
-      <div className="flex-1 p-2.5 flex flex-col justify-center gap-1.5 overflow-hidden">
-        {item.previewHighlights.slice(0, 3).map((hl) => (
-          <div key={hl} className="flex items-center gap-2 text-[10px] min-w-0">
-            <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ backgroundColor: 'var(--yuzu-accent)' }}
-              aria-hidden="true"
-            />
-            <span className="truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
-              {hl}
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 export function WidgetStoreModal({
   open,
@@ -120,8 +74,8 @@ export function WidgetStoreModal({
     icon: 'Sparkles',
     template: 'note',
     defaultContent: '',
-    defaultColSpan: 4,
-    defaultRowSpan: 4,
+    defaultColSpan: 8,
+    defaultRowSpan: 8,
   });
 
   useEffect(() => {
@@ -230,8 +184,8 @@ export function WidgetStoreModal({
       icon: customForm.icon,
       template: customForm.template,
       defaultContent: customForm.defaultContent,
-      defaultColSpan: Math.max(2, Math.min(12, customForm.defaultColSpan)),
-      defaultRowSpan: Math.max(2, Math.min(10, customForm.defaultRowSpan)),
+      defaultColSpan: Math.max(1, Math.min(24, customForm.defaultColSpan)),
+      defaultRowSpan: Math.max(1, Math.min(32, customForm.defaultRowSpan)),
     };
     onCreateCustomWidget(def);
     setSubView('browse');
@@ -243,8 +197,21 @@ export function WidgetStoreModal({
       icon: 'Sparkles',
       template: 'note',
       defaultContent: '',
-      defaultColSpan: 4,
-      defaultRowSpan: 4,
+      defaultColSpan: 8,
+      defaultRowSpan: 8,
+    });
+  };
+
+  const startWidgetDrag = (e: React.DragEvent<HTMLElement>, payload: string) => {
+    e.dataTransfer.setData('application/x-yuzucode-new-widget', payload);
+    e.dataTransfer.effectAllowed = 'copy';
+    const previewEl = e.currentTarget.querySelector<HTMLElement>('[data-widget-drag-preview="true"]');
+    if (previewEl) {
+      const rect = previewEl.getBoundingClientRect();
+      e.dataTransfer.setDragImage(previewEl, Math.round(rect.width / 2), 14);
+    }
+    window.requestAnimationFrame(() => {
+      setIsDraggingWidget(true);
     });
   };
 
@@ -259,7 +226,7 @@ export function WidgetStoreModal({
     >
       {/* Subtle scrim matching SettingsPanel */}
       <div
-        className={`fixed inset-0 bg-black/30 backdrop-blur-sm transition-opacity ${
+        className={`yuzu-anim-fade fixed inset-0 bg-black/30 backdrop-blur-sm transition-opacity ${
           isDraggingWidget ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
         onClick={onClose}
@@ -269,7 +236,7 @@ export function WidgetStoreModal({
       {/* Placement guide pill shown while dragging a widget onto the workspace */}
       {isDraggingWidget && (
         <div
-          className="yuzu-glass fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 border shadow-2xl text-xs font-semibold pointer-events-none"
+          className="yuzu-glass yuzu-anim-popover fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 border shadow-2xl text-xs font-semibold pointer-events-none"
           style={{
             borderColor: 'var(--yuzu-accent)',
             color: 'var(--yuzu-text)',
@@ -282,7 +249,7 @@ export function WidgetStoreModal({
 
       {/* Right-Side Settings-Style Drawer */}
       <aside
-        className={`relative z-10 w-full md:w-[760px] lg:w-[860px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal transition-all ${
+        className={`yuzu-anim-drawer-right relative z-10 w-full md:w-[760px] lg:w-[860px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal transition-all ${
           isDraggingWidget
             ? 'opacity-0 translate-x-6 pointer-events-none'
             : 'opacity-100 translate-x-0'
@@ -553,14 +520,12 @@ export function WidgetStoreModal({
                       <article
                         key={cw.id}
                         draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData(
-                            'application/x-yuzucode-new-widget',
+                        onDragStart={(e) =>
+                          startWidgetDrag(
+                            e,
                             JSON.stringify({ kind: 'custom', customDefId: cw.id })
-                          );
-                          e.dataTransfer.effectAllowed = 'copy';
-                          setIsDraggingWidget(true);
-                        }}
+                          )
+                        }
                         onDragEnd={() => setIsDraggingWidget(false)}
                         className="yuzu-card border flex flex-col justify-between overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-lg group cursor-grab active:cursor-grabbing"
                         style={{
@@ -570,34 +535,7 @@ export function WidgetStoreModal({
                         }}
                       >
                         <div className="p-3.5 pb-0">
-                          <div
-                            className="w-full overflow-hidden border flex flex-col"
-                            style={{
-                              backgroundColor: 'var(--yuzu-bg)',
-                              borderColor: 'var(--yuzu-hairline)',
-                              height: 126,
-                              borderRadius: 'var(--yuzu-control-radius)',
-                            }}
-                          >
-                            <div
-                              className="px-2.5 h-6 border-b flex items-center justify-between gap-2 shrink-0"
-                              style={{
-                                backgroundColor: 'var(--yuzu-header-bg)',
-                                borderColor: 'var(--yuzu-hairline)',
-                              }}
-                            >
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <IconResolver name={cw.icon} className="w-3 h-3 shrink-0" style={{ color: 'var(--yuzu-accent)' }} />
-                                <span className="font-display font-semibold text-[10px] truncate">{cw.name}</span>
-                              </div>
-                              <span className="text-[9px] font-mono tabular-nums shrink-0" style={{ color: 'var(--yuzu-accent)' }}>
-                                {cw.template}
-                              </span>
-                            </div>
-                            <div className="flex-1 p-2.5 font-mono text-[10px] leading-relaxed overflow-hidden" style={{ color: 'var(--yuzu-text-muted)' }}>
-                              {cw.defaultContent || 'Custom interactive workspace widget'}
-                            </div>
-                          </div>
+                          <CustomWidgetPanelReplica def={cw} height={136} interactiveDragPreview />
 
                           <div className="pt-3 flex items-start justify-between gap-2">
                             <div className="min-w-0">
@@ -661,11 +599,7 @@ export function WidgetStoreModal({
                       <article
                         key={item.type}
                         draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData('application/x-yuzucode-new-widget', item.type);
-                          e.dataTransfer.effectAllowed = 'copy';
-                          setIsDraggingWidget(true);
-                        }}
+                        onDragStart={(e) => startWidgetDrag(e, item.type)}
                         onDragEnd={() => setIsDraggingWidget(false)}
                         className="yuzu-card border flex flex-col justify-between overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-lg group cursor-grab active:cursor-grabbing"
                         style={{
@@ -682,7 +616,7 @@ export function WidgetStoreModal({
                           }}
                           className="text-left p-3.5 pb-0 cursor-pointer block w-full"
                         >
-                          <MiniWidgetPreview item={item} />
+                          <WidgetPanelReplica item={item} height={136} interactiveDragPreview />
 
                           <div className="pt-3 flex items-start justify-between gap-2">
                             <div className="min-w-0">
@@ -862,14 +796,22 @@ export function WidgetStoreModal({
               </div>
 
               <div
-                className="yuzu-card border p-5 flex flex-col gap-3"
+                draggable
+                onDragStart={(e) => startWidgetDrag(e, selectedWidget.type)}
+                onDragEnd={() => setIsDraggingWidget(false)}
+                className="yuzu-card border p-5 flex flex-col gap-3 cursor-grab active:cursor-grabbing"
                 style={{
                   backgroundColor: 'var(--yuzu-surface)',
                   borderColor: 'var(--yuzu-hairline)',
                 }}
               >
-                <div className="text-xs font-semibold">Panel Preview</div>
-                <MiniWidgetPreview item={selectedWidget} />
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                  <span>Panel Preview</span>
+                  <span className="text-[11px] font-normal" style={{ color: 'var(--yuzu-text-muted)' }}>
+                    Drag onto workspace
+                  </span>
+                </div>
+                <WidgetPanelReplica item={selectedWidget} height={190} interactiveDragPreview />
                 <p className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
                   Multiple instances supported. You can customize its header, border, opacity, and automation connections after adding it.
                 </p>
@@ -970,30 +912,30 @@ export function WidgetStoreModal({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="cw-cols" className="block font-semibold mb-1">
-                  Default Width (2–12 cols)
+                  Default Width (1–24 cols)
                 </label>
                 <input
                   id="cw-cols"
                   type="number"
-                  min={2}
-                  max={12}
+                  min={1}
+                  max={24}
                   value={customForm.defaultColSpan}
-                  onChange={(e) => setCustomForm((f) => ({ ...f, defaultColSpan: Number(e.target.value) || 4 }))}
+                  onChange={(e) => setCustomForm((f) => ({ ...f, defaultColSpan: Number(e.target.value) || 8 }))}
                   className="w-full px-2.5 py-1.5 border outline-none tabular-nums rounded-[var(--yuzu-control-radius)]"
                   style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
                 />
               </div>
               <div>
                 <label htmlFor="cw-rows" className="block font-semibold mb-1">
-                  Default Height (2–10 rows)
+                  Default Height (1–32 rows)
                 </label>
                 <input
                   id="cw-rows"
                   type="number"
-                  min={2}
-                  max={10}
+                  min={1}
+                  max={32}
                   value={customForm.defaultRowSpan}
-                  onChange={(e) => setCustomForm((f) => ({ ...f, defaultRowSpan: Number(e.target.value) || 4 }))}
+                  onChange={(e) => setCustomForm((f) => ({ ...f, defaultRowSpan: Number(e.target.value) || 8 }))}
                   className="w-full px-2.5 py-1.5 border outline-none tabular-nums rounded-[var(--yuzu-control-radius)]"
                   style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
                 />

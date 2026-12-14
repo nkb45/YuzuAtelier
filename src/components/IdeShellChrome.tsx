@@ -622,7 +622,7 @@ export function ActivityBarAndSidePanel({
       {settings.sidePanelOpen && (
           <aside
             aria-label={activeMeta.label}
-            className={`h-full border-r flex flex-col shrink-0 relative ${
+            className={`yuzu-anim-drawer-left h-full border-r flex flex-col shrink-0 relative ${
               !settings.sidePanelPinned
                 ? 'yuzu-glass absolute left-12 top-0 bottom-0 z-30 shadow-2xl'
                 : 'max-md:yuzu-glass max-md:absolute max-md:left-12 max-md:top-0 max-md:bottom-0 max-md:z-30 max-md:shadow-2xl'
@@ -890,15 +890,19 @@ export function ActivityBarAndSidePanel({
                         ...p.workspace,
                         gridGap: 0,
                         tightLayoutMigrated: true,
-                        panels: packPanelsTightly(p.workspace.panels, (wId) => {
-                          const w = p.workspace.widgets[wId];
-                          const cat = getCatalogItem(w?.type || 'notepad');
-                          return {
-                            widgetType: w?.type || 'notepad',
-                            defaultColSpan: cat.defaultColSpan,
-                            defaultRowSpan: cat.defaultRowSpan,
-                          };
-                        }),
+                        panels: packPanelsTightly(
+                          p.workspace.panels,
+                          (wId) => {
+                            const w = p.workspace.widgets[wId];
+                            const cat = getCatalogItem(w?.type || 'notepad');
+                            return {
+                              widgetType: w?.type || 'notepad',
+                              defaultColSpan: cat.defaultColSpan,
+                              defaultRowSpan: cat.defaultRowSpan,
+                            };
+                          },
+                          p.workspace.gridCols || 24
+                        ),
                       },
                     }))
                   }

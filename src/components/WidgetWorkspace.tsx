@@ -163,10 +163,17 @@ export function WidgetWorkspace({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showSettingsPanel, maximizedPanelId, onCloseSettingsPanel]);
 
+  const gridCols = workspace.gridCols || 24;
   const maxRow = Math.max(1, workspace.panels.reduce((acc, p) => Math.max(acc, p.row + p.rowSpan), 0));
 
   useEffect(() => {
-    if (!resizingState) return;
+    if (!editMode && resizingState) {
+      setResizingState(null);
+    }
+  }, [editMode, resizingState]);
+
+  useEffect(() => {
+    if (!resizingState || !editMode) return;
 
     const snapMaxRow = Math.max(
       1,
@@ -192,8 +199,8 @@ export function WidgetWorkspace({
       const aw = workspace.widgets[p.activeWidgetId] || workspace.widgets[p.widgetIds[0]];
       const cat = aw ? getCatalogItem(aw.type) : null;
       return {
-        minColSpan: cat?.minColSpan ?? 2,
-        minRowSpan: cat?.minRowSpan ?? 2,
+        minColSpan: cat?.minColSpan ?? 1,
+        minRowSpan: cat?.minRowSpan ?? 1,
       };
     };
 
@@ -201,11 +208,11 @@ export function WidgetWorkspace({
       const container = gridRef.current;
       if (!container) return;
       const rect = container.getBoundingClientRect();
-      const colWidth = Math.max(36, rect.width / 12);
+      const colWidth = Math.max(18, rect.width / gridCols);
       const rowStep =
         resizingState.snapshotPanels.length > 0
           ? Math.max(
-              28,
+              18,
               (rect.height - Math.max(0, snapMaxRow - 1) * workspace.gridGap) / snapMaxRow +
                 workspace.gridGap
             )
@@ -228,8 +235,10 @@ export function WidgetWorkspace({
             panelId: resizingState.panelId,
             edge,
             delta,
-            minColSpan: Math.max(2, minColSpan),
-            minRowSpan: Math.max(2, minRowSpan),
+            minColSpan: Math.max(1, minColSpan),
+            minRowSpan: Math.max(1, minRowSpan),
+            maxRowSpan: 48,
+            totalCols: gridCols,
             isPanelLocked,
           });
         }
@@ -269,7 +278,7 @@ export function WidgetWorkspace({
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('mouseup', handleUp);
     };
-  }, [resizingState, workspace, onUpdateWorkspace]);
+  }, [resizingState, editMode, workspace, gridCols, onUpdateWorkspace]);
 
   const computeDockZone = (e: React.DragEvent<HTMLElement>): DockZone => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -319,7 +328,7 @@ export function WidgetWorkspace({
       targetPanelId,
       zone,
       newPanelId: `panel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-      totalCols: 12,
+      totalCols: gridCols,
     });
     if (nextPanels !== workspace.panels) {
       onUpdateWorkspace({ ...workspace, panels: nextPanels });
@@ -368,8 +377,8 @@ export function WidgetWorkspace({
     const splitHoriz = srcPanel.colSpan >= 4;
     const splitVert = !splitHoriz && srcPanel.rowSpan >= 4;
 
-    const halfSpan = Math.max(2, Math.floor(srcPanel.colSpan / 2));
-    const topH = Math.max(2, Math.floor(srcPanel.rowSpan / 2));
+    const halfSpan = Math.max(1, Math.floor(srcPanel.colSpan / 2));
+    const topH = Math.max(1, Math.floor(srcPanel.rowSpan / 2));
 
     const newPanel: GridPanel = splitHoriz
       ? {
@@ -395,7 +404,7 @@ export function WidgetWorkspace({
           id: `panel_${Date.now().toString(36)}`,
           col: 0,
           row: maxRow,
-          colSpan: 12,
+          colSpan: gridCols,
           rowSpan: srcPanel.rowSpan,
           widgetIds: [widgetId],
           activeWidgetId: widgetId,
@@ -446,8 +455,8 @@ export function WidgetWorkspace({
         activeWidgetId: newWidgetId,
       };
     } else {
-      const topH = Math.max(2, Math.floor(src.rowSpan / 2));
-      const botH = Math.max(2, src.rowSpan - topH);
+      const topH = Math.max(1, Math.floor(src.rowSpan / 2));
+      const botH = Math.max(1, src.rowSpan - topH);
       updatedSrc = { ...src, rowSpan: topH };
       newPanel = {
         id: `panel_${Date.now().toString(36)}`,
@@ -521,7 +530,7 @@ export function WidgetWorkspace({
         : 'inset-2';
     return (
       <div
-        className={`pointer-events-none absolute z-30 border-2 backdrop-blur-[1px] flex items-center justify-center ${boxClass}`}
+        className={`yuzu-anim-dock pointer-events-none absolute z-30 border-2 backdrop-blur-[1px] flex items-center justify-center ${boxClass}`}
         style={{
           backgroundColor: 'var(--yuzu-accent-soft)',
           borderColor: 'var(--yuzu-accent)',
@@ -555,7 +564,7 @@ export function WidgetWorkspace({
     const isMinimized = Boolean(app.minimized) && !isMaxOverlay;
     const useHairlineCollapse =
       !isMaxOverlay && workspace.gridGap === 0 && app.borderWidth === 1 && !app.borderColor;
-    const isFlushRight = panel.col + panel.colSpan >= 12;
+    const isFlushRight = panel.col + panel.colSpan >= gridCols;
     const isFlushBottom = panel.row + panel.rowSpan >= maxRow;
 
     const densityScale =
@@ -577,11 +586,12 @@ export function WidgetWorkspace({
         }}
         onDragOver={(e) => {
           if (isMaxOverlay || isNarrowViewport) return;
-          if (
-            e.dataTransfer.types.includes('application/x-yuzucode-widget-tab') ||
-            e.dataTransfer.types.includes('application/x-yuzucode-panel-move') ||
-            e.dataTransfer.types.includes('application/x-yuzucode-new-widget')
-          ) {
+          const isNewWidgetDrag = e.dataTransfer.types.includes('application/x-yuzucode-new-widget');
+          const isExistingMoveDrag =
+            editMode &&
+            (e.dataTransfer.types.includes('application/x-yuzucode-widget-tab') ||
+              e.dataTransfer.types.includes('application/x-yuzucode-panel-move'));
+          if (isNewWidgetDrag || isExistingMoveDrag) {
             e.preventDefault();
             e.stopPropagation();
             const zone = computeDockZone(e);
@@ -615,6 +625,8 @@ export function WidgetWorkspace({
             }
           }
 
+          if (!editMode) return;
+
           const raw =
             e.dataTransfer.getData('application/x-yuzucode-widget-tab') ||
             e.dataTransfer.getData('application/x-yuzucode-panel-move');
@@ -646,7 +658,7 @@ export function WidgetWorkspace({
             // ignore
           }
         }}
-        className={`flex flex-col min-h-0 min-w-0 overflow-hidden relative group ${
+        className={`yuzu-anim-panel flex flex-col min-h-0 min-w-0 overflow-hidden relative group ${
           isMaxOverlay ? 'w-full h-full z-40' : ''
         } ${densityScale}`}
         style={{
@@ -696,10 +708,14 @@ export function WidgetWorkspace({
         {/* Panel Header / Tab Bar */}
         {app.headerVisible ? (
           <div
-            draggable={!isLocked && !isMaxOverlay && !isNarrowViewport}
-            title={!isLocked && !isMaxOverlay && !isNarrowViewport ? 'Drag header to dock into Left / Right / Top / Bottom / Tab zones' : undefined}
+            draggable={editMode && !isLocked && !isMaxOverlay && !isNarrowViewport}
+            title={
+              editMode && !isLocked && !isMaxOverlay && !isNarrowViewport
+                ? 'Drag header to dock into Left / Right / Top / Bottom / Tab zones'
+                : undefined
+            }
             onDragStart={(e) => {
-              if (isLocked || isMaxOverlay || isNarrowViewport) {
+              if (!editMode || isLocked || isMaxOverlay || isNarrowViewport) {
                 e.preventDefault();
                 return;
               }
@@ -723,18 +739,16 @@ export function WidgetWorkspace({
                 : headerMode === 'minimal'
                 ? 'px-2.5 py-0.5 min-h-[28px]'
                 : 'px-3 py-0.5 min-h-[34px]'
-            } ${!isLocked && !isMaxOverlay && !isNarrowViewport ? 'cursor-grab active:cursor-grabbing' : ''}`}
+            } ${editMode && !isLocked && !isMaxOverlay && !isNarrowViewport ? 'cursor-grab active:cursor-grabbing' : ''}`}
             style={{
               backgroundColor: 'var(--yuzu-header-bg)',
               borderColor: app.borderColor || 'var(--yuzu-hairline)',
             }}
           >
             <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
-              {!isLocked && !isMaxOverlay && !isNarrowViewport && (
+              {editMode && !isLocked && !isMaxOverlay && !isNarrowViewport && (
                 <span
-                  className={`p-0.5 shrink-0 transition-opacity ${
-                    editMode ? 'opacity-75' : 'opacity-30 group-hover:opacity-80'
-                  }`}
+                  className="p-0.5 shrink-0 opacity-75"
                   aria-hidden="true"
                 >
                   <GripHorizontal className="w-3.5 h-3.5" />
@@ -745,11 +759,16 @@ export function WidgetWorkspace({
                 const w = workspace.widgets[wId];
                 if (!w) return null;
                 const isTabActive = w.id === activeWidget.id;
+                const canDragTab = editMode && !w.appearance.locked && !isMaxOverlay && !isNarrowViewport;
                 return (
                   <div
                     key={w.id}
-                    draggable={!w.appearance.locked && !isMaxOverlay && !isNarrowViewport}
+                    draggable={canDragTab}
                     onDragStart={(e) => {
+                      if (!canDragTab) {
+                        e.preventDefault();
+                        return;
+                      }
                       e.stopPropagation();
                       e.dataTransfer.setData(
                         'application/x-yuzucode-widget-tab',
@@ -820,7 +839,7 @@ export function WidgetWorkspace({
                   : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
               }`}
             >
-              {isTabbed && !isLocked && (
+              {editMode && isTabbed && !isLocked && (
                 <button
                   type="button"
                   onClick={() => handleExtractTabToPanel(panel.id, activeWidget.id)}
@@ -905,8 +924,8 @@ export function WidgetWorkspace({
           <div className="flex-1 min-h-0 overflow-hidden">{renderWidgetBody(activeWidget)}</div>
         )}
 
-        {/* Edge & Corner Resize Handles (Always available unless locked/maximized) */}
-        {!isLocked && !isMaxOverlay && !isMinimized && !isNarrowViewport && (
+        {/* Edge & Corner Resize Handles (Only active during Widget Edit Mode) */}
+        {editMode && !isLocked && !isMaxOverlay && !isMinimized && !isNarrowViewport && (
           <>
             {panel.row > 0 && (
               <div
@@ -966,7 +985,7 @@ export function WidgetWorkspace({
               />
             )}
 
-            {panel.col + panel.colSpan < 12 && (
+            {panel.col + panel.colSpan < gridCols && (
               <div
                 role="separator"
                 aria-orientation="vertical"
@@ -993,7 +1012,7 @@ export function WidgetWorkspace({
                 e.preventDefault();
                 e.stopPropagation();
                 const cornerEdges: Array<'right' | 'bottom'> =
-                  panel.col + panel.colSpan < 12 ? ['right', 'bottom'] : ['bottom'];
+                  panel.col + panel.colSpan < gridCols ? ['right', 'bottom'] : ['bottom'];
                 setResizingState({
                   panelId: panel.id,
                   edges: cornerEdges,
@@ -1003,7 +1022,7 @@ export function WidgetWorkspace({
                 });
               }}
               className={`absolute right-0 bottom-0 w-3.5 h-3.5 z-20 transition-opacity ${
-                panel.col + panel.colSpan < 12 ? 'cursor-nwse-resize' : 'cursor-ns-resize'
+                panel.col + panel.colSpan < gridCols ? 'cursor-nwse-resize' : 'cursor-ns-resize'
               } ${editMode ? 'opacity-70 hover:opacity-100' : 'opacity-20 group-hover:opacity-75 hover:!opacity-100'}`}
               style={{
                 background: 'linear-gradient(135deg, transparent 50%, var(--yuzu-accent) 50%)',
@@ -1020,7 +1039,7 @@ export function WidgetWorkspace({
       {/* Edit Mode Banner */}
       {editMode && workspace.panels.length > 0 && !maximizedPanel && (
         <div
-          className="yuzu-glass absolute bottom-3 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 border text-[11px] font-medium pointer-events-none shadow-2xl"
+          className="yuzu-glass yuzu-anim-fade absolute bottom-3 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 border text-[11px] font-medium pointer-events-none shadow-2xl"
           style={{
             borderColor: 'var(--yuzu-accent)',
             color: 'var(--yuzu-text)',
@@ -1143,9 +1162,10 @@ export function WidgetWorkspace({
           <div
             ref={gridRef}
             data-testid="widget-grid"
-            className="grid grid-cols-12 relative w-full h-full min-h-0 overflow-hidden"
+            className="grid relative w-full h-full min-h-0 overflow-hidden"
             style={{
               gap: workspace.gridGap > 0 ? `${workspace.gridGap}px` : 'var(--yuzu-panel-gap, 0px)',
+              gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
               gridTemplateRows: `repeat(${maxRow}, minmax(0, 1fr))`,
             }}
           >
@@ -1164,7 +1184,7 @@ export function WidgetWorkspace({
         return (
           <div
             role="menu"
-            className="yuzu-glass fixed z-50 w-52 border p-1 shadow-2xl text-xs"
+            className="yuzu-glass yuzu-anim-popover fixed z-50 w-52 border p-1 shadow-2xl text-xs"
             style={{
               left: Math.min(contextMenu.x, window.innerWidth - 220),
               top: Math.min(contextMenu.y, window.innerHeight - 320),
@@ -1245,19 +1265,21 @@ export function WidgetWorkspace({
               <Copy className="w-3.5 h-3.5" aria-hidden="true" />
               Duplicate
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                handleSplitPanel(contextMenu.panelId, 'horizontal');
-                setContextMenu(null);
-              }}
-              className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-black/5 cursor-pointer"
-            >
-              <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
-              Split Panel
-            </button>
-            {p && p.widgetIds.length > 1 && (
+            {editMode && !locked && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  handleSplitPanel(contextMenu.panelId, 'horizontal');
+                  setContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-black/5 cursor-pointer"
+              >
+                <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
+                Split Panel
+              </button>
+            )}
+            {editMode && !locked && p && p.widgetIds.length > 1 && (
               <>
                 <button
                   type="button"
@@ -1321,7 +1343,7 @@ export function WidgetWorkspace({
       {showSettingsPanel && selectedWidget && selectedPanel && (
         <aside
           aria-label="Widget Settings Panel"
-          className="fixed inset-0 z-30 w-full md:static md:w-80 h-full border-l flex flex-col shrink-0 overflow-hidden shadow-lg md:shadow-none"
+          className="yuzu-anim-drawer-right fixed inset-0 z-30 w-full md:static md:w-80 h-full border-l flex flex-col shrink-0 overflow-hidden shadow-lg md:shadow-none"
           style={{
             backgroundColor: 'var(--yuzu-surface)',
             borderColor: 'var(--yuzu-hairline)',
@@ -1669,16 +1691,19 @@ export function WidgetWorkspace({
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label htmlFor="ws-colspan" className="text-[11px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
-                    Width (2–12 cols)
+                    Width (1–{gridCols} cols)
                   </label>
                   <input
                     id="ws-colspan"
                     type="number"
-                    min={2}
-                    max={12 - selectedPanel.col}
+                    min={1}
+                    max={Math.max(1, gridCols - selectedPanel.col)}
+                    disabled={!editMode || Boolean(selectedWidget.appearance.locked)}
                     value={selectedPanel.colSpan}
                     onChange={(e) => {
-                      const val = Math.max(2, Math.min(12 - selectedPanel.col, Number(e.target.value) || 2));
+                      if (!editMode || selectedWidget.appearance.locked) return;
+                      const maxCols = Math.max(1, gridCols - selectedPanel.col);
+                      const val = Math.max(1, Math.min(maxCols, Number(e.target.value) || 1));
                       onUpdateWorkspace({
                         ...workspace,
                         panels: workspace.panels.map((p) =>
@@ -1686,22 +1711,24 @@ export function WidgetWorkspace({
                         ),
                       });
                     }}
-                    className="w-full mt-1 px-2.5 py-1 border tabular-nums outline-none"
+                    className="w-full mt-1 px-2.5 py-1 border tabular-nums outline-none disabled:opacity-50 disabled:cursor-not-allowed"
                     style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-border)' }}
                   />
                 </div>
                 <div>
                   <label htmlFor="ws-rowspan" className="text-[11px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
-                    Height (2–14 rows)
+                    Height (1–48 rows)
                   </label>
                   <input
                     id="ws-rowspan"
                     type="number"
-                    min={2}
-                    max={14}
+                    min={1}
+                    max={48}
+                    disabled={!editMode || Boolean(selectedWidget.appearance.locked)}
                     value={selectedPanel.rowSpan}
                     onChange={(e) => {
-                      const val = Math.max(2, Math.min(14, Number(e.target.value) || 2));
+                      if (!editMode || selectedWidget.appearance.locked) return;
+                      const val = Math.max(1, Math.min(48, Number(e.target.value) || 1));
                       onUpdateWorkspace({
                         ...workspace,
                         panels: workspace.panels.map((p) =>
@@ -1709,11 +1736,16 @@ export function WidgetWorkspace({
                         ),
                       });
                     }}
-                    className="w-full mt-1 px-2.5 py-1 border tabular-nums outline-none"
+                    className="w-full mt-1 px-2.5 py-1 border tabular-nums outline-none disabled:opacity-50 disabled:cursor-not-allowed"
                     style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-border)' }}
                   />
                 </div>
               </div>
+              {!editMode && (
+                <p className="mt-1.5 text-[11px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                  Enable Edit Layout in the top bar to resize or move panels.
+                </p>
+              )}
             </div>
 
             {/* Group / Tabify With Another Panel */}
@@ -1725,7 +1757,9 @@ export function WidgetWorkspace({
                 <select
                   id="ws-group-target"
                   value=""
+                  disabled={!editMode || Boolean(selectedWidget.appearance.locked)}
                   onChange={(e) => {
+                    if (!editMode || selectedWidget.appearance.locked) return;
                     if (e.target.value) {
                       handleDockWidgetsToTarget(
                         selectedPanel.id,
@@ -1736,7 +1770,7 @@ export function WidgetWorkspace({
                       );
                     }
                   }}
-                  className="w-full px-2.5 py-1.5 border outline-none cursor-pointer"
+                  className="w-full px-2.5 py-1.5 border outline-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-border)' }}
                 >
                   <option value="">Select panel to merge...</option>

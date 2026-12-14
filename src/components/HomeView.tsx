@@ -970,7 +970,7 @@ export function HomeView({
       {/* Project Card Context Menu */}
       {menuState && menuProject && (
         <div
-          className="yuzu-glass fixed z-50 w-48 border shadow-2xl p-1 text-xs"
+          className="yuzu-glass yuzu-anim-popover fixed z-50 w-48 border shadow-2xl p-1 text-xs"
           style={{
             left: Math.min(window.innerWidth - 200, menuState.x),
             top: Math.min(window.innerHeight - 240, menuState.y),
@@ -1054,7 +1054,7 @@ export function HomeView({
       {/* Rename Project Modal */}
       {renameTarget && (
         <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
+          className="yuzu-anim-fade fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="rename-proj-title"
@@ -1066,7 +1066,7 @@ export function HomeView({
               onRenameProject(renameTarget.project.id, renameTarget.name.trim());
               setRenameTarget(null);
             }}
-            className="w-full max-w-sm border p-5 flex flex-col gap-3.5 text-xs yuzu-modal"
+            className="yuzu-anim-modal w-full max-w-sm border p-5 flex flex-col gap-3.5 text-xs yuzu-modal"
             style={{
               backgroundColor: 'var(--yuzu-surface)',
               borderColor: 'var(--yuzu-hairline)',
@@ -1109,13 +1109,13 @@ export function HomeView({
       {/* New Project Modal */}
       {showCreateModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
+          className="yuzu-anim-fade fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="new-project-title"
         >
           <div
-            className="w-full max-w-xl max-h-[92vh] overflow-y-auto border p-6 flex flex-col gap-4 yuzu-modal"
+            className="yuzu-anim-modal w-full max-w-xl max-h-[92vh] overflow-y-auto border p-6 flex flex-col gap-4 yuzu-modal"
             style={{
               backgroundColor: 'var(--yuzu-surface)',
               borderColor: 'var(--yuzu-hairline)',
@@ -1340,13 +1340,13 @@ export function HomeView({
       {/* Permanent Delete / Empty Trash Confirmation Modal */}
       {confirmAction && (
         <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
+          className="yuzu-anim-fade fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-delete-title"
         >
           <div
-            className="w-full max-w-sm border p-5 flex flex-col gap-4 yuzu-modal"
+            className="yuzu-anim-modal w-full max-w-sm border p-5 flex flex-col gap-4 yuzu-modal"
             style={{
               backgroundColor: 'var(--yuzu-surface)',
               borderColor: 'var(--yuzu-hairline)',

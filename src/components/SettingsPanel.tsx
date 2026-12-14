@@ -320,14 +320,14 @@ export function SettingsPanel({
     <div className="fixed inset-0 z-40 flex justify-end md:p-3" role="dialog" aria-modal="true" aria-labelledby="settings-drawer-title">
       {/* Subtle scrim so background IDE remains clearly visible for live preview */}
       <div
-        className="fixed inset-0 bg-black/30 backdrop-blur-sm"
+        className="yuzu-anim-fade fixed inset-0 bg-black/30 backdrop-blur-sm"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Right-Side Floating Settings Sheet */}
       <aside
-        className="relative z-10 w-full md:w-[700px] lg:w-[760px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal"
+        className="yuzu-anim-drawer-right relative z-10 w-full md:w-[700px] lg:w-[760px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal"
         style={{
           backgroundColor: 'var(--yuzu-surface)',
           borderColor: 'var(--yuzu-border)',

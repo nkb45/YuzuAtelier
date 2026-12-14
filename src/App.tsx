@@ -1113,7 +1113,7 @@ export default function App() {
             activeWidgetId: instance.id,
             targetPanelId: dockTarget.targetPanelId,
             zone: dockTarget.zone,
-            totalCols: 12,
+            totalCols: p.workspace.gridCols || 24,
           });
         } else {
           const preferredPanel =
@@ -1132,7 +1132,7 @@ export default function App() {
             widgetType: instance.type,
             defaultColSpan,
             defaultRowSpan,
-            totalCols: 12,
+            totalCols: p.workspace.gridCols || 24,
             preferredTargetPanelId: preferredPanel?.id,
           });
         }
@@ -1199,9 +1199,9 @@ export default function App() {
           panelId: createId('panel'),
           widgetId: wid,
           widgetType: 'custom-widget',
-          defaultColSpan: def.defaultColSpan || 4,
-          defaultRowSpan: def.defaultRowSpan || 4,
-          totalCols: 12,
+          defaultColSpan: def.defaultColSpan || 8,
+          defaultRowSpan: def.defaultRowSpan || 8,
+          totalCols: p.workspace.gridCols || 24,
         });
         return {
           ...p,
@@ -1247,7 +1247,7 @@ export default function App() {
           widgetType: orig.type,
           defaultColSpan: origCat.defaultColSpan,
           defaultRowSpan: origCat.defaultRowSpan,
-          totalCols: 12,
+          totalCols: p.workspace.gridCols || 24,
           preferredTargetPanelId: origPanel?.id,
         });
         return {
@@ -1347,7 +1347,7 @@ export default function App() {
             widgetType: wType,
             defaultColSpan: cat.defaultColSpan,
             defaultRowSpan: cat.defaultRowSpan,
-            totalCols: 12,
+            totalCols: proj.workspace.gridCols || 24,
           });
           addedWidgetCount++;
         }
@@ -2981,13 +2981,13 @@ export default function App() {
       {/* Backup Import Overwrite Confirmation Modal */}
       {pendingImportBackup && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="yuzu-anim-fade fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="import-confirm-title"
         >
           <div
-            className="yuzu-modal w-full max-w-md border p-5 flex flex-col gap-3.5 text-xs"
+            className="yuzu-modal yuzu-anim-modal w-full max-w-md border p-5 flex flex-col gap-3.5 text-xs"
             style={{
               backgroundColor: 'var(--yuzu-surface)',
               borderColor: 'var(--yuzu-border)',
@@ -3027,7 +3027,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-4 right-4 z-50 px-4 py-2.5 border shadow-xl backdrop-blur-sm flex items-center gap-2 text-xs font-medium"
+          className="yuzu-anim-toast fixed bottom-4 right-4 z-50 px-4 py-2.5 border shadow-xl backdrop-blur-sm flex items-center gap-2 text-xs font-medium"
           style={{
             backgroundColor: toast.kind === 'err' ? 'var(--yuzu-red-soft)' : 'var(--yuzu-surface)',
             borderColor: toast.kind === 'err' ? 'var(--yuzu-red)' : 'var(--yuzu-border)',

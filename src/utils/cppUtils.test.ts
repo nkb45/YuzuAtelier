@@ -322,4 +322,57 @@ test('resizePanelEdge shifts shared horizontal and vertical seams cleanly and re
   assert.equal(lockedNoOp.find((p) => p.id === 'p_exp')!.colSpan, 3);
 });
 
+test('24-column fine grid supports wide widget resize range down to 1x1 and up to 23x40', () => {
+  let panels = addPanelTiled([], {
+    panelId: 'p1',
+    widgetId: 'w1',
+    widgetType: 'code-editor',
+    defaultColSpan: 12,
+    defaultRowSpan: 12,
+    totalCols: 24,
+  });
+  assert.equal(panels[0].colSpan, 24);
+
+  panels = addPanelTiled(panels, {
+    panelId: 'p2',
+    widgetId: 'w2',
+    widgetType: 'file-explorer',
+    defaultColSpan: 6,
+    defaultRowSpan: 10,
+    totalCols: 24,
+  });
+  assert.deepEqual(
+    panels.map((p) => [p.id, p.col, p.colSpan]),
+    [
+      ['p1', 6, 18],
+      ['p2', 0, 6],
+    ]
+  );
+
+  // Shrink file-explorer down to colSpan 1
+  const shrunk = resizePanelEdge(panels, {
+    panelId: 'p2',
+    edge: 'right',
+    delta: -5,
+    minColSpan: 1,
+    minRowSpan: 1,
+    maxRowSpan: 48,
+    totalCols: 24,
+  });
+  assert.equal(shrunk.find((p) => p.id === 'p2')!.colSpan, 1);
+  assert.equal(shrunk.find((p) => p.id === 'p1')!.colSpan, 23);
+
+  // Grow bottom edge up to 40 rows
+  const tall = resizePanelEdge(shrunk, {
+    panelId: 'p1',
+    edge: 'bottom',
+    delta: 28,
+    minColSpan: 1,
+    minRowSpan: 1,
+    maxRowSpan: 48,
+    totalCols: 24,
+  });
+  assert.equal(tall.find((p) => p.id === 'p1')!.rowSpan, 40);
+});
+
 

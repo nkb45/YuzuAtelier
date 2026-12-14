@@ -9,9 +9,45 @@ import {
   ProjectData,
   ProjectTemplateKind,
   ProjectType,
+  WorkspaceLayout,
 } from '../types';
 import { createDefaultConnectionGraph, sanitizeConnectionGraph } from './connectionEngine';
 import { DEFAULT_APPEARANCE_OVERRIDES, DEFAULT_SHORTCUTS, validateThemeDefinition } from './themeUtils';
+
+export const WORKSPACE_GRID_COLS = 24;
+
+export function migrateWorkspaceToFineGrid(workspace?: WorkspaceLayout): WorkspaceLayout {
+  if (!workspace) {
+    return {
+      panels: [],
+      widgets: {},
+      gridGap: 0,
+      rowHeight: 72,
+      gridCols: WORKSPACE_GRID_COLS,
+      tightLayoutMigrated: true,
+    };
+  }
+  const currentCols = workspace.gridCols === 24 ? 24 : 12;
+  if (currentCols === WORKSPACE_GRID_COLS && workspace.tightLayoutMigrated) {
+    return workspace;
+  }
+  const scale = currentCols === 12 ? 2 : 1;
+  return {
+    ...workspace,
+    gridGap: 0,
+    gridCols: WORKSPACE_GRID_COLS,
+    tightLayoutMigrated: true,
+    panels: Array.isArray(workspace.panels)
+      ? workspace.panels.map((p) => ({
+          ...p,
+          col: p.col * scale,
+          row: p.row * scale,
+          colSpan: p.colSpan * scale,
+          rowSpan: p.rowSpan * scale,
+        }))
+      : [],
+  };
+}
 
 const DB_NAME = 'yuzucode_db';
 const DB_VERSION = 1;
@@ -266,6 +302,7 @@ export function createEmptyProject(params: {
       widgets: {},
       gridGap: 0,
       rowHeight: params.defaultRowHeight || 72,
+      gridCols: WORKSPACE_GRID_COLS,
       tightLayoutMigrated: true,
     },
     stdin: params.compilerDefaults?.stdin ?? '',
@@ -324,16 +361,9 @@ export async function loadAllProjects(): Promise<ProjectData[]> {
         const sanitizedGraph = p.connectionGraph
           ? sanitizeConnectionGraph(p.connectionGraph, p.workspace?.widgets)
           : createDefaultConnectionGraph();
-        if (!p.workspace || p.workspace.tightLayoutMigrated) {
-          return { ...p, connectionGraph: sanitizedGraph };
-        }
         return {
           ...p,
-          workspace: {
-            ...p.workspace,
-            gridGap: 0,
-            tightLayoutMigrated: true,
-          },
+          workspace: migrateWorkspaceToFineGrid(p.workspace),
           connectionGraph: sanitizedGraph,
         };
       });
@@ -492,6 +522,7 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: Backup
   const settingsObj = obj.settings && typeof obj.settings === 'object' ? (obj.settings as Partial<GlobalSettings>) : {};
   const sanitizedProjects = (obj.projects as ProjectData[]).map((p) => ({
     ...p,
+    workspace: migrateWorkspaceToFineGrid(p.workspace),
     connectionGraph: p.connectionGraph
       ? sanitizeConnectionGraph(p.connectionGraph, p.workspace?.widgets)
       : createDefaultConnectionGraph(),

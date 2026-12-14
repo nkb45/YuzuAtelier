@@ -18,12 +18,13 @@ export const STANDARD_LAYOUT_PRESETS: SavedLayoutDefinition[] = [
     name: 'Default',
     description: 'Balanced workspace with File Explorer, Code Editor, and Terminal.',
     presetId: 'default',
+    gridCols: 24,
     isBuiltin: true,
     updatedAt: 1764547200000,
     slots: [
-      { col: 0, row: 0, colSpan: 3, rowSpan: 8, widgetTypes: ['file-explorer'] },
-      { col: 3, row: 0, colSpan: 9, rowSpan: 5, widgetTypes: ['code-editor'] },
-      { col: 3, row: 5, colSpan: 9, rowSpan: 3, widgetTypes: ['terminal'] },
+      { col: 0, row: 0, colSpan: 6, rowSpan: 16, widgetTypes: ['file-explorer'] },
+      { col: 6, row: 0, colSpan: 18, rowSpan: 10, widgetTypes: ['code-editor'] },
+      { col: 6, row: 10, colSpan: 18, rowSpan: 6, widgetTypes: ['terminal'] },
     ],
   },
   {
@@ -31,12 +32,13 @@ export const STANDARD_LAYOUT_PRESETS: SavedLayoutDefinition[] = [
     name: 'Coding',
     description: 'Focused C++ coding view pairing Code Editor with Outline and Snippets.',
     presetId: 'coding',
+    gridCols: 24,
     isBuiltin: true,
     updatedAt: 1764547200000,
     slots: [
-      { col: 0, row: 0, colSpan: 8, rowSpan: 8, widgetTypes: ['code-editor'] },
-      { col: 8, row: 0, colSpan: 4, rowSpan: 4, widgetTypes: ['code-outline', 'code-snippets'] },
-      { col: 8, row: 4, colSpan: 4, rowSpan: 4, widgetTypes: ['terminal', 'stdout-output'] },
+      { col: 0, row: 0, colSpan: 16, rowSpan: 16, widgetTypes: ['code-editor'] },
+      { col: 16, row: 0, colSpan: 8, rowSpan: 8, widgetTypes: ['code-outline', 'code-snippets'] },
+      { col: 16, row: 8, colSpan: 8, rowSpan: 8, widgetTypes: ['terminal', 'stdout-output'] },
     ],
   },
   {
@@ -44,12 +46,13 @@ export const STANDARD_LAYOUT_PRESETS: SavedLayoutDefinition[] = [
     name: 'Split Editor',
     description: 'Side-by-side dual Code Editors with a compact bottom Terminal.',
     presetId: 'split-editor',
+    gridCols: 24,
     isBuiltin: true,
     updatedAt: 1764547200000,
     slots: [
-      { col: 0, row: 0, colSpan: 6, rowSpan: 6, widgetTypes: ['code-editor'] },
-      { col: 6, row: 0, colSpan: 6, rowSpan: 6, widgetTypes: ['code-editor'] },
-      { col: 0, row: 6, colSpan: 12, rowSpan: 3, widgetTypes: ['terminal', 'diff-viewer'] },
+      { col: 0, row: 0, colSpan: 12, rowSpan: 12, widgetTypes: ['code-editor'] },
+      { col: 12, row: 0, colSpan: 12, rowSpan: 12, widgetTypes: ['code-editor'] },
+      { col: 0, row: 12, colSpan: 24, rowSpan: 6, widgetTypes: ['terminal', 'diff-viewer'] },
     ],
   },
   {
@@ -57,14 +60,15 @@ export const STANDARD_LAYOUT_PRESETS: SavedLayoutDefinition[] = [
     name: 'Full Stack',
     description: 'Explorer, Code Editor, AI Assistant, Git Client, and Terminal in one cockpit.',
     presetId: 'full-stack',
+    gridCols: 24,
     isBuiltin: true,
     updatedAt: 1764547200000,
     slots: [
-      { col: 0, row: 0, colSpan: 3, rowSpan: 5, widgetTypes: ['file-explorer', 'global-search'] },
-      { col: 3, row: 0, colSpan: 5, rowSpan: 6, widgetTypes: ['code-editor'] },
-      { col: 8, row: 0, colSpan: 4, rowSpan: 6, widgetTypes: ['ai-assistant', 'git-client'] },
-      { col: 0, row: 5, colSpan: 3, rowSpan: 4, widgetTypes: ['code-outline'] },
-      { col: 3, row: 6, colSpan: 9, rowSpan: 3, widgetTypes: ['terminal'] },
+      { col: 0, row: 0, colSpan: 6, rowSpan: 10, widgetTypes: ['file-explorer', 'global-search'] },
+      { col: 6, row: 0, colSpan: 10, rowSpan: 12, widgetTypes: ['code-editor'] },
+      { col: 16, row: 0, colSpan: 8, rowSpan: 12, widgetTypes: ['ai-assistant', 'git-client'] },
+      { col: 0, row: 10, colSpan: 6, rowSpan: 8, widgetTypes: ['code-outline'] },
+      { col: 6, row: 12, colSpan: 18, rowSpan: 6, widgetTypes: ['terminal'] },
     ],
   },
   {
@@ -72,14 +76,15 @@ export const STANDARD_LAYOUT_PRESETS: SavedLayoutDefinition[] = [
     name: 'Competitive Programming',
     description: 'Editor, Test Case Manager, Stdin, Test Results, Verdict, and Output Diff.',
     presetId: 'competitive-programming',
+    gridCols: 24,
     isBuiltin: true,
     updatedAt: 1764547200000,
     slots: [
-      { col: 0, row: 0, colSpan: 7, rowSpan: 6, widgetTypes: ['code-editor'] },
-      { col: 7, row: 0, colSpan: 5, rowSpan: 4, widgetTypes: ['test-case-manager', 'algorithm-templates'] },
-      { col: 7, row: 4, colSpan: 5, rowSpan: 4, widgetTypes: ['test-results', 'output-diff', 'verdict'] },
-      { col: 0, row: 6, colSpan: 4, rowSpan: 3, widgetTypes: ['stdin-input', 'random-test'] },
-      { col: 4, row: 6, colSpan: 8, rowSpan: 3, widgetTypes: ['terminal', 'runtime-memory'] },
+      { col: 0, row: 0, colSpan: 14, rowSpan: 12, widgetTypes: ['code-editor'] },
+      { col: 14, row: 0, colSpan: 10, rowSpan: 8, widgetTypes: ['test-case-manager', 'algorithm-templates'] },
+      { col: 14, row: 8, colSpan: 10, rowSpan: 8, widgetTypes: ['test-results', 'output-diff', 'verdict'] },
+      { col: 0, row: 12, colSpan: 8, rowSpan: 6, widgetTypes: ['stdin-input', 'random-test'] },
+      { col: 8, row: 12, colSpan: 16, rowSpan: 6, widgetTypes: ['terminal', 'runtime-memory'] },
     ],
   },
   {
@@ -87,13 +92,14 @@ export const STANDARD_LAYOUT_PRESETS: SavedLayoutDefinition[] = [
     name: 'Debugging',
     description: 'Inspect compiler diagnostics, runtime metrics, history, and diff comparison.',
     presetId: 'debugging',
+    gridCols: 24,
     isBuiltin: true,
     updatedAt: 1764547200000,
     slots: [
-      { col: 0, row: 0, colSpan: 7, rowSpan: 5, widgetTypes: ['code-editor'] },
-      { col: 7, row: 0, colSpan: 5, rowSpan: 5, widgetTypes: ['debug-information', 'runtime-memory'] },
-      { col: 0, row: 5, colSpan: 6, rowSpan: 4, widgetTypes: ['terminal', 'execution-history'] },
-      { col: 6, row: 5, colSpan: 6, rowSpan: 4, widgetTypes: ['diff-viewer', 'stdin-input'] },
+      { col: 0, row: 0, colSpan: 14, rowSpan: 10, widgetTypes: ['code-editor'] },
+      { col: 14, row: 0, colSpan: 10, rowSpan: 10, widgetTypes: ['debug-information', 'runtime-memory'] },
+      { col: 0, row: 10, colSpan: 12, rowSpan: 8, widgetTypes: ['terminal', 'execution-history'] },
+      { col: 12, row: 10, colSpan: 12, rowSpan: 8, widgetTypes: ['diff-viewer', 'stdin-input'] },
     ],
   },
   {
@@ -101,22 +107,24 @@ export const STANDARD_LAYOUT_PRESETS: SavedLayoutDefinition[] = [
     name: 'Minimal',
     description: 'Distraction-free single full-bleed Code Editor panel.',
     presetId: 'minimal',
+    gridCols: 24,
     isBuiltin: true,
     updatedAt: 1764547200000,
-    slots: [{ col: 0, row: 0, colSpan: 12, rowSpan: 9, widgetTypes: ['code-editor'] }],
+    slots: [{ col: 0, row: 0, colSpan: 24, rowSpan: 18, widgetTypes: ['code-editor'] }],
   },
   {
     id: 'layout-writing',
     name: 'Writing',
     description: 'Paired Markdown Editor, Live Preview, Study Notes, and Problem TODOs.',
     presetId: 'writing',
+    gridCols: 24,
     isBuiltin: true,
     updatedAt: 1764547200000,
     slots: [
-      { col: 0, row: 0, colSpan: 6, rowSpan: 6, widgetTypes: ['markdown-editor'] },
-      { col: 6, row: 0, colSpan: 6, rowSpan: 6, widgetTypes: ['markdown-preview'] },
-      { col: 0, row: 6, colSpan: 6, rowSpan: 3, widgetTypes: ['study-notes', 'notepad'] },
-      { col: 6, row: 6, colSpan: 6, rowSpan: 3, widgetTypes: ['todo-list'] },
+      { col: 0, row: 0, colSpan: 12, rowSpan: 12, widgetTypes: ['markdown-editor'] },
+      { col: 12, row: 0, colSpan: 12, rowSpan: 12, widgetTypes: ['markdown-preview'] },
+      { col: 0, row: 12, colSpan: 12, rowSpan: 6, widgetTypes: ['study-notes', 'notepad'] },
+      { col: 12, row: 12, colSpan: 12, rowSpan: 6, widgetTypes: ['todo-list'] },
     ],
   },
   {
@@ -124,13 +132,14 @@ export const STANDARD_LAYOUT_PRESETS: SavedLayoutDefinition[] = [
     name: 'Testing',
     description: 'Stress Testing, Random Input Generator, Test Cases, and Output Diff cockpit.',
     presetId: 'testing',
+    gridCols: 24,
     isBuiltin: true,
     updatedAt: 1764547200000,
     slots: [
-      { col: 0, row: 0, colSpan: 6, rowSpan: 5, widgetTypes: ['test-case-manager', 'stress-test'] },
-      { col: 6, row: 0, colSpan: 6, rowSpan: 5, widgetTypes: ['test-results', 'verdict'] },
-      { col: 0, row: 5, colSpan: 6, rowSpan: 4, widgetTypes: ['random-test', 'code-editor'] },
-      { col: 6, row: 5, colSpan: 6, rowSpan: 4, widgetTypes: ['output-diff'] },
+      { col: 0, row: 0, colSpan: 12, rowSpan: 10, widgetTypes: ['test-case-manager', 'stress-test'] },
+      { col: 12, row: 0, colSpan: 12, rowSpan: 10, widgetTypes: ['test-results', 'verdict'] },
+      { col: 0, row: 10, colSpan: 12, rowSpan: 8, widgetTypes: ['random-test', 'code-editor'] },
+      { col: 12, row: 10, colSpan: 12, rowSpan: 8, widgetTypes: ['output-diff'] },
     ],
   },
   {
@@ -138,11 +147,12 @@ export const STANDARD_LAYOUT_PRESETS: SavedLayoutDefinition[] = [
     name: 'Custom',
     description: 'Clean starting grid ready for your own customized widget arrangement.',
     presetId: 'custom',
+    gridCols: 24,
     isBuiltin: true,
     updatedAt: 1764547200000,
     slots: [
-      { col: 0, row: 0, colSpan: 8, rowSpan: 6, widgetTypes: ['code-editor'] },
-      { col: 8, row: 0, colSpan: 4, rowSpan: 6, widgetTypes: ['ai-assistant', 'notepad'] },
+      { col: 0, row: 0, colSpan: 16, rowSpan: 12, widgetTypes: ['code-editor'] },
+      { col: 16, row: 0, colSpan: 8, rowSpan: 12, widgetTypes: ['ai-assistant', 'notepad'] },
     ],
   },
 ];
@@ -163,6 +173,9 @@ export function buildWorkspaceFromSavedLayout(params: {
 }): WorkspaceLayout {
   const { layout, files, rowHeight, headerMode = 'standard', existingWorkspace, preserveWidgetStates = true } = params;
   const activeFid = files[0]?.id ?? null;
+  const targetGridCols = 24;
+  const sourceGridCols = layout.gridCols === 24 ? 24 : 12;
+  const scale = targetGridCols / sourceGridCols;
 
   // Optionally reuse existing widget states by widget type (non-destructive switching)
   const existingByType = new Map<WidgetTypeId, WidgetInstance[]>();
@@ -227,12 +240,16 @@ export function buildWorkspaceFromSavedLayout(params: {
     });
 
     if (slotWidgetIds.length > 0) {
+      const col = Math.max(0, Math.min(targetGridCols - 1, Math.round(slot.col * scale)));
+      const colSpan = Math.max(1, Math.min(targetGridCols - col, Math.round(slot.colSpan * scale)));
+      const row = Math.max(0, Math.round(slot.row * scale));
+      const rowSpan = Math.max(1, Math.min(48, Math.round(slot.rowSpan * scale)));
       panels.push({
         id: createId('panel'),
-        col: Math.max(0, Math.min(11, slot.col)),
-        row: Math.max(0, slot.row),
-        colSpan: Math.max(1, Math.min(12, slot.colSpan)),
-        rowSpan: Math.max(1, Math.min(20, slot.rowSpan)),
+        col,
+        row,
+        colSpan,
+        rowSpan,
         widgetIds: slotWidgetIds,
         activeWidgetId: slotWidgetIds[0],
       });
@@ -244,6 +261,7 @@ export function buildWorkspaceFromSavedLayout(params: {
     widgets,
     gridGap: 0,
     rowHeight: rowHeight || 72,
+    gridCols: targetGridCols,
     tightLayoutMigrated: true,
   };
 }
@@ -279,6 +297,7 @@ export function serializeLayoutJson(layout: SavedLayoutDefinition): string {
       version: 3,
       layout: {
         ...layout,
+        gridCols: layout.gridCols || 24,
         isBuiltin: false,
       },
     },
@@ -307,6 +326,7 @@ export function validateImportedLayoutJson(
     return { valid: false, error: 'Layout JSON must contain a non-empty "slots" array.' };
   }
 
+  const maxCols = candidate.gridCols === 24 ? 24 : 12;
   const slots: SavedLayoutPanelSlot[] = [];
   for (const s of candidate.slots) {
     if (!s || typeof s !== 'object') continue;
@@ -316,10 +336,10 @@ export function validateImportedLayoutJson(
       (t): t is WidgetTypeId => typeof t === 'string' && VALID_WIDGET_TYPE_IDS.has(t as WidgetTypeId)
     );
     if (widgetTypes.length === 0) continue;
-    const col = Math.max(0, Math.min(11, Number(slotObj.col) || 0));
-    const colSpan = Math.max(2, Math.min(12 - col, Number(slotObj.colSpan) || 4));
+    const col = Math.max(0, Math.min(maxCols - 1, Number(slotObj.col) || 0));
+    const colSpan = Math.max(1, Math.min(maxCols - col, Number(slotObj.colSpan) || 4));
     const row = Math.max(0, Number(slotObj.row) || 0);
-    const rowSpan = Math.max(2, Math.min(16, Number(slotObj.rowSpan) || 4));
+    const rowSpan = Math.max(1, Math.min(48, Number(slotObj.rowSpan) || 4));
     slots.push({ col, row, colSpan, rowSpan, widgetTypes });
   }
 
@@ -337,6 +357,7 @@ export function validateImportedLayoutJson(
           ? candidate.description.replace(/[<>]/g, '').trim().slice(0, 200)
           : 'Imported custom YuzuCode layout.',
       presetId: 'custom',
+      gridCols: maxCols,
       slots,
       isBuiltin: false,
       isFavorite: false,

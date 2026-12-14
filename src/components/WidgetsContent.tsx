@@ -2788,15 +2788,19 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
                     ...p.workspace,
                     gridGap: 0,
                     tightLayoutMigrated: true,
-                    panels: packPanelsTightly(p.workspace.panels, (wId) => {
-                      const w = p.workspace.widgets[wId];
-                      const cat = getCatalogItem(w?.type || 'notepad');
-                      return {
-                        widgetType: w?.type || 'notepad',
-                        defaultColSpan: cat.defaultColSpan,
-                        defaultRowSpan: cat.defaultRowSpan,
-                      };
-                    }),
+                    panels: packPanelsTightly(
+                      p.workspace.panels,
+                      (wId) => {
+                        const w = p.workspace.widgets[wId];
+                        const cat = getCatalogItem(w?.type || 'notepad');
+                        return {
+                          widgetType: w?.type || 'notepad',
+                          defaultColSpan: cat.defaultColSpan,
+                          defaultRowSpan: cat.defaultRowSpan,
+                        };
+                      },
+                      p.workspace.gridCols || 24
+                    ),
                   },
                 }))
               }

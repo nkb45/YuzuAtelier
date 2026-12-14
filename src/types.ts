@@ -227,10 +227,10 @@ export interface WidgetInstance {
 
 export interface GridPanel {
   id: string;
-  col: number; // 0..11
+  col: number; // 0..(gridCols - 1)
   row: number; // 0-indexed row
-  colSpan: number; // 1..12
-  rowSpan: number; // 1..12
+  colSpan: number; // 1..gridCols
+  rowSpan: number; // 1..48
   widgetIds: string[]; // 1 widget = normal panel; >1 = tabbed panel
   activeWidgetId: string;
 }
@@ -240,6 +240,7 @@ export interface WorkspaceLayout {
   widgets: Record<string, WidgetInstance>;
   gridGap: number;
   rowHeight: number;
+  gridCols?: number;
   tightLayoutMigrated?: boolean;
 }
 
@@ -257,6 +258,7 @@ export interface SavedLayoutDefinition {
   name: string;
   description: string;
   presetId: LayoutPresetId;
+  gridCols?: number;
   slots: SavedLayoutPanelSlot[];
   isBuiltin?: boolean;
   isFavorite?: boolean;

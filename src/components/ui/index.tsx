@@ -167,7 +167,7 @@ export function Tooltip({
       {open && content && (
         <div
           role="tooltip"
-          className={`pointer-events-none fixed md:absolute z-50 px-2.5 py-1 border text-[11px] font-medium whitespace-nowrap shadow-md ${posClass}`}
+          className={`yuzu-anim-fade pointer-events-none fixed md:absolute z-50 px-2.5 py-1 border text-[11px] font-medium whitespace-nowrap shadow-md ${posClass}`}
           style={{
             backgroundColor: 'var(--yuzu-surface)',
             borderColor: 'var(--yuzu-border-strong)',
@@ -235,7 +235,7 @@ export function Dropdown({
       {open && (
         <div
           role="menu"
-          className={`yuzu-glass absolute top-full mt-1.5 z-50 border p-1 shadow-2xl ${
+          className={`yuzu-glass yuzu-anim-popover absolute top-full mt-1.5 z-50 border p-1 shadow-2xl ${
             align === 'right' ? 'right-0' : 'left-0'
           } ${widthClass}`}
           style={{
@@ -487,7 +487,7 @@ export function Toggle({
         }}
       >
         <span
-          className="w-3.5 h-3.5 block"
+          className="w-3.5 h-3.5 block transition-transform"
           style={{
             backgroundColor: checked ? 'var(--yuzu-accent-text)' : 'var(--yuzu-text-muted)',
             borderRadius: 'var(--yuzu-control-radius)',
@@ -703,14 +703,14 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
+      className="yuzu-anim-fade fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onClick={onClose}
     >
       <div
-        className={`w-full ${maxWidthClass} border overflow-hidden flex flex-col max-h-[90vh] yuzu-modal`}
+        className={`yuzu-anim-modal w-full ${maxWidthClass} border overflow-hidden flex flex-col max-h-[90vh] yuzu-modal`}
         style={{
           backgroundColor: 'var(--yuzu-surface)',
           borderColor: 'var(--yuzu-border)',
@@ -819,7 +819,7 @@ export function ContextMenu({
   return (
     <div
       role="menu"
-      className="yuzu-glass fixed z-50 w-52 border p-1 shadow-2xl text-xs"
+      className="yuzu-glass yuzu-anim-popover fixed z-50 w-52 border p-1 shadow-2xl text-xs"
       style={{
         left,
         top,
@@ -869,7 +869,7 @@ export function Toast({
   return (
     <div
       role="status"
-      className="fixed bottom-9 right-4 z-50 px-3.5 py-2.5 border shadow-2xl backdrop-blur-md flex items-center gap-2.5 text-xs font-medium max-w-md"
+      className="yuzu-anim-toast fixed bottom-9 right-4 z-50 px-3.5 py-2.5 border shadow-2xl backdrop-blur-md flex items-center gap-2.5 text-xs font-medium max-w-md"
       style={{
         backgroundColor:
           kind === 'err'
