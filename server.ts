@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import dotenv from 'dotenv';
 import express, { Request, Response } from 'express';
 import fs from 'fs';
+import http from 'node:http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -531,6 +532,7 @@ async function collectGitStatusPayload(repoDir: string) {
 
 async function createServer() {
   const app = express();
+  const httpServer = http.createServer(app);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1.5mb' }));
 
@@ -1086,7 +1088,10 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -1099,7 +1104,7 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`YuzuCode server listening on http://localhost:${PORT}`);
   });
 }
