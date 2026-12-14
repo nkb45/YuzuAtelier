@@ -28,6 +28,7 @@ import {
   ProjectType,
 } from '../types';
 import { IconResolver, SELECTABLE_ICONS, YUZU_PROJECT_COLORS } from './IconResolver';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HomeViewProps {
   projects: ProjectData[];
@@ -311,8 +312,9 @@ export function HomeView({
           </button>
         </nav>
 
-        {/* Zone 3: Single Primary Action */}
-        <div className="shrink-0">
+        {/* Zone 3: Install & Primary Action */}
+        <div className="shrink-0 flex items-center gap-2">
+          <PWAInstallButton variant="header" />
           <button
             type="button"
             onClick={handleOpenCreate}

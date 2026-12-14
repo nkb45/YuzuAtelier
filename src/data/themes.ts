@@ -571,4 +571,9 @@ export function applyThemeToDocument(
   root.setAttribute('data-animations', 'off');
   root.style.setProperty('--yuzu-motion-ms', '0ms');
   root.setAttribute('data-panel-animations', 'off');
+
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute('content', colors.headerBg);
+  }
 }

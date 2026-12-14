@@ -7,6 +7,7 @@ import { ConnectionEditorView } from './components/ConnectionEditorView';
 import { HomeView } from './components/HomeView';
 import { ActivityBarAndSidePanel, IdeStatusBar, IdeTopBar } from './components/IdeShellChrome';
 import { SettingsPanel } from './components/SettingsPanel';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { ThemeStoreView } from './components/ThemeStoreView';
 import { ConfirmDialog } from './components/ui';
 import {
@@ -3058,6 +3059,8 @@ export default function App() {
           <span>{toast.text}</span>
         </div>
       )}
+
+      <OfflineIndicator />
     </>
   );
 }

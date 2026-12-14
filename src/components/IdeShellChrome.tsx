@@ -44,6 +44,7 @@ import { packPanelsTightly } from '../utils/cppUtils';
 import { AiAssistantWidget, GitClientWidget, GlobalSearchWidget } from './AdvancedWidgets';
 import { FileExplorerView } from './FileExplorerView';
 import { IconResolver } from './IconResolver';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   Button,
   Dropdown,
@@ -354,6 +355,8 @@ export function IdeTopBar({
         )}
 
         <span className="hidden md:inline-block h-4 w-px mx-0.5 shrink-0" style={{ backgroundColor: 'var(--yuzu-border)' }} aria-hidden="true" />
+
+        <PWAInstallButton variant="compact" />
 
         <IconButton
           label="Command Palette"

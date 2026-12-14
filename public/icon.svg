@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <!-- Leaf -->
+  <path
+    d="M254 148C254 90 296 42 356 38C362 96 322 146 254 148Z"
+    fill="#24AD6D"
+  />
+  <path
+    d="M254 148C276 112 312 76 356 38C362 96 322 146 254 148Z"
+    fill="#1B975C"
+    opacity="0.35"
+  />
+  <!-- Yuzu Fruit Body -->
+  <circle cx="256" cy="300" r="172" fill="#FCC83B" />
+  <!-- Subtle Bottom Shading -->
+  <path
+    d="M94 352C118 424 182 472 256 472C330 472 394 424 418 352C382 406 322 436 256 436C190 436 130 406 94 352Z"
+    fill="#EEAA22"
+  />
+  <!-- Code Symbol </> -->
+  <g stroke="#21262A" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M182 260L138 300L182 340" />
+    <path d="M276 244L236 356" />
+    <path d="M330 260L374 300L330 340" />
+  </g>
+</svg>

@@ -41,6 +41,7 @@ import {
   SHORTCUT_META,
   validateShortcutsJson,
 } from '../utils/themeUtils';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsPanelProps {
   open: boolean;
@@ -1905,6 +1906,17 @@ export function SettingsPanel({
                       </div>
                     </div>
                   </div>
+                </section>
+
+                <section
+                  className="yuzu-card border p-4 space-y-2.5"
+                  style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                >
+                  <div className="font-semibold">Desktop &amp; Mobile App (PWA)</div>
+                  <p className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                    Install YuzuCode to launch in its own standalone window and keep editing local projects offline.
+                  </p>
+                  <PWAInstallButton variant="card" />
                 </section>
 
                 <section
