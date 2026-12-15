@@ -10,13 +10,10 @@ import { SettingsPanel } from './components/SettingsPanel';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { ThemeStoreView } from './components/ThemeStoreView';
 import { ConfirmDialog } from './components/ui';
-import {
-  IdeActionsContext,
-  PendingAiSelectionInfo,
-  WidgetBodyRenderer,
-} from './components/WidgetsContent';
+import { IdeActionsContext, PendingAiSelectionInfo, WidgetBodyRenderer } from './components/WidgetsContent';
 import { WidgetStoreModal } from './components/WidgetStoreModal';
 import { WidgetWorkspace } from './components/WidgetWorkspace';
+import { SampleImportModal } from './components/SampleImportModal';
 import { getCatalogItem, WIDGET_CATALOG } from './data/catalog';
 import {
   buildWorkspaceFromSavedLayout,
@@ -98,6 +95,7 @@ export default function App() {
   const [showThemeStore, setShowThemeStore] = useState(false);
   const [showGlobalSettings, setShowGlobalSettings] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [showSampleImport, setShowSampleImport] = useState(false);
   const [previewTheme, setPreviewTheme] = useState<ThemeDefinition | null>(null);
 
   const [settingsPanelWidgetId, setSettingsPanelWidgetId] = useState<string | null>(null);
@@ -2083,6 +2081,13 @@ export default function App() {
         run: () => void runAllTestCases(),
       },
       {
+        id: 'cp-import-samples',
+        title: 'Import Sample Test Cases',
+        category: 'Competitive Programming',
+        disabledReason: !activeProject ? 'Open a project first.' : undefined,
+        run: () => setShowSampleImport(true),
+      },
+      {
         id: 'store-open',
         title: 'Open Widget Store',
         category: 'Widgets',
@@ -2518,6 +2523,7 @@ export default function App() {
         activeThemeDef: effectiveThemeDef,
         openThemeStore: () => setShowThemeStore(true),
         openGlobalSettings: () => setShowGlobalSettings(true),
+        openSampleImport: () => setShowSampleImport(true),
         connectionNodeInputs,
         connectionNodeOutputs,
         connectionLogs,
@@ -2833,6 +2839,29 @@ export default function App() {
               setPendingDeleteWidgetConfirm(null);
             }}
             onCancel={() => setPendingDeleteWidgetConfirm(null)}
+          />
+
+          <SampleImportModal
+            open={showSampleImport}
+            existingCount={activeProject.testCases.length}
+            onClose={() => setShowSampleImport(false)}
+            onImport={({ cases, mode, loadFirstIntoStdin }) => {
+              const baseIdx = mode === 'replace' ? 0 : activeProject.testCases.length;
+              const created = cases.map((c, idx) => ({
+                id: createId('tc'),
+                name: c.name || `Sample ${baseIdx + idx + 1}`,
+                input: c.input,
+                expectedOutput: c.expectedOutput,
+              }));
+              updateActiveProject((p) => ({
+                ...p,
+                testCases: mode === 'replace' ? created : [...p.testCases, ...created],
+                lastTestResults: mode === 'replace' ? [] : p.lastTestResults,
+                stdin: loadFirstIntoStdin && created[0] ? created[0].input : p.stdin,
+              }));
+              setShowSampleImport(false);
+              showNotice('ok', `Imported ${created.length} sample test case(s).`);
+            }}
           />
         </div>
       )}

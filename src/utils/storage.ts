@@ -2,6 +2,7 @@ import { DEFAULT_SNIPPETS } from '../data/catalog';
 import { INITIAL_CONNECTION_TEMPLATES } from '../data/connectionCatalog';
 import {
   ActivitySectionId,
+  AiModelId,
   BackupPayload,
   ConnectionTemplate,
   CppStandard,
@@ -93,6 +94,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   recentLayoutIds: ['layout-blank'],
   widgetUsageCounts: {},
   customWidgetDefs: [],
+  aiModel: 'gemini-3.5-flash-lite',
   aiIncludeSurroundingContext: true,
   aiRequireReviewConfirm: true,
   startupScreen: 'home',
@@ -150,9 +152,21 @@ export function mergeGlobalSettings(raw?: Partial<GlobalSettings> | null): Globa
       ? (src.activeActivitySection as ActivitySectionId)
       : DEFAULT_GLOBAL_SETTINGS.activeActivitySection;
 
+  const validAiModels: AiModelId[] = [
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+    'gemma-4-31b-it',
+    'gemma-4-26b-a4b-it',
+  ];
+  const aiModel: AiModelId =
+    typeof src.aiModel === 'string' && validAiModels.includes(src.aiModel as AiModelId)
+      ? (src.aiModel as AiModelId)
+      : DEFAULT_GLOBAL_SETTINGS.aiModel;
+
   return {
     ...DEFAULT_GLOBAL_SETTINGS,
     ...src,
+    aiModel,
     widgetHeadersVisible:
       typeof src.widgetHeadersVisible === 'boolean'
         ? src.widgetHeadersVisible

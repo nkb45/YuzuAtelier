@@ -6,7 +6,8 @@ import {
   Settings2,
   X,
 } from 'lucide-react';
-import { WidgetCatalogItem } from '../data/catalog';
+import { getLocalizedCatalogItem, WidgetCatalogItem } from '../data/catalog';
+import { useI18n } from '../i18n';
 import { CustomWidgetDefinition, WidgetTypeId } from '../types';
 import { IconResolver } from './IconResolver';
 
@@ -89,7 +90,7 @@ function PanelChromeShell({
   );
 }
 
-function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
+function renderBuiltInBody(type: WidgetTypeId, pick: <T>(en: T, ja: T) => T): React.ReactNode {
   switch (type) {
     case 'code-editor':
       return (
@@ -148,7 +149,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-1.5 flex flex-col gap-1 font-mono text-[9px]">
           <div className="flex items-center justify-between px-1 text-[8.5px] font-sans" style={{ color: 'var(--yuzu-text-subtle)' }}>
-            <span>WORKSPACE FILES</span>
+            <span>{pick('WORKSPACE FILES', 'ワークスペースファイル')}</span>
             <span>+</span>
           </div>
           <div
@@ -156,7 +157,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             style={{ backgroundColor: 'var(--yuzu-accent-soft)', color: 'var(--yuzu-text)' }}
           >
             <span>main.cpp</span>
-            <span className="text-[8px]" style={{ color: 'var(--yuzu-accent)' }}>active</span>
+            <span className="text-[8px]" style={{ color: 'var(--yuzu-accent)' }}>{pick('active', '選択中')}</span>
           </div>
           <div className="px-1.5 py-0.5 truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
             solution.hpp
@@ -242,7 +243,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col gap-1.5 text-[9px]">
           {[
-            { name: 'Fast I/O Boilerplate', tag: 'fastio' },
+            { name: pick('Fast I/O Boilerplate', '高速入出力テンプレート'), tag: 'fastio' },
             { name: 'chmin / chmax', tag: 'dp' },
             { name: 'ModInt 998244353', tag: 'math' },
           ].map((s) => (
@@ -264,9 +265,9 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col gap-1.5 text-[9px]">
           {[
-            { title: 'Disjoint Set Union (DSU)', cx: 'O(α(N))' },
-            { title: 'Iterative Segment Tree', cx: 'O(log N)' },
-            { title: "Dijkstra's Shortest Path", cx: 'O(E log V)' },
+            { title: pick('Disjoint Set Union (DSU)', 'Union-Find (DSU)'), cx: 'O(α(N))' },
+            { title: pick('Iterative Segment Tree', '非再帰セグメント木'), cx: 'O(log N)' },
+            { title: pick("Dijkstra's Shortest Path", 'ダイクストラ法 (最短経路)'), cx: 'O(E log V)' },
           ].map((a) => (
             <div
               key={a.title}
@@ -306,8 +307,8 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             className="px-2 py-1 border-b flex items-center justify-between text-[8.5px]"
             style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}
           >
-            <span>Standard Input</span>
-            <span>2 lines</span>
+            <span>{pick('Standard Input', '標準入力')}</span>
+            <span>{pick('2 lines', '2 行')}</span>
           </div>
           <div className="flex-1 p-2 font-mono text-[9px] leading-relaxed" style={{ backgroundColor: 'var(--yuzu-editor-bg)' }}>
             <div>5</div>
@@ -323,8 +324,8 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             className="px-2 py-1 border-b flex items-center justify-between text-[8.5px]"
             style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)' }}
           >
-            <span style={{ color: 'var(--yuzu-green)' }}>Accepted · Exit 0</span>
-            <span className="tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>12 bytes</span>
+            <span style={{ color: 'var(--yuzu-green)' }}>{pick('Accepted · Exit 0', '成功 · 終了コード 0')}</span>
+            <span className="tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>{pick('12 bytes', '12 バイト')}</span>
           </div>
           <div className="flex-1 p-2 font-mono text-[9px] leading-relaxed" style={{ backgroundColor: 'var(--yuzu-editor-bg)' }}>
             <div>18</div>
@@ -338,11 +339,11 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
         <div className="flex-1 p-2 flex flex-col gap-1.5 text-[9px]">
           <div className="grid grid-cols-2 gap-1.5">
             <div className="px-2 py-1 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
-              <div className="text-[8px]" style={{ color: 'var(--yuzu-text-subtle)' }}>Standard</div>
+              <div className="text-[8px]" style={{ color: 'var(--yuzu-text-subtle)' }}>{pick('Standard', '規格')}</div>
               <div className="font-semibold">C++20</div>
             </div>
             <div className="px-2 py-1 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
-              <div className="text-[8px]" style={{ color: 'var(--yuzu-text-subtle)' }}>Timeout</div>
+              <div className="text-[8px]" style={{ color: 'var(--yuzu-text-subtle)' }}>{pick('Timeout', 'タイムアウト')}</div>
               <div className="font-semibold tabular-nums">2.0s</div>
             </div>
           </div>
@@ -378,11 +379,11 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
         <div className="flex-1 p-2 flex flex-col justify-center gap-2 text-[9px]">
           <div className="grid grid-cols-2 gap-1.5">
             <div className="p-1.5 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
-              <div className="text-[8px]" style={{ color: 'var(--yuzu-text-subtle)' }}>Runtime</div>
+              <div className="text-[8px]" style={{ color: 'var(--yuzu-text-subtle)' }}>{pick('Runtime', '実行時間')}</div>
               <div className="font-mono font-bold text-[11px] tabular-nums">14 ms</div>
             </div>
             <div className="p-1.5 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
-              <div className="text-[8px]" style={{ color: 'var(--yuzu-text-subtle)' }}>Memory</div>
+              <div className="text-[8px]" style={{ color: 'var(--yuzu-text-subtle)' }}>{pick('Memory', 'メモリ')}</div>
               <div className="font-mono font-bold text-[11px] tabular-nums">3.2 MB</div>
             </div>
           </div>
@@ -408,12 +409,15 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col gap-1 text-[9px]">
           <div className="flex items-center justify-between pb-0.5">
-            <span className="font-semibold">3 Cases</span>
+            <span className="font-semibold">{pick('3 Cases', '3 件のケース')}</span>
             <span className="px-1.5 py-0.5 font-semibold rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)', fontSize: 8 }}>
-              Run All
+              {pick('Run All', 'すべて実行')}
             </span>
           </div>
-          {['Sample 1 · 2 3 → 5', 'Sample 2 · 10 20 → 30'].map((c) => (
+          {[
+            pick('Sample 1 · 2 3 → 5', 'サンプル 1 · 2 3 → 5'),
+            pick('Sample 2 · 10 20 → 30', 'サンプル 2 · 10 20 → 30'),
+          ].map((c) => (
             <div
               key={c}
               className="px-2 py-1 border font-mono truncate rounded-[3px]"
@@ -429,9 +433,9 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col gap-1 text-[9px] font-mono">
           {[
-            { name: 'Case #1', v: 'AC', time: '12ms', bg: 'var(--yuzu-green-soft)', fg: 'var(--yuzu-green)' },
-            { name: 'Case #2', v: 'AC', time: '14ms', bg: 'var(--yuzu-green-soft)', fg: 'var(--yuzu-green)' },
-            { name: 'Case #3', v: 'WA', time: '15ms', bg: 'var(--yuzu-red-soft)', fg: 'var(--yuzu-red)' },
+            { name: pick('Case #1', 'ケース #1'), v: 'AC', time: '12ms', bg: 'var(--yuzu-green-soft)', fg: 'var(--yuzu-green)' },
+            { name: pick('Case #2', 'ケース #2'), v: 'AC', time: '14ms', bg: 'var(--yuzu-green-soft)', fg: 'var(--yuzu-green)' },
+            { name: pick('Case #3', 'ケース #3'), v: 'WA', time: '15ms', bg: 'var(--yuzu-red-soft)', fg: 'var(--yuzu-red)' },
           ].map((r) => (
             <div
               key={r.name}
@@ -455,10 +459,10 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             className="px-3 py-1 font-display font-bold text-sm tracking-wide border rounded-[4px]"
             style={{ backgroundColor: 'var(--yuzu-green-soft)', borderColor: 'var(--yuzu-green)', color: 'var(--yuzu-green)' }}
           >
-            AC · Accepted
+            {pick('AC · Accepted', 'AC · 正解')}
           </div>
           <div className="font-mono text-[9px] tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>
-            3 / 3 Passed · Max 14ms
+            {pick('3 / 3 Passed · Max 14ms', '3 / 3 通過 · 最大 14ms')}
           </div>
         </div>
       );
@@ -467,12 +471,12 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-1.5 grid grid-cols-2 gap-1 font-mono text-[8.5px]">
           <div className="p-1.5 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
-            <div className="text-[8px] font-sans mb-1" style={{ color: 'var(--yuzu-text-subtle)' }}>Expected</div>
+            <div className="text-[8px] font-sans mb-1" style={{ color: 'var(--yuzu-text-subtle)' }}>{pick('Expected', '期待出力')}</div>
             <div>42</div>
             <div style={{ backgroundColor: 'var(--yuzu-green-soft)', color: 'var(--yuzu-green)' }}>19</div>
           </div>
           <div className="p-1.5 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
-            <div className="text-[8px] font-sans mb-1" style={{ color: 'var(--yuzu-text-subtle)' }}>Actual</div>
+            <div className="text-[8px] font-sans mb-1" style={{ color: 'var(--yuzu-text-subtle)' }}>{pick('Actual', '実出力')}</div>
             <div>42</div>
             <div style={{ backgroundColor: 'var(--yuzu-red-soft)', color: 'var(--yuzu-red)' }}>20</div>
           </div>
@@ -484,10 +488,10 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
         <div className="flex-1 p-2 flex flex-col gap-1.5 text-[9px]">
           <div className="flex items-center justify-between">
             <span className="px-1.5 py-0.5 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
-              Array (N=6)
+              {pick('Array (N=6)', '配列 (N=6)')}
             </span>
             <span className="px-1.5 py-0.5 font-semibold rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)', fontSize: 8 }}>
-              Generate
+              {pick('Generate', '生成')}
             </span>
           </div>
           <div className="flex-1 p-1.5 border font-mono text-[8.5px] rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}>
@@ -508,7 +512,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             <div className="h-full w-2/5" style={{ backgroundColor: 'var(--yuzu-accent)' }} />
           </div>
           <div className="px-2 py-1 border font-mono text-[8.5px] rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}>
-            All 42 trials matched so far
+            {pick('All 42 trials matched so far', 'これまで 42 回の試行がすべて一致')}
           </div>
         </div>
       );
@@ -537,7 +541,11 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col justify-between gap-1.5 text-[9px]">
           <div className="flex gap-1">
-            {['Explain', 'Debug', 'Optimize'].map((a) => (
+            {[
+              pick('Explain', '解説'),
+              pick('Debug', 'デバッグ'),
+              pick('Optimize', '最適化'),
+            ].map((a) => (
               <span
                 key={a}
                 className="px-1.5 py-0.5 border text-[8px] rounded-[3px]"
@@ -551,13 +559,16 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             className="p-1.5 border text-[8.5px] leading-snug rounded-[4px]"
             style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}
           >
-            Use <span className="font-mono" style={{ color: 'var(--yuzu-accent)' }}>long long</span> to avoid 32-bit overflow in prefix sums.
+            {pick(
+              <>Use <span className="font-mono" style={{ color: 'var(--yuzu-accent)' }}>long long</span> to avoid 32-bit overflow in prefix sums.</>,
+              <>累積和での 32bit オーバーフローを防ぐため <span className="font-mono" style={{ color: 'var(--yuzu-accent)' }}>long long</span> を使用してください。</>
+            )}
           </div>
           <div
             className="px-2 py-1 border text-[8.5px] rounded-[3px]"
             style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-subtle)' }}
           >
-            Ask about your C++ code...
+            {pick('Ask about your C++ code...', 'C++ コードについて質問...')}
           </div>
         </div>
       );
@@ -566,8 +577,10 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col gap-1 text-[9px]">
           <div className="flex items-center justify-between text-[8.5px]">
-            <span className="font-mono font-semibold" style={{ color: 'var(--yuzu-accent)' }}>branch: main</span>
-            <span style={{ color: 'var(--yuzu-text-muted)' }}>2 changes</span>
+            <span className="font-mono font-semibold" style={{ color: 'var(--yuzu-accent)' }}>
+              {pick('branch: main', 'ブランチ: main')}
+            </span>
+            <span style={{ color: 'var(--yuzu-text-muted)' }}>{pick('2 changes', '2 件の変更')}</span>
           </div>
           <div className="px-2 py-0.5 border font-mono text-[8.5px] flex items-center justify-between rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
             <span>main.cpp</span>
@@ -583,9 +596,9 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
     case 'notepad':
       return (
         <div className="flex-1 p-2 font-mono text-[9px] leading-relaxed" style={{ color: 'var(--yuzu-text-muted)' }}>
-          <div>- Edge case: N = 0 or 1</div>
-          <div>- Check 1e9+7 modulo wrap</div>
-          <div>- Complexity: O(N log N)</div>
+          <div>{pick('- Edge case: N = 0 or 1', '- コーナーケース: N = 0 または 1')}</div>
+          <div>{pick('- Check 1e9+7 modulo wrap', '- 1e9+7 の余り計算を確認')}</div>
+          <div>{pick('- Complexity: O(N log N)', '- 計算量: O(N log N)')}</div>
         </div>
       );
 
@@ -599,8 +612,8 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             <span>H1</span><span>B</span><span>I</span><span>`code`</span>
           </div>
           <div className="flex-1 p-2 font-mono text-[9px] space-y-0.5">
-            <div style={{ color: 'var(--yuzu-accent)' }}># Solution Idea</div>
-            <div style={{ color: 'var(--yuzu-text-muted)' }}>Sort intervals by end time.</div>
+            <div style={{ color: 'var(--yuzu-accent)' }}>{pick('# Solution Idea', '# 解法メモ')}</div>
+            <div style={{ color: 'var(--yuzu-text-muted)' }}>{pick('Sort intervals by end time.', '区間を終了時刻順にソート。')}</div>
           </div>
         </div>
       );
@@ -609,10 +622,13 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 space-y-1 text-[9px]">
           <div className="font-display font-bold text-[11px] border-b pb-0.5" style={{ borderColor: 'var(--yuzu-hairline)' }}>
-            Solution Idea
+            {pick('Solution Idea', '解法メモ')}
           </div>
           <div style={{ color: 'var(--yuzu-text-muted)' }}>
-            Sort intervals in <code className="px-1 rounded-[2px]" style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>O(N log N)</code>.
+            {pick(
+              <>Sort intervals in <code className="px-1 rounded-[2px]" style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>O(N log N)</code>.</>,
+              <>区間を <code className="px-1 rounded-[2px]" style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>O(N log N)</code> でソート。</>
+            )}
           </div>
         </div>
       );
@@ -621,16 +637,16 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col gap-1 text-[9px]">
           <div className="flex items-center justify-between text-[8px] tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>
-            <span>Progress</span>
+            <span>{pick('Progress', '進捗')}</span>
             <span>2 / 3</span>
           </div>
           <div className="flex items-center gap-1.5 line-through opacity-60">
             <span className="w-2.5 h-2.5 inline-block rounded-[2px]" style={{ backgroundColor: 'var(--yuzu-accent)' }} />
-            <span>Parse input bounds</span>
+            <span>{pick('Parse input bounds', '入力制約のチェック')}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 inline-block border rounded-[2px]" style={{ borderColor: 'var(--yuzu-border-strong)' }} />
-            <span>Run stress test</span>
+            <span>{pick('Run stress test', 'ストレステストを実行')}</span>
           </div>
         </div>
       );
@@ -639,13 +655,16 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col gap-1 text-[9px]">
           <div className="font-semibold text-[8.5px]" style={{ color: 'var(--yuzu-accent)' }}>
-            Topic: Graph Theory
+            {pick('Topic: Graph Theory', 'トピック: グラフ理論')}
           </div>
           <div
             className="flex-1 p-1.5 border rounded-[3px] text-[8.5px] leading-snug"
             style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}
           >
-            0-1 BFS uses a deque to compute shortest paths in O(V + E).
+            {pick(
+              '0-1 BFS uses a deque to compute shortest paths in O(V + E).',
+              '0-1 BFS は deque を使って最短経路を O(V + E) で計算します。'
+            )}
           </div>
         </div>
       );
@@ -669,10 +688,10 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 grid grid-cols-2 gap-1.5 text-[8.5px]">
           {[
-            { k: 'Chars', v: '412' },
-            { k: 'Words', v: '68' },
-            { k: 'Lines', v: '24' },
-            { k: 'Bytes', v: '412 B' },
+            { k: pick('Chars', '文字数'), v: '412' },
+            { k: pick('Words', '単語数'), v: '68' },
+            { k: pick('Lines', '行数'), v: '24' },
+            { k: pick('Bytes', 'バイト'), v: '412 B' },
           ].map((m) => (
             <div key={m.k} className="px-2 py-1 border flex items-center justify-between rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
               <span style={{ color: 'var(--yuzu-text-muted)' }}>{m.k}</span>
@@ -725,11 +744,11 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col gap-1.5 text-[9px]">
           <div className="px-2 py-1 border flex items-center justify-between rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
-            <span>Target: Code Editor</span>
-            <span style={{ color: 'var(--yuzu-accent)' }}>Edit</span>
+            <span>{pick('Target: Code Editor', '対象: コードエディタ')}</span>
+            <span style={{ color: 'var(--yuzu-accent)' }}>{pick('Edit', '編集')}</span>
           </div>
           <div className="flex items-center justify-between text-[8.5px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-            <span>Header · Opacity</span>
+            <span>{pick('Header · Opacity', 'ヘッダー · 不透明度')}</span>
             <span className="font-mono tabular-nums">100%</span>
           </div>
         </div>
@@ -748,7 +767,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             ))}
           </div>
           <div className="text-[8.5px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-            Border 1px · Radius 0px · Shadow None
+            {pick('Border 1px · Radius 0px · Shadow None', '枠線 1px · 角丸 0px · 影 なし')}
           </div>
         </div>
       );
@@ -757,15 +776,15 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col justify-between text-[9px]">
           <div className="flex items-center justify-between tabular-nums">
-            <span style={{ color: 'var(--yuzu-text-muted)' }}>Grid Gap</span>
+            <span style={{ color: 'var(--yuzu-text-muted)' }}>{pick('Grid Gap', 'グリッド間隔')}</span>
             <span className="font-mono">0px</span>
           </div>
           <div className="flex items-center justify-between tabular-nums">
-            <span style={{ color: 'var(--yuzu-text-muted)' }}>Row Height</span>
+            <span style={{ color: 'var(--yuzu-text-muted)' }}>{pick('Row Height', '行の高さ')}</span>
             <span className="font-mono">64px</span>
           </div>
           <div className="px-2 py-0.5 text-center font-semibold rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)', fontSize: 8.5 }}>
-            Pack Panels Tightly
+            {pick('Pack Panels Tightly', 'パネルを詰めて整列')}
           </div>
         </div>
       );
@@ -774,9 +793,9 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col gap-1 text-[9px]">
           {[
-            { title: 'Code Editor', span: '12×12' },
-            { title: 'File Explorer', span: '6×10' },
-            { title: 'Terminal', span: '12×6' },
+            { title: pick('Code Editor', 'コードエディタ'), span: '12×12' },
+            { title: pick('File Explorer', 'ファイルエクスプローラー'), span: '6×10' },
+            { title: pick('Terminal', 'ターミナル'), span: '12×6' },
           ].map((p) => (
             <div key={p.title} className="px-2 py-0.5 border flex items-center justify-between rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
               <span className="truncate font-medium">{p.title}</span>
@@ -804,11 +823,11 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
               strokeWidth="1.8"
             />
             <rect x="6" y="10" width="60" height="28" rx="4" fill="var(--yuzu-surface)" stroke="var(--yuzu-border-strong)" />
-            <text x="36" y="27" textAnchor="middle" fontSize="8" fill="var(--yuzu-text)">Editor</text>
+            <text x="36" y="27" textAnchor="middle" fontSize="8" fill="var(--yuzu-text)">{pick('Editor', 'エディタ')}</text>
             <rect x="108" y="32" width="52" height="28" rx="4" fill="var(--yuzu-surface)" stroke="var(--yuzu-accent)" />
-            <text x="134" y="49" textAnchor="middle" fontSize="8" fill="var(--yuzu-text)">Filter</text>
+            <text x="134" y="49" textAnchor="middle" fontSize="8" fill="var(--yuzu-text)">{pick('Filter', 'フィルタ')}</text>
             <rect x="176" y="14" width="40" height="28" rx="4" fill="var(--yuzu-surface)" stroke="var(--yuzu-green)" />
-            <text x="196" y="31" textAnchor="middle" fontSize="8" fill="var(--yuzu-text)">Term</text>
+            <text x="196" y="31" textAnchor="middle" fontSize="8" fill="var(--yuzu-text)">{pick('Term', '端末')}</text>
           </svg>
         </div>
       );
@@ -820,14 +839,16 @@ export function WidgetPanelReplica({
   height = 136,
   interactiveDragPreview = false,
 }: WidgetPanelReplicaProps) {
+  const { lang, pick } = useI18n();
+  const localizedItem = getLocalizedCatalogItem(item.type, lang);
   return (
     <PanelChromeShell
-      title={item.name}
-      icon={item.icon}
+      title={localizedItem.name}
+      icon={localizedItem.icon}
       height={height}
       interactiveDragPreview={interactiveDragPreview}
     >
-      {renderBuiltInBody(item.type)}
+      {renderBuiltInBody(item.type, pick)}
     </PanelChromeShell>
   );
 }
@@ -837,6 +858,7 @@ export function CustomWidgetPanelReplica({
   height = 136,
   interactiveDragPreview = false,
 }: CustomWidgetPanelReplicaProps) {
+  const { pick } = useI18n();
   return (
     <PanelChromeShell
       title={def.name}
@@ -848,11 +870,11 @@ export function CustomWidgetPanelReplica({
         <div className="flex-1 p-2 flex flex-col gap-1 text-[9px]">
           <div className="flex items-center gap-1.5 line-through opacity-60">
             <span className="w-2.5 h-2.5 inline-block rounded-[2px]" style={{ backgroundColor: 'var(--yuzu-accent)' }} />
-            <span>Initial item checked</span>
+            <span>{pick('Initial item checked', '完了済みの初期項目')}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 inline-block border rounded-[2px]" style={{ borderColor: 'var(--yuzu-border-strong)' }} />
-            <span>Add checklist item...</span>
+            <span>{pick('Add checklist item...', 'チェックリスト項目を追加...')}</span>
           </div>
         </div>
       ) : def.template === 'snippet-pad' ? (
@@ -861,16 +883,16 @@ export function CustomWidgetPanelReplica({
             className="px-2 py-0.5 border-b flex items-center justify-between text-[8px]"
             style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)' }}
           >
-            <span style={{ color: 'var(--yuzu-text-muted)' }}>Snippet Pad</span>
-            <span className="font-semibold" style={{ color: 'var(--yuzu-accent)' }}>Insert</span>
+            <span style={{ color: 'var(--yuzu-text-muted)' }}>{pick('Snippet Pad', 'スニペットパッド')}</span>
+            <span className="font-semibold" style={{ color: 'var(--yuzu-accent)' }}>{pick('Insert', '挿入')}</span>
           </div>
           <div className="flex-1 p-2 font-mono text-[8.5px] leading-snug overflow-hidden" style={{ color: 'var(--yuzu-text-muted)' }}>
-            {def.defaultContent || 'using ll = long long;\n// Ready to insert'}
+            {def.defaultContent || pick('using ll = long long;\n// Ready to insert', 'using ll = long long;\n// 挿入準備完了')}
           </div>
         </div>
       ) : (
         <div className="flex-1 p-2 font-mono text-[9px] leading-relaxed overflow-hidden" style={{ color: 'var(--yuzu-text-muted)' }}>
-          {def.defaultContent || 'Custom interactive workspace note...'}
+          {def.defaultContent || pick('Custom interactive workspace note...', 'カスタムインタラクティブメモ...')}
         </div>
       )}
     </PanelChromeShell>

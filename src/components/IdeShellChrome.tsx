@@ -137,20 +137,8 @@ export function IdeTopBar({
         color: 'var(--yuzu-text)',
       }}
     >
-      {/* Left Zone: Home, Brand, Project Switcher & Active File Breadcrumb */}
+      {/* Left Zone: Brand, Project Switcher & Active File Breadcrumb */}
       <div className="flex items-center gap-1.5 min-w-0">
-        <Tooltip content="Back to Home" side="bottom">
-          <button
-            type="button"
-            onClick={onGoHome}
-            aria-label="Back to Home"
-            className="p-1.5 hover:bg-[var(--yuzu-hover-tint)] cursor-pointer shrink-0"
-            style={{ color: 'var(--yuzu-text-muted)' }}
-          >
-            <Home className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-          </button>
-        </Tooltip>
-
         <div className="inline-flex items-center shrink-0">
           <img
             src="/assets/aistudio/yuzucode-logo__1__20246843.png"
@@ -246,7 +234,7 @@ export function IdeTopBar({
               size="xs"
               variant="danger"
               onClick={onStopExecution}
-              title="Stop Active Execution"
+              title="Stop"
             >
               <Square className="w-3 h-3 fill-current" aria-hidden="true" />
               <span>Stop ({executionPhase})</span>
@@ -257,7 +245,7 @@ export function IdeTopBar({
                 size="xs"
                 variant="ghost"
                 onClick={onCompileOnly}
-                title={`Compile Only (${settings.shortcuts['compile-active']})`}
+                title={`Build (${settings.shortcuts['compile-active']})`}
                 className="hidden md:inline-flex"
               >
                 <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
@@ -267,7 +255,7 @@ export function IdeTopBar({
                 size="xs"
                 variant="primary"
                 onClick={onRunActive}
-                title={`Run Active File (${settings.shortcuts['run-active']})`}
+                title={`Run (${settings.shortcuts['run-active']})`}
               >
                 <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                 <span>Run</span>
@@ -326,7 +314,7 @@ export function IdeTopBar({
           size="xs"
           variant="ghost"
           onClick={onOpenWidgetStore}
-          title={`Widget Store (${settings.shortcuts['open-widget-store']})`}
+          title={`Widgets (${settings.shortcuts['open-widget-store']})`}
         >
           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
           <span className="hidden sm:inline">Widgets</span>
@@ -337,7 +325,7 @@ export function IdeTopBar({
           variant="ghost"
           active={showConnectionEditor}
           onClick={onOpenConnectionEditor}
-          title="Toggle Widget Connection Studio (Workflow & Data Wiring)"
+          title="Widget Connection Studio"
         >
           <Workflow className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
           <span className="hidden sm:inline">Connections</span>
@@ -346,7 +334,7 @@ export function IdeTopBar({
         {onToggleBottomPanel && (
           <IconButton
             label={bottomPanelOpen ? 'Hide Bottom Panel' : 'Show Bottom Panel'}
-            title={`${bottomPanelOpen ? 'Hide' : 'Show'} Bottom Panel (Ctrl+J)`}
+            title={`${bottomPanelOpen ? 'Hide Bottom Panel' : 'Show Bottom Panel'} (Ctrl+J)`}
             active={bottomPanelOpen}
             onClick={onToggleBottomPanel}
           >
@@ -368,7 +356,7 @@ export function IdeTopBar({
         </IconButton>
 
         <IconButton
-          label="Open Settings"
+          label="Settings"
           title={`Settings (${settings.shortcuts['toggle-settings']})`}
           onClick={onOpenSettings}
         >
@@ -557,15 +545,16 @@ export function ActivityBarAndSidePanel({
         >
           <div className="flex flex-col items-center gap-1 w-full px-1.5">
             {ACTIVITY_ITEMS.filter((item) => item.id !== 'theme-store' && item.id !== 'settings').map((item) => {
+              const itemLabel = item.label;
               const isActive =
                 item.id === 'connections'
                   ? showConnectionEditor
                   : !item.isAction && settings.sidePanelOpen && settings.activeActivitySection === item.id;
               return (
-                <Tooltip key={item.id} content={item.label} side="right">
+                <Tooltip key={item.id} content={itemLabel} side="right">
                   <button
                     type="button"
-                    aria-label={item.label}
+                    aria-label={itemLabel}
                     aria-pressed={item.id === 'connections' || !item.isAction ? isActive : undefined}
                     onClick={() => handleSelectActivity(item.id)}
                     className="w-9 h-9 flex items-center justify-center relative cursor-pointer hover:bg-[var(--yuzu-hover-tint)]"
@@ -598,12 +587,13 @@ export function ActivityBarAndSidePanel({
 
           <div className="mt-auto flex flex-col items-center gap-1 w-full px-1.5 pt-2 border-t" style={{ borderColor: 'var(--yuzu-hairline)' }}>
             {ACTIVITY_ITEMS.filter((item) => item.id === 'theme-store' || item.id === 'settings').map((item) => {
+              const itemLabel = item.label;
               const isActive = !item.isAction && settings.sidePanelOpen && settings.activeActivitySection === item.id;
               return (
-                <Tooltip key={item.id} content={item.label} side="right">
+                <Tooltip key={item.id} content={itemLabel} side="right">
                   <button
                     type="button"
-                    aria-label={item.label}
+                    aria-label={itemLabel}
                     aria-pressed={item.isAction ? undefined : isActive}
                     onClick={() => handleSelectActivity(item.id)}
                     className="w-9 h-9 flex items-center justify-center relative cursor-pointer hover:bg-[var(--yuzu-hover-tint)]"
@@ -991,7 +981,7 @@ export function IdeStatusBar({
           type="button"
           onClick={onOpenWidgetsPanel}
           className="px-1.5 py-0.5 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer"
-          title="Open Widgets Panel"
+          title="Widgets"
         >
           {Object.keys(project.workspace.widgets).length} widget(s)
         </button>
@@ -1054,12 +1044,12 @@ export function IdeStatusBar({
           type="button"
           onClick={onOpenThemeStore}
           className="px-1.5 py-0.5 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer"
-          title="Open Theme Store"
+          title="Theme Store"
         >
           {activeTheme.name}
         </button>
         <span className="pl-1">
-          {saveStatus === 'saving' ? 'Saving' : saveStatus === 'error' ? 'Save Error' : 'Synced'}
+          {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'error' ? 'Save Error' : 'Synced'}
         </span>
       </div>
     </footer>

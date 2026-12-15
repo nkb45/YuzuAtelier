@@ -7,6 +7,12 @@ import fs from 'fs';
 import http from 'node:http';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import {
+  extractAojProblemId,
+  extractSamplesFromHtml,
+  ParsedSampleCase,
+  validateSampleSourceUrl,
+} from './src/utils/sampleParser';
 
 dotenv.config();
 
@@ -17,7 +23,90 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const ONLINECOMPILER_API_URL = (process.env.ONLINECOMPILER_API_URL || 'https://api.onlinecompiler.io').replace(/\/+$/, '');
 const ONLINECOMPILER_API_KEY = (process.env.ONLINECOMPILER_API_KEY || '').trim();
-const AI_MODEL = 'gemini-3.5-flash-lite';
+const DEFAULT_AI_MODEL = 'gemini-3.5-flash-lite';
+const ALLOWED_AI_MODELS = new Set([
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemma-4-31b-it',
+  'gemma-4-26b-a4b-it',
+]);
+
+function resolveAiModel(rawModel: unknown): string {
+  if (typeof rawModel === 'string' && ALLOWED_AI_MODELS.has(rawModel.trim())) {
+    return rawModel.trim();
+  }
+  return DEFAULT_AI_MODEL;
+}
+
+function extractJsonObject(rawText: string): Record<string, unknown> | null {
+  const trimmed = rawText.trim();
+  if (!trimmed) return null;
+  const candidates = [trimmed];
+  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fencedMatch && fencedMatch[1]) {
+    candidates.push(fencedMatch[1].trim());
+  }
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
+  }
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+  return null;
+}
+
+async function generateStructuredJson(
+  ai: GoogleGenAI,
+  requestedModel: string,
+  prompt: string
+): Promise<{ text: string; modelUsed: string }> {
+  const candidates =
+    requestedModel === 'gemini-3.1-flash-lite'
+      ? ['gemini-3.1-flash-lite', 'gemini-3.1-flash-lite-preview']
+      : [requestedModel];
+
+  let lastErr: unknown;
+  for (const modelCandidate of candidates) {
+    try {
+      const response = await ai.models.generateContent({
+        model: modelCandidate,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+        },
+      });
+      return { text: response.text || '', modelUsed: modelCandidate };
+    } catch (err: unknown) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isJsonModeUnsupported =
+        /json mode|response_mime_type|responsemimetype|mime_type|not enabled/i.test(msg);
+      if (isJsonModeUnsupported) {
+        const plainResponse = await ai.models.generateContent({
+          model: modelCandidate,
+          contents: prompt,
+        });
+        return { text: plainResponse.text || '', modelUsed: modelCandidate };
+      }
+      const isNotFound = /404|not_found|not found|is not supported for generatecontent/i.test(msg);
+      if (isNotFound && modelCandidate !== candidates[candidates.length - 1]) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Gemini AI request failed.');
+}
+
 const GIT_SANDBOX_ROOT = path.resolve('/tmp', 'yuzucode-git');
 
 function getAiClient(): GoogleGenAI | null {
@@ -561,7 +650,8 @@ async function createServer() {
   app.get('/api/ai/status', (_req: Request, res: Response) => {
     res.json({
       configured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()),
-      model: AI_MODEL,
+      model: DEFAULT_AI_MODEL,
+      models: Array.from(ALLOWED_AI_MODELS),
     });
   });
 
@@ -576,6 +666,7 @@ async function createServer() {
     }
 
     const body = (req.body || {}) as Record<string, unknown>;
+    const selectedModel = resolveAiModel(body.model);
     const action = typeof body.action === 'string' ? body.action : 'chat';
     const userPrompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 4000) : '';
     const fileName = typeof body.fileName === 'string' ? body.fileName.slice(0, 120) : 'main.cpp';
@@ -618,23 +709,17 @@ async function createServer() {
       .join('\n\n');
 
     try {
-      const response = await ai.models.generateContent({
-        model: AI_MODEL,
-        contents: fullPrompt,
-        config: {
-          responseMimeType: 'application/json',
-        },
-      });
-      const text = response.text || '';
-      try {
-        const parsed = JSON.parse(text) as Record<string, unknown>;
+      const { text, modelUsed } = await generateStructuredJson(ai, selectedModel, fullPrompt);
+      const parsed = extractJsonObject(text);
+      if (parsed) {
         res.json({
           reply: typeof parsed.reply === 'string' ? parsed.reply : text,
           proposedCode: typeof parsed.proposedCode === 'string' ? parsed.proposedCode : undefined,
           reviewIssues: Array.isArray(parsed.reviewIssues) ? parsed.reviewIssues : undefined,
+          model: modelUsed,
         });
-      } catch {
-        res.json({ reply: text });
+      } else {
+        res.json({ reply: text, model: modelUsed });
       }
     } catch (err: unknown) {
       res.status(502).json({
@@ -655,6 +740,7 @@ async function createServer() {
     }
 
     const body = (req.body || {}) as Record<string, unknown>;
+    const selectedModel = resolveAiModel(body.model);
     const goal = typeof body.goal === 'string' ? body.goal.trim().slice(0, 500) : '';
     const availableWidgets = Array.isArray(body.availableWidgets)
       ? body.availableWidgets
@@ -690,14 +776,8 @@ Return strictly JSON:
 Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non-overlapping tight panels.`;
 
     try {
-      const response = await ai.models.generateContent({
-        model: AI_MODEL,
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-        },
-      });
-      const parsed = JSON.parse(response.text || '{}') as Record<string, unknown>;
+      const { text, modelUsed } = await generateStructuredJson(ai, selectedModel, prompt);
+      const parsed = extractJsonObject(text) || {};
       const rawPanels = Array.isArray(parsed.panels) ? parsed.panels : [];
       const validatedPanels = rawPanels
         .map((p) => {
@@ -727,6 +807,7 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
         layoutName: typeof parsed.layoutName === 'string' ? parsed.layoutName.slice(0, 48) : 'AI Workspace Layout',
         explanation: typeof parsed.explanation === 'string' ? parsed.explanation.slice(0, 300) : '',
         panels: validatedPanels,
+        model: modelUsed,
       });
     } catch (err: unknown) {
       res.status(502).json({
@@ -1083,6 +1164,197 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
 
   app.post('/api/judge0/run', (req, res) => {
     void handleCompilerRequest(req, res, false);
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Competitive Programming Problem URL Sample Fetcher               */
+  /* ---------------------------------------------------------------- */
+
+  const MAX_SAMPLE_FETCH_BYTES = 2 * 1024 * 1024;
+
+  async function fetchAllowlistedUrlWithTimeout(
+    initialUrl: URL,
+    acceptHeader: string
+  ): Promise<{ ok: true; status: number; text: string; finalUrl: URL } | { ok: false; status: number; message: string }> {
+    let currentUrl = initialUrl;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+
+    try {
+      for (let hop = 0; hop < 4; hop += 1) {
+        const res = await fetch(currentUrl.toString(), {
+          method: 'GET',
+          redirect: 'manual',
+          signal: controller.signal,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; YuzuCode-SampleFetcher/1.0)',
+            Accept: acceptHeader,
+            'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8',
+          },
+        });
+
+        if (res.status >= 300 && res.status < 400) {
+          const location = res.headers.get('location');
+          if (!location) {
+            return { ok: false, status: 502, message: 'Redirect response had no destination.' };
+          }
+          let resolvedTarget: string;
+          try {
+            resolvedTarget = new URL(location, currentUrl).toString();
+          } catch {
+            return { ok: false, status: 502, message: 'Invalid redirect destination.' };
+          }
+          const checkRedirect = validateSampleSourceUrl(resolvedTarget);
+          if (!checkRedirect.ok) {
+            return { ok: false, status: 400, message: `Redirect blocked: ${checkRedirect.error}` };
+          }
+          currentUrl = checkRedirect.url;
+          continue;
+        }
+
+        const contentLen = Number(res.headers.get('content-length') || '0');
+        if (Number.isFinite(contentLen) && contentLen > MAX_SAMPLE_FETCH_BYTES) {
+          return { ok: false, status: 413, message: 'Problem page exceeds 2 MB size limit.' };
+        }
+
+        const rawText = await res.text();
+        if (Buffer.byteLength(rawText, 'utf8') > MAX_SAMPLE_FETCH_BYTES) {
+          return { ok: false, status: 413, message: 'Problem page exceeds 2 MB size limit.' };
+        }
+
+        return { ok: true, status: res.status, text: rawText, finalUrl: currentUrl };
+      }
+
+      return { ok: false, status: 502, message: 'Too many redirects while fetching problem URL.' };
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return { ok: false, status: 504, message: 'Timed out while fetching the problem page.' };
+      }
+      return {
+        ok: false,
+        status: 502,
+        message: err instanceof Error ? err.message : 'Failed to fetch problem URL.',
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  app.post('/api/samples/fetch', async (req: Request, res: Response) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawUrl = typeof body.url === 'string' ? body.url : '';
+    const lang = body.lang === 'ja' ? 'ja' : 'en';
+    const namePrefix = lang === 'ja' ? 'サンプル' : 'Sample';
+
+    const urlCheck = validateSampleSourceUrl(rawUrl);
+    if (!urlCheck.ok) {
+      res.status(400).json({ errorType: 'invalid_url', message: urlCheck.error });
+      return;
+    }
+
+    if (urlCheck.provider === 'aoj') {
+      const problemId = extractAojProblemId(urlCheck.url);
+      if (!problemId) {
+        res.status(400).json({
+          errorType: 'invalid_url',
+          message: 'Could not determine AOJ problem ID from the provided URL.',
+        });
+        return;
+      }
+
+      const apiUrl = new URL(`https://judgeapi.u-aizu.ac.jp/testcases/samples/${encodeURIComponent(problemId)}`);
+      const apiOutcome = await fetchAllowlistedUrlWithTimeout(apiUrl, 'application/json');
+      if (!apiOutcome.ok) {
+        res.status(apiOutcome.status).json({ errorType: 'fetch_failed', message: apiOutcome.message });
+        return;
+      }
+      if (apiOutcome.status >= 400) {
+        res.status(422).json({
+          errorType: 'no_samples_found',
+          message: `AOJ returned HTTP ${apiOutcome.status} for problem "${problemId}".`,
+        });
+        return;
+      }
+
+      try {
+        const parsedJson = JSON.parse(apiOutcome.text) as Array<{
+          serial?: number;
+          in?: string;
+          out?: string;
+        }>;
+        const cases: ParsedSampleCase[] = Array.isArray(parsedJson)
+          ? parsedJson
+              .filter((row) => row && typeof row === 'object' && (typeof row.in === 'string' || typeof row.out === 'string'))
+              .map((row, idx) => ({
+                name: `${namePrefix} ${typeof row.serial === 'number' ? row.serial : idx + 1}`,
+                input: String(row.in ?? '').replace(/\r\n?/g, '\n').replace(/\n+$/, ''),
+                expectedOutput: String(row.out ?? '').replace(/\r\n?/g, '\n').replace(/\n+$/, ''),
+              }))
+          : [];
+        if (cases.length === 0) {
+          res.status(422).json({
+            errorType: 'no_samples_found',
+            message: `No sample test cases found for AOJ problem "${problemId}".`,
+          });
+          return;
+        }
+        res.json({ provider: 'aoj', title: `AOJ ${problemId}`, cases });
+        return;
+      } catch {
+        res.status(502).json({ errorType: 'parse_failed', message: 'Invalid JSON response from AOJ API.' });
+        return;
+      }
+    }
+
+    const htmlOutcome = await fetchAllowlistedUrlWithTimeout(
+      urlCheck.url,
+      'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+    );
+    if (!htmlOutcome.ok) {
+      res.status(htmlOutcome.status).json({ errorType: 'fetch_failed', message: htmlOutcome.message });
+      return;
+    }
+
+    const looksBlocked =
+      htmlOutcome.status === 403 ||
+      htmlOutcome.status === 429 ||
+      /cf-browser-verification|Just a moment\.\.\.|challenge-platform/i.test(htmlOutcome.text);
+    if (looksBlocked) {
+      res.status(422).json({
+        errorType: 'blocked_by_site',
+        message:
+          'The target site blocked automated fetching (e.g., anti-bot protection or rate limit). Please copy and paste the sample text directly into the box below.',
+      });
+      return;
+    }
+
+    if (htmlOutcome.status >= 400) {
+      res.status(422).json({
+        errorType: 'fetch_failed',
+        message: `Target site returned HTTP ${htmlOutcome.status}. Make sure the problem page is public (not an active private contest).`,
+      });
+      return;
+    }
+
+    const extracted = extractSamplesFromHtml(htmlOutcome.text, {
+      namePrefix,
+      preferLang: lang,
+    });
+
+    if (extracted.cases.length === 0) {
+      res.status(422).json({
+        errorType: 'no_samples_found',
+        message:
+          'Could not detect sample cases from this page (it may require login or use an unsupported layout). Copy and paste the sample text below instead.',
+      });
+      return;
+    }
+
+    res.json({
+      provider: urlCheck.provider,
+      title: extracted.title,
+      cases: extracted.cases,
+    });
   });
 
   if (process.env.NODE_ENV !== 'production') {

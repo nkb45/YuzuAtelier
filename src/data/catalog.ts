@@ -1,4 +1,38 @@
-import { CodeSnippet, WidgetCategory, WidgetTypeId } from '../types';
+import { AiModelId, CodeSnippet, UiLanguage, WidgetCategory, WidgetTypeId } from '../types';
+
+export interface AiModelOption {
+  id: AiModelId;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const AI_MODEL_OPTIONS: AiModelOption[] = [
+  {
+    id: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash-Lite',
+    shortLabel: '3.5 Flash-Lite',
+    description: 'Fast & lightweight Gemini 3.5 model (default).',
+  },
+  {
+    id: 'gemini-3.1-flash-lite',
+    label: 'Gemini 3.1 Flash-Lite',
+    shortLabel: '3.1 Flash-Lite',
+    description: 'Low-latency Gemini 3.1 Flash-Lite model.',
+  },
+  {
+    id: 'gemma-4-31b-it',
+    label: 'Gemma 4 (31B)',
+    shortLabel: 'Gemma 4 31B',
+    description: 'Open-weight Gemma 4 31B instruction-tuned model.',
+  },
+  {
+    id: 'gemma-4-26b-a4b-it',
+    label: 'Gemma 4 (26B A4B)',
+    shortLabel: 'Gemma 4 26B',
+    description: 'Open-weight Gemma 4 26B Mixture-of-Experts model.',
+  },
+];
 
 export interface WidgetCatalogItem {
   type: WidgetTypeId;
@@ -701,4 +735,345 @@ export function getCatalogItem(type: WidgetTypeId): WidgetCatalogItem {
     };
   }
   return WIDGET_CATALOG.find((w) => w.type === type) || WIDGET_CATALOG[0];
+}
+
+export const WIDGET_CATEGORY_JA: Record<WidgetCategory, string> = {
+  'Editor & Code': 'エディタ・コード',
+  'Execution & Development': '実行・開発',
+  'Competitive Programming': '競技プログラミング',
+  'AI & Git': 'AI・Git',
+  'Notes & Documents': 'ノート・ドキュメント',
+  Utilities: 'ユーティリティ',
+  'Widget Management': 'ウィジェット管理',
+  Favorites: 'お気に入り',
+};
+
+export function getLocalizedCategoryLabel(category: WidgetCategory, lang: UiLanguage): string {
+  return lang === 'ja' ? WIDGET_CATEGORY_JA[category] || category : category;
+}
+
+export const AI_MODEL_JA: Record<AiModelId, { description: string }> = {
+  'gemini-3.5-flash-lite': {
+    description: '高速で軽量な Gemini 3.5 モデル（デフォルト）。',
+  },
+  'gemini-3.1-flash-lite': {
+    description: '低遅延な Gemini 3.1 Flash-Lite モデル。',
+  },
+  'gemma-4-31b-it': {
+    description: 'オープンウェイトの Gemma 4 31B 指示チューニングモデル。',
+  },
+  'gemma-4-26b-a4b-it': {
+    description: 'オープンウェイトの Gemma 4 26B Mixture-of-Experts モデル。',
+  },
+};
+
+export function getLocalizedAiModel(opt: AiModelOption, lang: UiLanguage): AiModelOption {
+  if (lang !== 'ja') return opt;
+  const ja = AI_MODEL_JA[opt.id];
+  return ja ? { ...opt, description: ja.description } : opt;
+}
+
+export const WIDGET_CATALOG_JA: Record<
+  WidgetTypeId,
+  { name: string; description: string; previewHighlights: string[] }
+> = {
+  'code-editor': {
+    name: 'コードエディタ',
+    description: 'タブ、折りたたみ、検索/置換、補完、ミニマップを備えた CodeMirror 6 ベースの C++ エディタ。',
+    previewHighlights: ['C++17/20/23 シンタックスハイライト', 'マルチファイルタブ・分割表示', '検索/置換 & AI に送信'],
+  },
+  'file-explorer': {
+    name: 'ファイルエクスプローラー',
+    description: 'プロジェクトファイルの追加、名前変更、削除、並び替え、エディタ起動を管理します。',
+    previewHighlights: ['単一/マルチファイル構成', '名前順・更新日時順で並び替え', '任意のエディタで開く'],
+  },
+  'global-search': {
+    name: 'プロジェクト全体検索',
+    description: '大文字小文字区別や正規表現フィルタを使ってプロジェクト内の全ファイルを横断検索します。',
+    previewHighlights: ['正規表現・大文字小文字区別検索', 'ファイル別の一致行表示', 'クリックで行へジャンプ'],
+  },
+  'code-outline': {
+    name: 'コードアウトライン',
+    description: '開いているファイル内の名前空間、構造体、クラス、関数の構造をリアルタイム表示します。',
+    previewHighlights: ['関数・構造体・クラス一覧', 'リアルタイム行番号表示', 'ワンクリックで定義へ移動'],
+  },
+  'diff-viewer': {
+    name: '差分ビューアー',
+    description: '任意の2つのプロジェクトファイルやバッファを並べて行単位の差分を比較します。',
+    previewHighlights: ['2画面の行単位 LCS 差分', '前/次の変更箇所へ移動', 'パッチ概要のコピー'],
+  },
+  'code-snippets': {
+    name: 'コードスニペット',
+    description: '再利用可能な C++ スニペットをカテゴリ・タグ付きで管理し、JSON 入出力にも対応します。',
+    previewHighlights: ['カテゴリ・タグ・お気に入り', 'エディタへワンクリック挿入', 'JSON 読み込み/書き出し'],
+  },
+  'algorithm-templates': {
+    name: 'アルゴリズムテンプレート',
+    description: 'エディタへの挿入や新規ファイル作成にすぐ使える厳選 C++ 競技プログラミングテンプレート集。',
+    previewHighlights: ['Segment Tree, Dijkstra, DSU', '高速入出力 & ModInt', '挿入・ファイル保存・コピー'],
+  },
+  terminal: {
+    name: 'ターミナル',
+    description: 'コード実行、ファイル操作、テスト実行、コンパイラ設定が行える YuzuCode CLI ターミナル。',
+    previewHighlights: ['yuzu run / build / test', 'インライン & 複数行 stdin', 'コマンド履歴ナビゲーション'],
+  },
+  'stdin-input': {
+    name: '標準入力 (Stdin)',
+    description: 'プログラム実行と同期する専用の複数行標準入力エディタ。',
+    previewHighlights: ['複数行入力バッファ', '実行間で入力を共有', 'サンプル貼り付け・クリア'],
+  },
+  'stdout-output': {
+    name: '標準出力 (Stdout)',
+    description: '実行直後のプログラムの標準出力、終了ステータス、エラーを表示します。',
+    previewHighlights: ['stdout / stderr のリアルタイム表示', '出力コピーボタン', '行数・バイト数表示'],
+  },
+  'compiler-settings': {
+    name: 'コンパイラ設定',
+    description: 'C++17/20/23 規格、最適化フラグ、警告オプション、実行制限を設定します。',
+    previewHighlights: ['C++17 / C++20 / C++23', 'コンパイルオプション (-O2, -Wall)', '制限時間・メモリ設定'],
+  },
+  'execution-history': {
+    name: '実行履歴',
+    description: '過去のコンパイル・実行記録や出力を確認し、ワンクリックで再実行できます。',
+    previewHighlights: ['時系列の実行ログ', 'stdout / stderr の詳細確認', 'ワンクリック再実行'],
+  },
+  'runtime-memory': {
+    name: '実行時間・メモリ',
+    description: '実行時間、消費メモリ量、終了コード、実行環境の制限値を確認します。',
+    previewHighlights: ['実行時間 (ms) と制限バー', '使用メモリ (KB) 計測', '終了コードとステータス'],
+  },
+  'debug-information': {
+    name: 'デバッグ情報',
+    description: '詳細なコンパイラ診断、標準エラー出力、使用フラグ、エラー種別を表示します。',
+    previewHighlights: ['詳細なコンパイラ診断ログ', 'stderr・終了コード確認', 'コンパイルフラグ監査'],
+  },
+  'test-case-manager': {
+    name: 'テストケース管理',
+    description: 'テストケースの作成、編集、JSON 入出力、一括実行を管理します。',
+    previewHighlights: ['全テストケース一括実行', 'JSON 読み込み・書き出し', 'ターミナル CLI と同期'],
+  },
+  'test-results': {
+    name: 'テスト結果',
+    description: '各ケースの判定結果 (AC/WA/TLE/RE/CE)、実行時間、メモリ、出力プレビューを一覧表示。',
+    previewHighlights: ['ケースごとの AC/WA/TLE/RE/CE', '実行時間とメモリ表示', 'クリックで差分を詳細確認'],
+  },
+  verdict: {
+    name: '総合判定 (Verdict)',
+    description: '実行した全テストケースの総合判定サマリーを一目で確認できます。',
+    previewHighlights: ['AC / WA / TLE / RE / CE', '正解ケース数の割合', '最大実行時間と最大メモリ'],
+  },
+  'output-diff': {
+    name: '出力差分比較',
+    description: '期待出力と実際の出力を行単位で比較し、不一致箇所をハイライト表示します。',
+    previewHighlights: ['行単位の比較表示', '空白・改行の不一致検出', '任意のテストケースを選択'],
+  },
+  'random-test': {
+    name: 'ランダムテスト生成',
+    description: '整数、配列、順列、木、文字列などのランダム入力を生成してそのまま実行できます。',
+    previewHighlights: ['制約の柔軟なカスタマイズ', '配列・木・グラフ・文字列', '標準入力へ送信または即実行'],
+  },
+  'stress-test': {
+    name: 'ストレステスト',
+    description: '作成したコードと愚直解 (Brute Force) の C++ コードをランダム入力で比較検証します。',
+    previewHighlights: ['解答コードと愚直解の比較', '反例入力の自動保存', '試行回数の設定'],
+  },
+  'problem-manager': {
+    name: '問題管理',
+    description: 'コンテストの複数問題を、専用ソースファイル・制限・メモ・テストケース付きで整理します。',
+    previewHighlights: ['問題の素早い切り替え', '問題ごとのコード・テスト管理', '問題別の TL / ML 設定'],
+  },
+  'ai-assistant': {
+    name: 'AI アシスタント',
+    description: 'コードの解説、デバッグ、生成、リファクタリング、レビュー、計算量解析、レイアウト提案を実行。',
+    previewHighlights: ['解説・デバッグ・レビュー・最適化', '選択範囲の送信 & 差分承認', 'AI レイアウト提案'],
+  },
+  'git-client': {
+    name: 'Git クライアント',
+    description: '変更ファイルの追跡、差分確認、ステージング、コミット、ブランチ切替、履歴確認を行います。',
+    previewHighlights: ['Git status・diff・stage 操作', 'コミット・ブランチ切り替え', '対話的なコミット履歴'],
+  },
+  notepad: {
+    name: 'メモ帳',
+    description: 'ウィジェットごとに独立して自動保存される軽量スクラッチパッド。',
+    previewHighlights: ['インスタンスごとに独立保存', 'IndexedDB へ自動保存', 'ワンクリック消去・コピー'],
+  },
+  'markdown-editor': {
+    name: 'Markdown エディタ',
+    description: '問題の考察メモやドキュメントを Markdown 形式で快適に記述できます。',
+    previewHighlights: ['Markdown プレビューと同期', '書式挿入ツールバー', '文字数・行数カウント'],
+  },
+  'markdown-preview': {
+    name: 'Markdown プレビュー',
+    description: 'プロジェクト内の Markdown メモをリアルタイムで整形表示します。',
+    previewHighlights: ['見出し・リスト・コードブロック', '数式・テーブル表示', 'エディタとリアルタイム連動'],
+  },
+  'todo-list': {
+    name: 'TODO リスト',
+    description: 'デバッグ作業、コーナーケースの確認、実装タスクを管理します。',
+    previewHighlights: ['タスクの追加・完了・削除', '達成率プログレスバー', '完了済みの一括削除'],
+  },
+  'study-notes': {
+    name: '学習ノート',
+    description: 'アルゴリズムの学習記録や計算量のまとめをトピック別に整理できます。',
+    previewHighlights: ['トピック別ノート管理', 'ノート内キーワード検索', 'プロジェクトごとに永続保存'],
+  },
+  calculator: {
+    name: '電卓',
+    description: '四則演算、ビット演算、剰余、べき乗などアルゴリズム計算用の数式を評価します。',
+    previewHighlights: ['四則演算・べき乗 (^)', 'ビット演算・mod 計算', '計算履歴の保存'],
+  },
+  'char-line-counter': {
+    name: '文字数・行数カウンター',
+    description: '開いているファイルまたは任意テキストの文字数、単語数、行数、バイト数を計測します。',
+    previewHighlights: ['編集中のファイルまたは自由入力', '文字数・単語数・行数表示', 'UTF-8 バイト数計測'],
+  },
+  'color-picker': {
+    name: 'カラーピッカー',
+    description: '色を選択して HEX、RGB、HSL 値をワンクリックでコピーできます。',
+    previewHighlights: ['HEX / RGB / HSL 表示', 'Yuzu パレットプリセット', 'ワンクリックコピー'],
+  },
+  clock: {
+    name: '時計・タイマー',
+    description: '現在時刻の表示に加え、コンテスト向けストップウォッチとカウントダウンタイマーを搭載。',
+    previewHighlights: ['現在時刻のリアルタイム表示', 'コンテスト用ストップウォッチ', 'カウントダウンタイマー'],
+  },
+  'unit-converter': {
+    name: '単位変換',
+    description: 'メモリ容量 (B/KB/MB/GB)、時間 (ms/s)、基数 (10進/16進/2進) を瞬時に変換します。',
+    previewHighlights: ['メモリ容量・時間単位の変換', '10進 / 16進 / 2進数変換', 'リアルタイム即時変換'],
+  },
+  'widget-settings': {
+    name: 'ウィジェット設定',
+    description: 'ワークスペース上に配置された任意のウィジェットの設定を直接確認・編集します。',
+    previewHighlights: ['配置済みウィジェットを選択', '設定ドロワーをすぐ開く', '複製や削除の操作'],
+  },
+  'appearance-customization': {
+    name: '外観カスタマイズ',
+    description: '配置済みウィジェットの配色や枠線、角丸、影を素早くカスタマイズします。',
+    previewHighlights: ['背景色・文字色・枠線色', '角丸・不透明度・シャドウ', 'ウィジェットへ即時反映'],
+  },
+  'layout-settings': {
+    name: 'レイアウト設定',
+    description: 'グリッド間隔や行の高さを調整し、パネルの自動整列やワークスペースの整理を行います。',
+    previewHighlights: ['グリッド間隔・行高の調整', 'パネル隙間詰め整列', 'ワークスペース一括クリア'],
+  },
+  'widget-list': {
+    name: 'ウィジェット一覧',
+    description: '現在配置されている全パネルとタブを一覧表示し、フォーカスや管理を行います。',
+    previewHighlights: ['全アクティブパネル・タブ一覧', 'フォーカス・設定画面を開く', '素早い削除・複製'],
+  },
+  'connection-editor': {
+    name: 'ウィジェット接続エディタ',
+    description: 'ウィジェット同士、データ変換、条件分岐、自動化テンプレートをノード接続で設計します。',
+    previewHighlights: ['ポート配線とベジェ曲線接続', '8種の変換・8種の論理ノード', 'ワークフローテンプレート & ログ'],
+  },
+  'custom-widget': {
+    name: 'カスタムウィジェット',
+    description: 'ユーザー定義のカスタムワークスペースウィジェット。',
+    previewHighlights: ['ユーザー作成ウィジェット'],
+  },
+};
+
+export function getLocalizedCatalogItem(type: WidgetTypeId, lang: UiLanguage): WidgetCatalogItem {
+  const base = getCatalogItem(type);
+  if (lang !== 'ja') return base;
+  const ja = WIDGET_CATALOG_JA[type];
+  if (!ja) return base;
+  return {
+    ...base,
+    name: ja.name,
+    description: ja.description,
+    previewHighlights: ja.previewHighlights,
+  };
+}
+
+export function localizeWidgetTitle(
+  type: WidgetTypeId,
+  currentTitle: string | undefined,
+  lang: UiLanguage
+): string {
+  const enItem = getCatalogItem(type);
+  const jaItem = WIDGET_CATALOG_JA[type];
+  const raw = (currentTitle || '').trim();
+  if (!raw) {
+    return lang === 'ja' ? jaItem?.name || enItem.name : enItem.name;
+  }
+  if (lang === 'ja') {
+    if (raw === enItem.name && jaItem) return jaItem.name;
+    if (raw === `${enItem.name} (Copy)` && jaItem) return `${jaItem.name} (コピー)`;
+    if (raw === 'Connection Studio') return '接続スタジオ';
+    if (raw === 'Custom Widget') return 'カスタムウィジェット';
+    return raw;
+  } else {
+    if (jaItem && raw === jaItem.name) return enItem.name;
+    if (jaItem && raw === `${jaItem.name} (コピー)`) return `${enItem.name} (Copy)`;
+    return raw;
+  }
+}
+
+export const DEFAULT_SNIPPETS_JA: Record<
+  string,
+  { name: string; category: string; description: string }
+> = {
+  'snip-fast-io': {
+    name: '高速入出力テンプレート',
+    category: '競技プログラミング',
+    description: 'ios::sync_with_stdio(false) を含む標準的な競技プログラミング用 main テンプレート。',
+  },
+  'snip-rep': {
+    name: 'ループマクロ & 型エイリアス',
+    category: 'マクロ',
+    description: 'よく使われる 64bit 整数エイリアス (ll) とループマクロ。',
+  },
+  'snip-chminmax': {
+    name: 'chmin / chmax',
+    category: 'DP ヘルパー',
+    description: '動的計画法の遷移を簡潔に書けるテンプレート関数。',
+  },
+};
+
+export function getLocalizedSnippetMeta(snippet: CodeSnippet, lang: UiLanguage): CodeSnippet {
+  if (lang !== 'ja') return snippet;
+  const ja = DEFAULT_SNIPPETS_JA[snippet.id];
+  return ja ? { ...snippet, name: ja.name, category: ja.category, description: ja.description } : snippet;
+}
+
+export const ALGORITHM_TEMPLATES_JA: Record<
+  string,
+  { title: string; category: string; description: string }
+> = {
+  'algo-dsu': {
+    title: 'Union-Find (Disjoint Set Union)',
+    category: 'グラフ・木',
+    description: '経路圧縮とサイズによる併合を備えた Union-Find データ構造。',
+  },
+  'algo-segtree': {
+    title: '非再帰セグメント木 (Segment Tree)',
+    category: 'データ構造',
+    description: '1点更新・区間取得に対応した汎用非再帰セグメント木。',
+  },
+  'algo-dijkstra': {
+    title: 'ダイクストラ法 (最短経路)',
+    category: 'グラフ・木',
+    description: '非負重み付きグラフ上の単一始点最短経路アルゴリズム。',
+  },
+  'algo-modint': {
+    title: '自動剰余演算構造体 (ModInt)',
+    category: '数学・整数論',
+    description: '998244353 や 1000000007 向けの安全な 64bit ModInt 構造体。',
+  },
+  'algo-binsearch': {
+    title: '二分探索 (めぐる式・判定関数)',
+    category: 'アルゴリズム',
+    description: '述語関数 pred に基づくバグの起きにくい整数二分探索テンプレート。',
+  },
+};
+
+export function getLocalizedAlgorithmTemplate(
+  tpl: AlgorithmTemplate,
+  lang: UiLanguage
+): AlgorithmTemplate {
+  if (lang !== 'ja') return tpl;
+  const ja = ALGORITHM_TEMPLATES_JA[tpl.id];
+  return ja ? { ...tpl, title: ja.title, category: ja.category, description: ja.description } : tpl;
 }

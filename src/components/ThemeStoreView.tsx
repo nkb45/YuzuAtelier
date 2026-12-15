@@ -778,8 +778,8 @@ export function ThemeStoreView({
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search themes by name, author, or tag..."
-                    aria-label="Search themes"
+                    placeholder="Search themes..."
+                    aria-label="Search themes..."
                     className="w-full pl-8 pr-3 py-1.5 bg-transparent text-xs outline-none"
                   />
                 </div>

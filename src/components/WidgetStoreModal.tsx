@@ -455,7 +455,7 @@ export function WidgetStoreModal({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search widgets by name..."
-                  aria-label="Search widgets by name"
+                  aria-label="Search widgets by name..."
                   autoFocus
                   className="w-full pl-8 pr-3 py-1.5 bg-transparent text-xs outline-none"
                 />

@@ -878,8 +878,8 @@ export function WidgetWorkspace({
                 <button
                   type="button"
                   onClick={() => updateWidgetAppearanceById(activeWidget.id, { headerVisible: false })}
-                  title="Collapse Widget Header Bar"
-                  aria-label={`Collapse ${activeWidget.appearance.title} header bar`}
+                  title="Close header bar (collapse)"
+                  aria-label={`Close header bar (collapse) (${activeWidget.appearance.title})`}
                   className="p-1 rounded-[var(--yuzu-control-radius)] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                   style={{ color: 'var(--yuzu-text-muted)' }}
                 >
@@ -958,8 +958,8 @@ export function WidgetWorkspace({
               <button
                 type="button"
                 onClick={() => updateWidgetAppearanceById(activeWidget.id, { headerVisible: true })}
-                title="Expand Widget Header Bar"
-                aria-label={`Expand ${activeWidget.appearance.title} header bar`}
+                title="Open header bar"
+                aria-label={`Open header bar (${activeWidget.appearance.title})`}
                 className="p-0.5 cursor-pointer hover:bg-black/[0.06] dark:hover:bg-white/[0.08] rounded-[var(--yuzu-control-radius)]"
                 style={{ color: 'var(--yuzu-accent)' }}
               >
@@ -1474,7 +1474,7 @@ export function WidgetWorkspace({
             <button
               type="button"
               onClick={onCloseSettingsPanel}
-              aria-label="Close Widget Settings Panel"
+              aria-label="Close"
               className="p-1.5 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
               style={{ color: 'var(--yuzu-text-muted)', borderRadius: 'var(--yuzu-control-radius)' }}
             >
@@ -1486,7 +1486,7 @@ export function WidgetWorkspace({
             {/* Title */}
             <div>
               <label htmlFor="ws-title" className="block font-medium mb-1.5" style={{ color: 'var(--yuzu-text-muted)' }}>
-                Title
+                Widget Name
               </label>
               <input
                 id="ws-title"
@@ -1629,9 +1629,9 @@ export function WidgetWorkspace({
                 </div>
                 <label className="flex items-start justify-between gap-2.5 cursor-pointer">
                   <div>
-                    <div className="font-medium">Show Combined Input &amp; Output</div>
+                    <div className="font-medium">Show Combined Input & Output</div>
                     <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-                      Display the integrated Stdin Input &amp; Stdout Output pane inside this Code Editor widget.
+                      Display inline stdin & stdout strip below the editor.
                     </div>
                   </div>
                   <input

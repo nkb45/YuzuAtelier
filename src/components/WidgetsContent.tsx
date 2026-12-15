@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Copy,
   Download,
+  FileInput,
   Play,
   Plus,
   RotateCcw,
@@ -105,6 +106,7 @@ export interface IdeActionsContext {
   activeThemeDef: ThemeDefinition;
   openThemeStore: () => void;
   openGlobalSettings: () => void;
+  openSampleImport?: () => void;
   connectionNodeInputs: Record<string, Record<string, unknown>>;
   connectionNodeOutputs: Record<string, Record<string, unknown>>;
   connectionLogs: ConnectionExecutionLogEntry[];
@@ -862,7 +864,7 @@ function CodeEditorWithIoWidget({ widget, ctx }: { widget: WidgetInstance; ctx: 
                 onClick={() => void ctx.runActiveCode('', true)}
                 className="px-1.5 py-0.5 border text-[10px] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-45 hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
                 style={{ borderColor: 'var(--yuzu-border)', backgroundColor: 'var(--yuzu-surface)' }}
-                title="Compile Only"
+                title="Build"
               >
                 <Wrench className="w-2.5 h-2.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Build</span>
@@ -873,7 +875,7 @@ function CodeEditorWithIoWidget({ widget, ctx }: { widget: WidgetInstance; ctx: 
                 onClick={() => void ctx.runActiveCode(undefined, false)}
                 className="px-2 py-0.5 text-[10px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-45 hover:brightness-95 rounded-[var(--yuzu-control-radius)]"
                 style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
-                title="Compile & Run with Stdin"
+                title="Run"
               >
                 <Play className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
                 <span>Run</span>
@@ -1622,7 +1624,7 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
     case 'test-case-manager':
       return (
         <div className="h-full flex flex-col p-3 gap-2.5 text-xs overflow-hidden">
-          <div className="flex items-center justify-between gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 shrink-0">
             <button
               type="button"
               disabled={ctx.isExecuting || project.testCases.length === 0}
@@ -1633,7 +1635,22 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
               <Play className="w-3.5 h-3.5" aria-hidden="true" />
               Run All ({project.testCases.length})
             </button>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1">
+              {ctx.openSampleImport && (
+                <button
+                  type="button"
+                  onClick={() => ctx.openSampleImport?.()}
+                  className="px-2 py-1 border flex items-center gap-1 cursor-pointer font-medium hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                  style={{
+                    borderColor: 'var(--yuzu-accent)',
+                    backgroundColor: 'var(--yuzu-accent-soft)',
+                    color: 'var(--yuzu-accent)',
+                  }}
+                >
+                  <FileInput className="w-3 h-3" aria-hidden="true" />
+                  Import Samples
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1645,15 +1662,15 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
                   a.click();
                   URL.revokeObjectURL(url);
                 }}
-                className="px-2 py-1 border flex items-center gap-1 cursor-pointer"
+                className="px-2 py-1 border flex items-center gap-1 cursor-pointer rounded-[var(--yuzu-control-radius)]"
                 style={{ borderColor: 'var(--yuzu-border)' }}
               >
                 <Download className="w-3 h-3" aria-hidden="true" />
                 Export
               </button>
-              <label className="px-2 py-1 border flex items-center gap-1 cursor-pointer" style={{ borderColor: 'var(--yuzu-border)' }}>
+              <label className="px-2 py-1 border flex items-center gap-1 cursor-pointer rounded-[var(--yuzu-control-radius)]" style={{ borderColor: 'var(--yuzu-border)' }}>
                 <Upload className="w-3 h-3" aria-hidden="true" />
-                Import
+                Import JSON
                 <input
                   type="file"
                   accept="application/json"
@@ -1715,7 +1732,7 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
                 ctx.updateProject((p) => ({ ...p, testCases: [...p.testCases, tc] }));
                 setTcForm({ name: '', input: '', expected: '' });
               }}
-              className="col-span-2 py-1 font-semibold flex items-center justify-center gap-1 cursor-pointer"
+              className="col-span-2 py-1 font-semibold flex items-center justify-center gap-1 cursor-pointer rounded-[var(--yuzu-control-radius)]"
               style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1736,7 +1753,7 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
                     <button
                       type="button"
                       onClick={() => void ctx.runAllTestCases(idx + 1)}
-                      className="px-2 py-0.5 text-[11px] font-semibold cursor-pointer"
+                      className="px-2 py-0.5 text-[11px] font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
                       style={{ backgroundColor: 'var(--yuzu-accent-soft)', color: 'var(--yuzu-accent)' }}
                     >
                       Run

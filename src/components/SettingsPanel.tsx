@@ -15,9 +15,11 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { AI_MODEL_OPTIONS } from '../data/catalog';
 import { STANDARD_LAYOUT_PRESETS } from '../data/layouts';
 import { getAllAvailableThemes } from '../data/themes';
 import {
+  AiModelId,
   AppearanceOverrides,
   CppStandard,
   DefaultLayoutPreset,
@@ -278,6 +280,7 @@ export function SettingsPanel({
           widgetHeadersVisible: DEFAULT_GLOBAL_SETTINGS.widgetHeadersVisible,
           collapsibleWidgetHeaders: DEFAULT_GLOBAL_SETTINGS.collapsibleWidgetHeaders,
           workspaceEditMode: DEFAULT_GLOBAL_SETTINGS.workspaceEditMode,
+          aiModel: DEFAULT_GLOBAL_SETTINGS.aiModel,
           aiIncludeSurroundingContext: DEFAULT_GLOBAL_SETTINGS.aiIncludeSurroundingContext,
           aiRequireReviewConfirm: DEFAULT_GLOBAL_SETTINGS.aiRequireReviewConfirm,
           startupScreen: DEFAULT_GLOBAL_SETTINGS.startupScreen,
@@ -346,7 +349,7 @@ export function SettingsPanel({
         >
           <div className="min-w-0">
             <h2 id="settings-drawer-title" className="font-display font-semibold text-base tracking-tight">
-              Settings
+              YuzuCode Settings
             </h2>
             <p className="text-[11px] truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
               Changes apply live to your IDE canvas and persist locally.
@@ -397,7 +400,7 @@ export function SettingsPanel({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search settings (e.g. font, radius, shortcut, timeout, backup)..."
+              placeholder="Search settings (e.g. font, ai model, theme)..."
               aria-label="Search settings"
               className="w-full pl-8 pr-8 py-1.5 border text-xs outline-none rounded-[var(--yuzu-control-radius)]"
               style={{
@@ -1343,6 +1346,62 @@ export function SettingsPanel({
                         { key: 'sidePanelPinned', label: 'Pin Side Panel (Dock Mode)', desc: 'Dock Side Panel beside the grid instead of floating over it.' },
                         { key: 'sidePanelAutoHide', label: 'Auto-Hide Unpinned Side Panel', desc: 'Automatically collapse the Side Panel when clicking the workspace canvas.' },
                         { key: 'workspaceEditMode', label: 'Workspace Edit Mode', desc: 'Show drag handles, resize grips, and 5-zone docking overlays.' },
+                      ] as const
+                    ).map((item) => (
+                      <label key={item.key} className="flex items-center justify-between gap-2 cursor-pointer">
+                        <div>
+                          <div className="font-semibold">{item.label}</div>
+                          <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                            {item.desc}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(settings[item.key])}
+                          onChange={(e) =>
+                            onUpdateSettings((s) => ({ ...s, [item.key]: e.target.checked }))
+                          }
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </section>
+
+                <section
+                  id="setting-workspace-ai"
+                  className="yuzu-card border p-4 space-y-3"
+                  style={{
+                    backgroundColor: 'var(--yuzu-bg)',
+                    borderColor: highlightSectionId === 'setting-workspace-ai' ? 'var(--yuzu-accent)' : 'var(--yuzu-border)',
+                  }}
+                >
+                  <div>
+                    <label htmlFor="set-ws-ai-model" className="block font-semibold mb-1">
+                      AI Assistant Model
+                    </label>
+                    <select
+                      id="set-ws-ai-model"
+                      value={settings.aiModel}
+                      onChange={(e) =>
+                        onUpdateSettings((s) => ({
+                          ...s,
+                          aiModel: e.target.value as AiModelId,
+                        }))
+                      }
+                      className="w-full px-2.5 py-1.5 border outline-none cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                      style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                    >
+                      {AI_MODEL_OPTIONS.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label} — {m.description}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    {(
+                      [
                         { key: 'aiIncludeSurroundingContext', label: 'AI: Include Full File Context', desc: 'Send surrounding C++ file lines along with selected code to AI.' },
                         { key: 'aiRequireReviewConfirm', label: 'AI: Require Apply Confirmation', desc: 'Preview proposed AI code or layouts before applying to workspace.' },
                       ] as const

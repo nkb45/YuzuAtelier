@@ -5,9 +5,11 @@ import {
   PortDataType,
   PortDefinition,
   TransformNodeKind,
+  UiLanguage,
   UtilityNodeKind,
   WidgetTypeId,
 } from '../types';
+import { localizeWidgetTitle } from './catalog';
 
 export interface PortTypeVisualMeta {
   type: BuiltInPortDataType;
@@ -782,3 +784,288 @@ export const INITIAL_CONNECTION_TEMPLATES: ConnectionTemplate[] = [
     updatedAt: 1700000000000,
   },
 ];
+
+const PORT_TYPE_JA: Record<BuiltInPortDataType, { label: string; description: string }> = {
+  any: { label: '任意 (Any)', description: 'あらゆるポート型と接続可能なワイルドカード型。' },
+  string: { label: '文字列 (String)', description: 'UTF-8 テキスト文字列データ。' },
+  number: { label: '数値 (Number)', description: '数値スカラー値。' },
+  boolean: { label: '真偽値 (Boolean)', description: 'true / false の条件フラグ。' },
+  object: { label: 'オブジェクト (Object)', description: '構造化された JSON キー・値レコード。' },
+  array: { label: '配列 (Array)', description: 'テスト結果やシンボルなどの配列データ。' },
+  code: { label: 'コード (Code)', description: 'C++ などのソースコードテキスト。' },
+  file: { label: 'ファイル (File)', description: 'プロジェクトファイル情報 ({ id, name, content })。' },
+  'execution-result': { label: '実行結果 (Exec)', description: 'コンパイルおよび実行結果レコード。' },
+  event: { label: 'イベント (Event)', description: 'IDE 操作やライフサイクルの単発トリガー。' },
+};
+
+export function getLocalizedPortTypeMeta(dataType: PortDataType, lang: UiLanguage) {
+  const base = getPortTypeMeta(dataType);
+  if (lang !== 'ja') return base;
+  if (dataType.startsWith('custom:')) {
+    const customName = dataType.slice('custom:'.length) || 'カスタム';
+    return { ...base, description: `ユーザー定義のカスタムデータ型「${customName}」。` };
+  }
+  const ja = PORT_TYPE_JA[dataType as BuiltInPortDataType];
+  return ja ? { ...base, label: ja.label, description: ja.description } : base;
+}
+
+const PORT_TEXT_JA: Record<string, { name: string; description?: string }> = {
+  'Open File': { name: 'ファイルを開く', description: '受信したファイルをこのコードエディタで開きます。' },
+  'Set Code': { name: 'コードを設定', description: 'アクティブタブの C++ コードを更新または設定します。' },
+  'Format Trigger': { name: '整形トリガー', description: 'トリガー時に C++ ファイルを整形します。' },
+  'Code Output': { name: 'コード出力', description: 'アクティブなエディタの現在のソースコード。' },
+  'Selected Text': { name: '選択テキスト', description: '現在選択されているコード文字列。' },
+  'Content Changed': { name: '内容変更', description: 'エディタ内容の変更時に発火します。' },
+  'Selection Changed': { name: '選択変更', description: '選択範囲の変更時に発火します。' },
+  'File Saved': { name: 'ファイル保存', description: 'ファイル保存時に発火します。' },
+  'Select File': { name: 'ファイル選択', description: 'エクスプローラーでファイルを選択表示します。' },
+  'Selected File': { name: '選択中のファイル', description: '現在選択されているプロジェクトファイル情報。' },
+  'File Changed': { name: 'ファイル切替', description: 'ファイル変更・切り替え時に発火します。' },
+  'Code Input': { name: 'コード入力', description: 'コンパイル・実行対象のソースコード入力。' },
+  'Stdin Override': { name: '標準入力上書き', description: '実行時に渡す標準入力テキスト。' },
+  'Compile Trigger': { name: 'コンパイル実行', description: 'コンパイルのみを実行します。' },
+  'Run Trigger': { name: '実行トリガー', description: 'コードをコンパイルして実行します。' },
+  'Execution Result': { name: '実行結果', description: 'コンパイル・実行結果レコード全体。' },
+  Stdout: { name: '標準出力', description: 'プログラムの標準出力文字列。' },
+  'Stderr / Compile Error': { name: 'エラー出力', description: 'コンパイルエラーや標準エラー出力。' },
+  'Execution Started': { name: '実行開始', description: '実行開始時に発火します。' },
+  'Execution Completed': { name: '実行完了', description: '実行完了時に発火します。' },
+  'Execution Failed': { name: '実行失敗', description: '実行またはコンパイル失敗時に発火します。' },
+  'Set Stdin': { name: '標準入力を設定', description: 'プロジェクトの標準入力バッファを置き換えます。' },
+  'Stdin Text': { name: '標準入力テキスト', description: '現在の標準入力文字列。' },
+  'Stdout Input': { name: '標準出力入力', description: '標準出力ウィジェットにテキストを表示します。' },
+  'Stdout Text': { name: '標準出力テキスト', description: '最新の取得済み標準出力。' },
+  'Log Entry': { name: 'ログ出力', description: '任意の値やメッセージをターミナルへ追記します。' },
+  Command: { name: 'コマンド', description: 'yuzu CLI コマンドを実行します。' },
+  'Run All Tests': { name: '全テスト実行', description: 'すべてのテストケースを自動実行します。' },
+  'Execution Input': { name: '実行結果入力', description: '前の実行が成功したときにテストを実行します。' },
+  'Test Results': { name: 'テスト結果', description: '各テストケースの実行結果配列。' },
+  'Verdict Summary': { name: '判定サマリー', description: '判定結果の概要オブジェクト。' },
+  'Test Completed': { name: 'テスト完了', description: 'テスト完了時に発火します。' },
+  'Test Failed': { name: 'テスト失敗', description: 'テスト失敗時に発火します。' },
+  'Test Results Input': { name: 'テスト結果入力', description: 'テスト結果配列を受信します。' },
+  'Overall Verdict': { name: '総合判定', description: '集約された判定結果 (AC, WA, TLE, RE, CE)。' },
+  'Failed Count': { name: '失敗数', description: 'AC 以外のテストケース数。' },
+  'Verdict Input': { name: '判定入力', description: '判定文字列またはサマリーを受け取ります。' },
+  'Is Accepted': { name: 'AC 判定 (真偽)', description: '全ケース AC のとき true になります。' },
+  'Diff Summary': { name: '差分サマリー', description: '整形された不一致サマリー文字列。' },
+  'Error Text': { name: 'エラー文字列', description: '受信したエラーテキストを表示します。' },
+  'Diagnostics Output': { name: '診断出力', description: 'コンパイル出力とエラー出力の結合テキスト。' },
+  'Has Error': { name: 'エラー有無', description: 'コンパイル・実行エラーがある場合に true。' },
+  'Execution Time (ms)': { name: '実行時間 (ms)', description: 'ミリ秒単位の実行時間。' },
+  'Memory (KB)': { name: 'メモリ (KB)', description: '最大使用メモリ (KB)。' },
+  'Record Execution': { name: '実行履歴を記録', description: '実行結果レコードを受け取ります。' },
+  'Latest Execution': { name: '最新の実行', description: '直近の実行結果レコード。' },
+  'History Array': { name: '履歴配列', description: '過去の実行レコード配列。' },
+  'Prompt Input': { name: 'プロンプト入力', description: 'AI アシスタントへ質問や指示を送信します。' },
+  'Code Context': { name: 'コード文脈', description: 'AI アシスタントへ C++ コード文脈を渡します。' },
+  'Error / Execution Input': { name: 'エラー/実行結果入力', description: 'エラー内容を AI で自動解析します。' },
+  'Trigger Debug Analysis': { name: 'デバッグ解析実行', description: '最新エラーに対する AI デバッグ解析を開始します。' },
+  'AI Response': { name: 'AI 応答', description: 'AI アシスタントが生成した最新テキスト。' },
+  'Proposed Code': { name: '提案コード', description: 'AI が提案した最新の C++ コード。' },
+  'File Input': { name: 'ファイル入力', description: '受信ファイルから内容を解析します。' },
+  'Symbols Array': { name: 'シンボル配列', description: '検出された関数・構造体・名前空間の一覧。' },
+  'Symbol Count': { name: 'シンボル数', description: '現在のファイル内のシンボル数。' },
+  'Text Input': { name: 'テキスト入力', description: '受信テキストの文字数・行数を計算します。' },
+  'Character Count': { name: '文字数', description: 'テキストの総文字数。' },
+  'Line Count': { name: '行数', description: 'テキストの総行数。' },
+  'Metrics Object': { name: '計測オブジェクト', description: '{ chars, words, lines, bytes } の概要オブジェクト。' },
+  'Compare Text': { name: '比較テキスト', description: '右側の比較対象テキストを設定します。' },
+  'Compare Code': { name: '比較コード', description: '右側の比較対象コードを設定します。' },
+  'Diff Stats': { name: '差分統計', description: '差分比較の統計情報。' },
+  'Append / Set Text': { name: 'テキスト追記・設定', description: '受信テキストをノートに書き込みます。' },
+  'Log Any Payload': { name: '任意データ記録', description: '受信した任意の値を整形して記録します。' },
+  'Note Content': { name: 'ノート内容', description: 'ウィジェット内の現在テキスト。' },
+  'Markdown Input': { name: 'Markdown 入力', description: '受信 Markdown をプレビュー表示します。' },
+  'Markdown Text': { name: 'Markdown テキスト', description: '共有中の Markdown テキスト。' },
+  'Add TODO Text': { name: 'TODO 追加テキスト', description: '受信テキストから新しい TODO を追加します。' },
+  'TODO Items': { name: 'TODO 一覧', description: '現在の TODO アイテム配列。' },
+  'Filter / Query': { name: '絞り込みクエリ', description: 'スニペットやテンプレートを絞り込みます。' },
+  'Selected Snippet Code': { name: '選択コード', description: '選択されたスニペットまたはテンプレートのコード。' },
+  'Generate Trigger': { name: '生成トリガー', description: '新しいランダムテスト入力を生成します。' },
+  'Generated Input': { name: '生成された入力', description: '生成されたランダム標準入力テキスト。' },
+  'Run Stress Test': { name: 'ストレステスト実行', description: 'ストレステスト比較を開始します。' },
+  'Counterexample Input': { name: '反例入力', description: '見つかった不一致テスト入力。' },
+  Status: { name: 'ステータス', description: '最新のストレステスト状況メッセージ。' },
+  Expression: { name: '数式', description: '数式文字列を評価します。' },
+  'Result Number': { name: '計算結果 (数値)', description: '評価された数値結果。' },
+  'Result Text': { name: '計算結果 (文字列)', description: '整形された計算結果文字列。' },
+  'Problem ID': { name: '問題 ID', description: 'アクティブな問題を切り替えます。' },
+  'Active Problem': { name: '選択中の問題', description: 'アクティブな競技問題の定義。' },
+  'Problem Code File': { name: '問題のコードファイル', description: '問題に紐づくソースファイル。' },
+  'Refresh Status': { name: '状態更新', description: 'Git リポジトリ状態を更新します。' },
+  'Changed Files': { name: '変更ファイル一覧', description: 'ワークスペース内の変更ファイル配列。' },
+  'Search Query': { name: '検索クエリ', description: '受信クエリでプロジェクト内を検索します。' },
+  'Search Matches': { name: '検索一致結果', description: '一致したファイルと行の結果。' },
+  'Data Input': { name: 'データ入力', description: '任意の受信データを受け取ります。' },
+  'Event Trigger': { name: 'イベントトリガー', description: '任意のライフサイクルイベントを受け取ります。' },
+  'Data Output': { name: 'データ出力', description: 'ウィジェットのデータを出力します。' },
+  'String Input': { name: '文字列入力', description: '数値として解析する文字列。' },
+  'Number Output': { name: '数値出力', description: '変換された数値。' },
+  'Is Valid Number': { name: '有効な数値か', description: '解析に成功した場合に true。' },
+  'Number Input': { name: '数値入力', description: '文字列に変換する数値。' },
+  'String Output': { name: '文字列出力', description: 'フォーマット済み文字列。' },
+  'Object / Data': { name: 'オブジェクト / データ', description: 'JSON 文字列化する対象データ。' },
+  'JSON String': { name: 'JSON 文字列', description: 'シリアライズされた JSON テキスト。' },
+  'Object Output': { name: 'オブジェクト出力', description: '解析された JSON オブジェクト。' },
+  'Valid JSON': { name: '有効な JSON か', description: 'JSON 解析に成功した場合に true。' },
+  'Array Input': { name: '配列入力', description: '処理対象の配列データ。' },
+  'Filtered Array': { name: '抽出後の配列', description: '条件に一致した要素配列。' },
+  'Match Count': { name: '一致数', description: '一致した要素の数。' },
+  'Mapped Array': { name: '変換後の配列', description: '各要素を変換した結果配列。' },
+  'Joined Text': { name: '結合テキスト', description: '改行で結合した文字列。' },
+  'Value Input': { name: '値入力', description: '条件判定を行う値。' },
+  'Boolean Result': { name: '判定結果 (真偽)', description: '評価結果の true / false。' },
+  Input: { name: '入力', description: '{{input}} またはフィールド参照可能な入力値。' },
+  'Transformed Output': { name: '変換後出力', description: 'カスタム変換パイプラインの出力結果。' },
+  Condition: { name: '条件 (Boolean)', description: '分岐先を決定する真偽値。' },
+  Payload: { name: 'ペイロード', description: '選択された分岐へ転送する任意データ。' },
+  'True Branch': { name: 'True 分岐', description: '条件が真のときにデータを流します。' },
+  'False Branch': { name: 'False 分岐', description: '条件が偽のときにデータを流します。' },
+  'On True (Event)': { name: '真時イベント', description: '条件が真のときに発火するイベント。' },
+  'On False (Event)': { name: '偽時イベント', description: '条件が偽のときに発火するイベント。' },
+  'Else Output': { name: 'Else 出力', description: '条件が偽のときに転送される出力。' },
+  'Value / Object': { name: '値 / オブジェクト', description: '分岐先判定の対象データ。' },
+  'Case A Match': { name: 'Case A 一致', description: 'Case A に一致したときに出力。' },
+  'Case B Match': { name: 'Case B 一致', description: 'Case B に一致したときに出力。' },
+  Default: { name: 'デフォルト', description: 'どの Case にも一致しないときに出力。' },
+  'Input A': { name: '入力 A', description: '1つ目の真偽値入力。' },
+  'Input B': { name: '入力 B', description: '2つ目の真偽値入力。' },
+  'Boolean Input': { name: '真偽値入力', description: '反転する真偽値入力。' },
+  'Negated Output': { name: '反転出力', description: 'NOT 演算された真偽値。' },
+  'Value A': { name: '値 A', description: '比較対象の入力値またはオブジェクト。' },
+  'Value B (Optional)': { name: '値 B (任意)', description: '設定された比較対象を上書きする動的な値。' },
+  'Match (Boolean)': { name: '一致判定 (真偽)', description: '比較条件を満たすとき true。' },
+  'Pass-Through Value': { name: '通過値', description: '比較と併せてそのまま転送される値 A。' },
+  'Payload Input': { name: 'ペイロード入力', description: '条件付きで通過させるデータ。' },
+  'Passed Payload': { name: '通過ペイロード', description: '条件を満たしたときのみ転送されます。' },
+  'Passed (Boolean)': { name: '通過フラグ (真偽)', description: '条件を満たした場合に true。' },
+  'Trigger / Message': { name: 'トリガー / メッセージ', description: 'データまたはイベント受信時に通知を表示します。' },
+  Notified: { name: '通知完了', description: '通知表示後に発火するイベント。' },
+  'Error Payload': { name: 'エラーデータ', description: 'エラービューアーに詳細を記録します。' },
+  'Error Message': { name: 'エラーメッセージ', description: '整形されたエラー文字列。' },
+};
+
+export function localizePortDefinition(port: PortDefinition, lang: UiLanguage): PortDefinition {
+  if (lang !== 'ja') return port;
+  const ja = PORT_TEXT_JA[port.name];
+  if (!ja) return port;
+  return {
+    ...port,
+    name: ja.name,
+    description: ja.description || port.description,
+  };
+}
+
+const TRANSFORM_JA: Record<TransformNodeKind, { name: string; description: string }> = {
+  'string-to-number': {
+    name: '文字列 → 数値',
+    description: '文字列（または前後の数値）を有限な数値へ変換します。',
+  },
+  'number-to-string': {
+    name: '数値 → 文字列',
+    description: '数値を接頭辞・接尾辞・小数桁数付きで文字列化します。',
+  },
+  'object-to-json': {
+    name: 'オブジェクト → JSON',
+    description: 'オブジェクト、配列、または実行結果を整形済み JSON 文字列に変換します。',
+  },
+  'json-to-object': {
+    name: 'JSON → オブジェクト',
+    description: 'JSON 文字列を安全にオブジェクトへパースします。',
+  },
+  'array-filter': {
+    name: '配列フィルタ',
+    description: 'フィールド条件（例: verdict != AC）で配列要素を絞り込みます。',
+  },
+  'array-map': {
+    name: '配列マップ',
+    description: '配列の各要素からフィールドを抽出・整形します。',
+  },
+  'boolean-condition': {
+    name: '真偽値評価',
+    description: '真偽判定、非空、部分一致、正規表現などを true / false に変換します。',
+  },
+  'custom-transformer': {
+    name: 'カスタム変換',
+    description: '宣言的な安全変換パイプライン（get:path, template:{{input}}, trim, upper, lower, length, math:expr）。',
+  },
+};
+
+export function getLocalizedTransformMeta(entry: TransformCatalogEntry, lang: UiLanguage): TransformCatalogEntry {
+  if (lang !== 'ja') return entry;
+  const ja = TRANSFORM_JA[entry.kind];
+  return ja ? { ...entry, name: ja.name, description: ja.description } : entry;
+}
+
+const LOGIC_JA: Record<LogicNodeKind, { name: string; description: string }> = {
+  if: { name: 'IF 分岐', description: '条件の真偽に応じて True 分岐または False 分岐へデータを流します。' },
+  else: { name: 'ELSE 分岐', description: '条件が偽のときのみデータを流すフォールバック分岐。' },
+  switch: { name: 'Switch 分岐', description: 'フィールド値の一致に応じて Case A / Case B / Default へ振り分けます。' },
+  and: { name: 'AND (論理積)', description: '入力 A と入力 B の両方が true のときのみ true を出力します。' },
+  or: { name: 'OR (論理和)', description: '入力 A または入力 B のいずれかが true のときに true を出力します。' },
+  not: { name: 'NOT (否定)', description: '入力された真偽値を反転します。' },
+  compare: { name: '比較 (Compare)', description: '入力値（または指定フィールド）を目標値と演算子 (==, !=, >, <, contains, regex) で比較します。' },
+  filter: { name: '通過フィルタ (Filter)', description: '判定式が true のときのみペイロードを下流へ通します。' },
+};
+
+export function getLocalizedLogicMeta(entry: LogicCatalogEntry, lang: UiLanguage): LogicCatalogEntry {
+  if (lang !== 'ja') return entry;
+  const ja = LOGIC_JA[entry.kind];
+  return ja ? { ...entry, name: ja.name, description: ja.description } : entry;
+}
+
+const UTILITY_JA: Record<UtilityNodeKind, { name: string; description: string }> = {
+  notification: { name: '通知トースト', description: '発火時に IDE 上へトースト通知（成功/情報/エラー）を表示します。' },
+  'error-viewer': { name: 'エラービューアー', description: 'ワークフローエラー、WA 不一致、コンパイル診断を記録・警告表示します。' },
+};
+
+export function getLocalizedUtilityMeta(entry: UtilityCatalogEntry, lang: UiLanguage): UtilityCatalogEntry {
+  if (lang !== 'ja') return entry;
+  const ja = UTILITY_JA[entry.kind];
+  return ja ? { ...entry, name: ja.name, description: ja.description } : entry;
+}
+
+const TEMPLATE_JA: Record<string, { name: string; description: string; category: string }> = {
+  'tpl-auto-compile': {
+    name: '自動コンパイルワークフロー',
+    category: 'ビルド・実行',
+    description: 'コードエディタ編集時にコンパイラ設定へ自動でコードとトリガーを送り、標準出力とデバッグ情報へ結果を流します。',
+  },
+  'tpl-auto-test': {
+    name: '自動テスト判定ワークフロー',
+    category: '競技プログラミング',
+    description: '実行後にテストケースを自動実行し、総合判定が AC か比較して成功通知またはエラービューアーへ分岐します。',
+  },
+  'tpl-code-monitor': {
+    name: 'コード変更モニター',
+    category: '監視・計測',
+    description: 'コード編集をアウトラインと文字数・行数カウンターへ送り、100行を超えたら通知を出します。',
+  },
+  'tpl-ai-error-analysis': {
+    name: 'AI エラー自動解析',
+    category: 'AI・デバッグ',
+    description: 'デバッグ情報でエラーを検出したら AI アシスタントのデバッグ解析を自動起動し、結果をメモ帳へ記録します。',
+  },
+  'tpl-file-sync': {
+    name: 'ファイル選択同期ワークフロー',
+    category: 'ファイル管理',
+    description: 'ファイルエクスプローラーの選択変更をコードエディタと差分ビューアーへ同期し、通知を表示します。',
+  },
+};
+
+export function getLocalizedConnectionTemplate(tpl: ConnectionTemplate, lang: UiLanguage): ConnectionTemplate {
+  if (lang !== 'ja') return tpl;
+  const ja = TEMPLATE_JA[tpl.id];
+  if (!ja) return tpl;
+  return {
+    ...tpl,
+    name: ja.name,
+    category: ja.category,
+    description: ja.description,
+    nodes: tpl.nodes.map((n) => ({
+      ...n,
+      title: n.widgetType ? localizeWidgetTitle(n.widgetType, n.title, lang) : n.title,
+    })),
+  };
+}

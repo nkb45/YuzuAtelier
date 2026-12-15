@@ -19,9 +19,9 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { VALID_WIDGET_TYPE_IDS, WIDGET_CATALOG } from '../data/catalog';
+import { AI_MODEL_OPTIONS, VALID_WIDGET_TYPE_IDS, WIDGET_CATALOG } from '../data/catalog';
 import { buildWorkspaceFromSavedLayout } from '../data/layouts';
-import { CustomWidgetDefinition, SavedLayoutDefinition, WidgetInstance } from '../types';
+import { AiModelId, CustomWidgetDefinition, SavedLayoutDefinition, WidgetInstance } from '../types';
 import {
   computeSideBySideDiff,
   parseCppOutline,
@@ -103,6 +103,7 @@ interface AiChatEntry {
   id: string;
   role: 'user' | 'assistant';
   mode: AiActionMode;
+  model?: string;
   text: string;
   proposedCode?: string;
   reviewIssues?: AiReviewIssue[];
@@ -114,6 +115,7 @@ interface AiChatEntry {
 }
 
 export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
+  const selectedModel: AiModelId = ctx.settings.aiModel || 'gemini-3.5-flash-lite';
   const [aiStatus, setAiStatus] = useState<{ checked: boolean; configured: boolean; model: string }>({
     checked: false,
     configured: false,
@@ -192,6 +194,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            model: selectedModel,
             goal: userLabel,
             currentWidgets: Object.values(ctx.project.workspace.widgets).map((w) => w.type),
             availableWidgets: WIDGET_CATALOG.map((w) => ({
@@ -224,6 +227,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
             id: createId('ai_a'),
             role: 'assistant',
             mode: 'layout',
+            model: typeof data.model === 'string' ? data.model : selectedModel,
             text: validated.explanation || `Proposed layout "${validated.layoutName}" with ${validated.slots.length} panels.`,
             proposedLayout: {
               layoutName: validated.layoutName,
@@ -237,6 +241,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            model: selectedModel,
             action: targetMode,
             prompt: textPrompt || userLabel,
             fileName: activeFile?.name || 'main.cpp',
@@ -255,6 +260,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
             id: createId('ai_a'),
             role: 'assistant',
             mode: targetMode,
+            model: typeof data.model === 'string' ? data.model : selectedModel,
             text: String(data.reply || ''),
             proposedCode: typeof data.proposedCode === 'string' && data.proposedCode.trim() ? data.proposedCode : undefined,
             reviewIssues: Array.isArray(data.reviewIssues) ? (data.reviewIssues as AiReviewIssue[]) : undefined,
@@ -285,24 +291,45 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
             />
           )}
         </div>
-        <select
-          aria-label="AI Assistant Mode"
-          value={mode}
-          onChange={(e) => setMode(e.target.value as AiActionMode)}
-          className="px-2 py-1 border text-[11px] outline-none cursor-pointer rounded-[var(--yuzu-control-radius)]"
-          style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
-        >
-          <option value="chat">Chat / Q&A</option>
-          <option value="explain">Explain Code</option>
-          <option value="debug">Debug Error</option>
-          <option value="generate">Generate C++</option>
-          <option value="refactor">Refactor</option>
-          <option value="comments">Add Comments</option>
-          <option value="complexity">Time / Space Complexity</option>
-          <option value="testcases">Generate Test Cases</option>
-          <option value="review">Code Review</option>
-          <option value="layout">AI Layout Assistant</option>
-        </select>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select
+            aria-label="AI Model"
+            title="Select AI Model"
+            value={selectedModel}
+            onChange={(e) =>
+              ctx.updateGlobalSettings((prev) => ({
+                ...prev,
+                aiModel: e.target.value as AiModelId,
+              }))
+            }
+            className="px-2 py-1 border text-[11px] outline-none cursor-pointer rounded-[var(--yuzu-control-radius)]"
+            style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+          >
+            {AI_MODEL_OPTIONS.map((m) => (
+              <option key={m.id} value={m.id} title={m.description}>
+                {m.shortLabel}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="AI Assistant Mode"
+            value={mode}
+            onChange={(e) => setMode(e.target.value as AiActionMode)}
+            className="px-2 py-1 border text-[11px] outline-none cursor-pointer rounded-[var(--yuzu-control-radius)]"
+            style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+          >
+            <option value="chat">Chat / Q&A</option>
+            <option value="explain">Explain Code</option>
+            <option value="debug">Debug Error</option>
+            <option value="generate">Generate C++</option>
+            <option value="refactor">Refactor</option>
+            <option value="comments">Add Comments</option>
+            <option value="complexity">Time / Space Complexity</option>
+            <option value="testcases">Generate Test Cases</option>
+            <option value="review">Code Review</option>
+            <option value="layout">AI Layout Assistant</option>
+          </select>
+        </div>
       </div>
 
       {/* Server Config Notice (No API Key UI) */}
@@ -392,7 +419,12 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
           >
             <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
               <span className="font-semibold uppercase tracking-wide">
-                {msg.role === 'user' ? 'You' : 'Gemini Assistant'} · {msg.mode}
+                {msg.role === 'user'
+                  ? 'You'
+                  : `AI Assistant · ${
+                      AI_MODEL_OPTIONS.find((m) => m.id === msg.model)?.shortLabel || msg.model || 'Gemini'
+                    }`}{' '}
+                · {msg.mode}
               </span>
             </div>
             <div className="whitespace-pre-wrap leading-relaxed">{msg.text}</div>
@@ -506,7 +538,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
           </div>
         ))}
 
-        {loading && <LoadingIndicator label="Generating response with Gemini..." />}
+        {loading && <LoadingIndicator label="Generating response..." />}
       </div>
 
       {errorMsg && (

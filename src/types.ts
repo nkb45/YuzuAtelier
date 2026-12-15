@@ -117,6 +117,11 @@ export type ProjectType = 'single-file' | 'multi-file';
 export type CppStandard = 'cpp17' | 'cpp20' | 'cpp23';
 
 export type FileExplorerMode = 'fixed' | 'widget';
+export type AiModelId =
+  | 'gemini-3.5-flash-lite'
+  | 'gemini-3.1-flash-lite'
+  | 'gemma-4-31b-it'
+  | 'gemma-4-26b-a4b-it';
 
 export type WidgetCategory =
   | 'Editor & Code'
@@ -622,6 +627,7 @@ export interface GlobalSettings {
   recentLayoutIds: string[];
   widgetUsageCounts: Record<string, number>;
   customWidgetDefs: CustomWidgetDefinition[];
+  aiModel: AiModelId;
   aiIncludeSurroundingContext: boolean;
   aiRequireReviewConfirm: boolean;
   startupScreen: StartupScreen;

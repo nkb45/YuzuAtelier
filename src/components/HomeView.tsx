@@ -356,7 +356,7 @@ export function HomeView({
                       <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                       <span>Continue {lastOpenedProject.name}</span>
                       <span className="font-normal opacity-80 tabular-nums">
-                        · {lastOpenedProject.files.length} {lastOpenedProject.files.length === 1 ? 'file' : 'files'}
+                        · {lastOpenedProject.files.length} file(s)
                       </span>
                     </button>
                   ) : null}
@@ -507,7 +507,7 @@ export function HomeView({
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
                   placeholder="Search projects..."
-                  aria-label="Search projects by keyword"
+                  aria-label="Search projects..."
                   className="pl-8 pr-3 py-1.5 text-xs border outline-none w-48 md:w-56 rounded-[var(--yuzu-control-radius)]"
                   style={{
                     backgroundColor: 'var(--yuzu-surface)',
@@ -523,7 +523,7 @@ export function HomeView({
                 onChange={(e) => setTagFilter(e.target.value)}
                 list="yuzu-tag-suggestions"
                 placeholder="Filter tag..."
-                aria-label="Filter projects by tag"
+                aria-label="Filter tag..."
                 className="px-2.5 py-1.5 text-xs border outline-none w-28 md:w-32 rounded-[var(--yuzu-control-radius)]"
                 style={{
                   backgroundColor: 'var(--yuzu-surface)',
@@ -532,8 +532,8 @@ export function HomeView({
                 }}
               />
               <datalist id="yuzu-tag-suggestions">
-                {allTags.map((t) => (
-                  <option key={t} value={t} />
+                {allTags.map((tItem) => (
+                  <option key={tItem} value={tItem} />
                 ))}
               </datalist>
 
@@ -1111,12 +1111,12 @@ export function HomeView({
           >
             <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: 'var(--yuzu-hairline)' }}>
               <h2 id="new-project-title" className="font-display font-semibold text-base tracking-tight">
-                Create New Project
+                Create C++ Workspace
               </h2>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                aria-label="Close modal"
+                aria-label="Close"
                 className="p-1.5 hover:bg-[var(--yuzu-hover-tint)] cursor-pointer rounded-[var(--yuzu-control-radius)]"
                 style={{ color: 'var(--yuzu-text-muted)' }}
               >
@@ -1183,10 +1183,7 @@ export function HomeView({
                         backgroundColor: newType === 'single-file' ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-bg)',
                       }}
                     >
-                      <div className="font-semibold">Single-file</div>
-                      <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-                        1 source file
-                      </div>
+                      <div className="font-semibold">Single-file Scratchpad</div>
                     </button>
                     <button
                       type="button"
@@ -1197,10 +1194,7 @@ export function HomeView({
                         backgroundColor: newType === 'multi-file' ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-bg)',
                       }}
                     >
-                      <div className="font-semibold">Multi-file</div>
-                      <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-                        Custom structure
-                      </div>
+                      <div className="font-semibold">Multi-file Project</div>
                     </button>
                   </div>
                 </div>
@@ -1225,7 +1219,7 @@ export function HomeView({
 
               <div>
                 <label htmlFor="proj-layout" className="block font-semibold mb-1.5">
-                  Initial Workspace Layout Preset
+                  Initial Workspace Layout
                 </label>
                 <select
                   id="proj-layout"

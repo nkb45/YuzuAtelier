@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   FileCode2,
+  FileInput,
   FlaskConical,
   History,
   Play,
@@ -428,7 +429,7 @@ export function BottomPanel({
                 size="xs"
                 variant="ghost"
                 onClick={() => setTermBuffers((prev) => ({ ...prev, [project.id]: [] }))}
-                title="Clear terminal output"
+                title="Clear"
               >
                 <Trash2 className="w-3 h-3" />
                 <span className="hidden sm:inline">Clear</span>
@@ -466,15 +467,27 @@ export function BottomPanel({
             </>
           )}
           {activeTab === 'tests' && (
-            <Button
-              size="xs"
-              variant="primary"
-              disabled={ctx.isExecuting || project.testCases.length === 0}
-              onClick={() => void ctx.runAllTestCases()}
-            >
-              <Play className="w-3 h-3 fill-current" />
-              <span>Run All</span>
-            </Button>
+            <div className="flex items-center gap-1">
+              {ctx.openSampleImport && (
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => ctx.openSampleImport?.()}
+                >
+                  <FileInput className="w-3 h-3" />
+                  <span>Import Samples</span>
+                </Button>
+              )}
+              <Button
+                size="xs"
+                variant="primary"
+                disabled={ctx.isExecuting || project.testCases.length === 0}
+                onClick={() => void ctx.runAllTestCases()}
+              >
+                <Play className="w-3 h-3 fill-current" />
+                <span>Run All</span>
+              </Button>
+            </div>
           )}
           {activeTab === 'logs' && (
             <div className="flex items-center gap-1">
@@ -637,8 +650,7 @@ export function BottomPanel({
                   borderRadius: 'var(--yuzu-card-radius)',
                 }}
               >
-                No execution output yet. Click <strong>Run</strong> or <strong>Build</strong> in the top bar to execute{' '}
-                <span className="font-mono">{activeFile?.name || 'main.cpp'}</span>.
+                No execution output yet. Click Run or Build in the top bar to execute {activeFile?.name || 'main.cpp'}.
               </div>
             ) : (
               <div className="space-y-2">
@@ -841,23 +853,35 @@ export function BottomPanel({
                 <div className="font-medium" style={{ color: 'var(--yuzu-text-muted)' }}>
                   No test cases defined yet.
                 </div>
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  onClick={() => {
-                    const id = createId('tc');
-                    ctx.updateProject((p) => ({
-                      ...p,
-                      testCases: [
-                        ...p.testCases,
-                        { id, name: `Case ${p.testCases.length + 1}`, input: '', expectedOutput: '' },
-                      ],
-                    }));
-                  }}
-                >
-                  <Plus className="w-3 h-3" />
-                  Add Sample Test Case
-                </Button>
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  {ctx.openSampleImport && (
+                    <Button
+                      size="xs"
+                      variant="primary"
+                      onClick={() => ctx.openSampleImport?.()}
+                    >
+                      <FileInput className="w-3 h-3" />
+                      Import Samples
+                    </Button>
+                  )}
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    onClick={() => {
+                      const id = createId('tc');
+                      ctx.updateProject((p) => ({
+                        ...p,
+                        testCases: [
+                          ...p.testCases,
+                          { id, name: `Case ${p.testCases.length + 1}`, input: '', expectedOutput: '' },
+                        ],
+                      }));
+                    }}
+                  >
+                    <Plus className="w-3 h-3" />
+                    Add Sample Test Case
+                  </Button>
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
