@@ -17,7 +17,7 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const ONLINECOMPILER_API_URL = (process.env.ONLINECOMPILER_API_URL || 'https://api.onlinecompiler.io').replace(/\/+$/, '');
 const ONLINECOMPILER_API_KEY = (process.env.ONLINECOMPILER_API_KEY || '').trim();
-const AI_MODEL = 'gemini-4-hydrogen';
+const AI_MODEL = 'gemini-3.5-flash-lite';
 const GIT_SANDBOX_ROOT = path.resolve('/tmp', 'yuzucode-git');
 
 function getAiClient(): GoogleGenAI | null {

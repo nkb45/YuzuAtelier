@@ -9,6 +9,8 @@ import {
   Lock,
   Maximize2,
   Minimize2,
+  PanelTopClose,
+  PanelTopOpen,
   Pin,
   Plus,
   RotateCcw,
@@ -39,6 +41,7 @@ interface WidgetWorkspaceProps {
   workspace: WorkspaceLayout;
   editMode: boolean;
   widgetHeadersVisible?: boolean;
+  collapsibleWidgetHeaders?: boolean;
   selectedWidgetIdForSettings: string | null;
   showSettingsPanel: boolean;
   onOpenStore: () => void;
@@ -76,6 +79,7 @@ export function WidgetWorkspace({
   workspace,
   editMode,
   widgetHeadersVisible = true,
+  collapsibleWidgetHeaders = true,
   selectedWidgetIdForSettings,
   showSettingsPanel,
   onOpenStore,
@@ -490,6 +494,20 @@ export function WidgetWorkspace({
     updateWidgetAppearanceById(selectedWidget.id, patch);
   };
 
+  const updateSelectedState = (patch: Record<string, unknown>) => {
+    if (!selectedWidget) return;
+    onUpdateWorkspace({
+      ...workspace,
+      widgets: {
+        ...workspace.widgets,
+        [selectedWidget.id]: {
+          ...selectedWidget,
+          state: { ...selectedWidget.state, ...patch },
+        },
+      },
+    });
+  };
+
   const resetSelectedAppearance = () => {
     if (!selectedWidget) return;
     const cat = getCatalogItem(selectedWidget.type);
@@ -564,6 +582,7 @@ export function WidgetWorkspace({
     const isLocked = Boolean(app.locked);
     const isPinned = Boolean(app.pinned);
     const isMinimized = Boolean(app.minimized) && !isMaxOverlay;
+    const canToggleHeader = collapsibleWidgetHeaders && !isTabbed && !isMinimized;
     const showPanelHeader = isTabbed || isMinimized ? true : widgetHeadersVisible && app.headerVisible;
     const useHairlineCollapse =
       !isMaxOverlay && workspace.gridGap === 0 && app.borderWidth === 1 && !app.borderColor;
@@ -837,8 +856,8 @@ export function WidgetWorkspace({
             <div
               data-no-drag="true"
               className={`flex items-center gap-0.5 shrink-0 transition-opacity ${
-                editMode || isMaxOverlay
-                  ? 'opacity-70 group-hover:opacity-100 focus-within:opacity-100'
+                editMode || isMaxOverlay || canToggleHeader
+                  ? 'opacity-75 group-hover:opacity-100 focus-within:opacity-100'
                   : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
               }`}
             >
@@ -852,6 +871,19 @@ export function WidgetWorkspace({
                   style={{ color: 'var(--yuzu-text-muted)' }}
                 >
                   <SplitSquareHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+
+              {canToggleHeader && (
+                <button
+                  type="button"
+                  onClick={() => updateWidgetAppearanceById(activeWidget.id, { headerVisible: false })}
+                  title="Collapse Widget Header Bar"
+                  aria-label={`Collapse ${activeWidget.appearance.title} header bar`}
+                  className="p-1 rounded-[var(--yuzu-control-radius)] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  style={{ color: 'var(--yuzu-text-muted)' }}
+                >
+                  <PanelTopClose className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               )}
 
@@ -911,13 +943,29 @@ export function WidgetWorkspace({
           <div
             data-no-drag="true"
             className={`absolute top-1 left-1/2 -translate-x-1/2 z-20 flex items-center gap-0.5 px-1 py-0.5 border shadow-sm transition-opacity rounded-[var(--yuzu-control-radius)] ${
-              editMode ? 'opacity-85 hover:opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+              editMode
+                ? 'opacity-85 hover:opacity-100'
+                : canToggleHeader && widgetHeadersVisible
+                ? 'opacity-65 hover:opacity-100 group-hover:opacity-100 focus-within:opacity-100'
+                : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
             }`}
             style={{
               backgroundColor: 'var(--yuzu-surface)',
               borderColor: 'var(--yuzu-border)',
             }}
           >
+            {canToggleHeader && widgetHeadersVisible && (
+              <button
+                type="button"
+                onClick={() => updateWidgetAppearanceById(activeWidget.id, { headerVisible: true })}
+                title="Expand Widget Header Bar"
+                aria-label={`Expand ${activeWidget.appearance.title} header bar`}
+                className="p-0.5 cursor-pointer hover:bg-black/[0.06] dark:hover:bg-white/[0.08] rounded-[var(--yuzu-control-radius)]"
+                style={{ color: 'var(--yuzu-accent)' }}
+              >
+                <PanelTopOpen className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
             {editMode && !isLocked && !isMaxOverlay && !isNarrowViewport && (
               <span
                 draggable
@@ -1567,6 +1615,34 @@ export function WidgetWorkspace({
                 />
               </label>
             </div>
+
+            {selectedWidget.type === 'code-editor' && (
+              <div
+                className="p-3 border space-y-2 rounded-[var(--yuzu-control-radius)]"
+                style={{
+                  backgroundColor: 'var(--yuzu-bg)',
+                  borderColor: 'var(--yuzu-border)',
+                }}
+              >
+                <div className="font-semibold text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                  Code Editor Options
+                </div>
+                <label className="flex items-start justify-between gap-2.5 cursor-pointer">
+                  <div>
+                    <div className="font-medium">Show Combined Input &amp; Output</div>
+                    <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                      Display the integrated Stdin Input &amp; Stdout Output pane inside this Code Editor widget.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={selectedWidget.state.showCombinedIo !== false}
+                    onChange={(e) => updateSelectedState({ showCombinedIo: e.target.checked })}
+                    className="accent-[var(--yuzu-accent)] cursor-pointer mt-0.5 shrink-0"
+                  />
+                </label>
+              </div>
+            )}
 
             {/* Widget Font Size */}
             <div>

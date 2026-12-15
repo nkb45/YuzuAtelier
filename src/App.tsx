@@ -1041,6 +1041,9 @@ export default function App() {
         baseState.openTabIds = activeFid ? [activeFid] : [];
         baseState.activeTabId = activeFid || null;
       }
+      if (type === 'code-editor' && typeof baseState.showCombinedIo !== 'boolean') {
+        baseState.showCombinedIo = true;
+      }
       return {
         id: createId('w'),
         type,
@@ -2264,12 +2267,25 @@ export default function App() {
       {
         id: 'view-toggle-widget-headers',
         title: settings.widgetHeadersVisible
-          ? 'Hide Widget Headers Above Tabs'
-          : 'Show Widget Headers Above Tabs',
+          ? 'Hide Widget Header Bars'
+          : 'Show Widget Header Bars',
         category: 'View',
         disabledReason: !activeProject ? 'Open a project first.' : undefined,
         run: () =>
           updateGlobalSettings((s) => ({ ...s, widgetHeadersVisible: !s.widgetHeadersVisible })),
+      },
+      {
+        id: 'view-toggle-collapsible-widget-headers',
+        title: settings.collapsibleWidgetHeaders
+          ? 'Disable Collapsible Widget Header Bars'
+          : 'Enable Collapsible Widget Header Bars',
+        category: 'View',
+        disabledReason: !activeProject ? 'Open a project first.' : undefined,
+        run: () =>
+          updateGlobalSettings((s) => ({
+            ...s,
+            collapsibleWidgetHeaders: !s.collapsibleWidgetHeaders,
+          })),
       },
       {
         id: 'view-toggle-bottom-panel',
@@ -2669,6 +2685,7 @@ export default function App() {
                     workspace={activeProject.workspace}
                     editMode={settings.workspaceEditMode}
                     widgetHeadersVisible={settings.widgetHeadersVisible}
+                    collapsibleWidgetHeaders={settings.collapsibleWidgetHeaders}
                     selectedWidgetIdForSettings={settingsPanelWidgetId}
                     showSettingsPanel={showWidgetSettingsPanel}
                     onOpenStore={() => setShowStore(true)}

@@ -117,7 +117,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
   const [aiStatus, setAiStatus] = useState<{ checked: boolean; configured: boolean; model: string }>({
     checked: false,
     configured: false,
-    model: 'gemini-4-hydrogen',
+    model: 'gemini-3.5-flash-lite',
   });
   const [mode, setMode] = useState<AiActionMode>('chat');
   const [prompt, setPrompt] = useState('');
@@ -141,12 +141,12 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
           setAiStatus({
             checked: true,
             configured: Boolean(d.configured),
-            model: d.model || 'gemini-4-hydrogen',
+            model: d.model || 'gemini-3.5-flash-lite',
           });
         }
       })
       .catch(() => {
-        if (active) setAiStatus({ checked: true, configured: false, model: 'gemini-4-hydrogen' });
+        if (active) setAiStatus({ checked: true, configured: false, model: 'gemini-3.5-flash-lite' });
       });
     return () => {
       active = false;

@@ -680,6 +680,10 @@ function CodeEditorWithIoWidget({ widget, ctx }: { widget: WidgetInstance; ctx: 
     typeof widget.state.showMinimap === 'boolean'
       ? widget.state.showMinimap
       : ctx.settings.editorMinimap;
+  const showCombinedIo =
+    typeof widget.state.showCombinedIo === 'boolean'
+      ? widget.state.showCombinedIo
+      : true;
 
   const [ioCollapsed, setIoCollapsed] = useState(false);
   const [ioHeight, setIoHeight] = useState(160);
@@ -795,7 +799,7 @@ function CodeEditorWithIoWidget({ widget, ctx }: { widget: WidgetInstance; ctx: 
         />
       </div>
 
-      {ctx.settings.editorCombinedIo && (
+      {showCombinedIo && (
         <div
           className="shrink-0 flex flex-col border-t"
           style={{

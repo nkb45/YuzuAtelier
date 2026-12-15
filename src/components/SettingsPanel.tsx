@@ -260,7 +260,6 @@ export function SettingsPanel({
           editorHighlightActiveLine: DEFAULT_GLOBAL_SETTINGS.editorHighlightActiveLine,
           editorAutoIndent: DEFAULT_GLOBAL_SETTINGS.editorAutoIndent,
           editorBracketMatching: DEFAULT_GLOBAL_SETTINGS.editorBracketMatching,
-          editorCombinedIo: DEFAULT_GLOBAL_SETTINGS.editorCombinedIo,
         };
       }
       if (category === 'workspace') {
@@ -277,6 +276,7 @@ export function SettingsPanel({
           sidePanelWidth: DEFAULT_GLOBAL_SETTINGS.sidePanelWidth,
           defaultPanelHeaderMode: DEFAULT_GLOBAL_SETTINGS.defaultPanelHeaderMode,
           widgetHeadersVisible: DEFAULT_GLOBAL_SETTINGS.widgetHeadersVisible,
+          collapsibleWidgetHeaders: DEFAULT_GLOBAL_SETTINGS.collapsibleWidgetHeaders,
           workspaceEditMode: DEFAULT_GLOBAL_SETTINGS.workspaceEditMode,
           aiIncludeSurroundingContext: DEFAULT_GLOBAL_SETTINGS.aiIncludeSurroundingContext,
           aiRequireReviewConfirm: DEFAULT_GLOBAL_SETTINGS.aiRequireReviewConfirm,
@@ -1153,11 +1153,6 @@ export function SettingsPanel({
                       { key: 'editorHighlightActiveLine', label: 'Highlight Active Line', desc: 'Tint the active cursor row and gutter line.' },
                       { key: 'editorAutoIndent', label: 'Auto Indent', desc: 'Automatically indent on Enter and brace insertion.' },
                       { key: 'editorBracketMatching', label: 'Bracket Matching', desc: 'Highlight matching (), [], and {} pairs near cursor.' },
-                      {
-                        key: 'editorCombinedIo',
-                        label: 'Combined Input & Output in Code Editor',
-                        desc: 'Show an integrated Stdin Input & Stdout Output pane inside Code Editor. Disable to place Stdin Input / Stdout Output as separate widgets.',
-                      },
                     ] as const
                   ).map((item) => (
                     <label key={item.key} className="flex items-center justify-between gap-3 py-1 cursor-pointer">
@@ -1341,7 +1336,8 @@ export function SettingsPanel({
                   <div className="space-y-2 pt-1">
                     {(
                       [
-                        { key: 'widgetHeadersVisible', label: 'Show Widget Header Above Tabs', desc: 'Display the widget name bar above panel tabs (e.g. Code Editor above file tabs).' },
+                        { key: 'widgetHeadersVisible', label: 'Show Widget Header Bar', desc: 'Display the header bar containing the widget name (e.g. Code Editor) and widget settings controls.' },
+                        { key: 'collapsibleWidgetHeaders', label: 'Collapsible Widget Header Bar', desc: 'Allow opening and closing each widget header bar (e.g. Code Editor & Widget Settings bar) inline.' },
                         { key: 'activityBarVisible', label: 'Show Activity Bar', desc: 'Display the left vertical icon navigation strip.' },
                         { key: 'statusBarVisible', label: 'Show Status Bar', desc: 'Display the bottom status bar with Ln/Col, C++ standard, and theme.' },
                         { key: 'sidePanelPinned', label: 'Pin Side Panel (Dock Mode)', desc: 'Dock Side Panel beside the grid instead of floating over it.' },

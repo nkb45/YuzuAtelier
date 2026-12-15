@@ -602,7 +602,6 @@ export interface GlobalSettings {
   editorHighlightActiveLine: boolean;
   editorAutoIndent: boolean;
   editorBracketMatching: boolean;
-  editorCombinedIo: boolean;
   defaultLayoutPreset: DefaultLayoutPreset;
   defaultLayoutId?: string;
   defaultWidgetRowHeight: number;
@@ -616,6 +615,7 @@ export interface GlobalSettings {
   activeActivitySection: ActivitySectionId;
   defaultPanelHeaderMode: PanelHeaderMode;
   widgetHeadersVisible: boolean;
+  collapsibleWidgetHeaders: boolean;
   workspaceEditMode: boolean;
   customLayouts: SavedLayoutDefinition[];
   favoriteLayoutIds: string[];

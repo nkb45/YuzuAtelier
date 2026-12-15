@@ -214,12 +214,15 @@ export function buildWorkspaceFromSavedLayout(params: {
       const baseState: Record<string, unknown> = reused
         ? JSON.parse(JSON.stringify(reused.state))
         : wType === 'code-editor'
-        ? { openTabIds: activeFid ? [activeFid] : [], activeTabId: activeFid }
+        ? { openTabIds: activeFid ? [activeFid] : [], activeTabId: activeFid, showCombinedIo: true }
         : {};
 
       if (wType === 'code-editor' && !Array.isArray(baseState.openTabIds)) {
         baseState.openTabIds = activeFid ? [activeFid] : [];
         baseState.activeTabId = activeFid;
+      }
+      if (wType === 'code-editor' && typeof baseState.showCombinedIo !== 'boolean') {
+        baseState.showCombinedIo = true;
       }
 
       widgets[wid] = {

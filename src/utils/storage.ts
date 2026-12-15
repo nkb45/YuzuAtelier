@@ -73,7 +73,6 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   editorHighlightActiveLine: true,
   editorAutoIndent: true,
   editorBracketMatching: true,
-  editorCombinedIo: true,
   defaultLayoutPreset: 'blank',
   defaultLayoutId: 'layout-blank',
   defaultWidgetRowHeight: 72,
@@ -87,6 +86,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   activeActivitySection: 'explorer',
   defaultPanelHeaderMode: 'standard',
   widgetHeadersVisible: true,
+  collapsibleWidgetHeaders: true,
   workspaceEditMode: false,
   customLayouts: [],
   favoriteLayoutIds: ['layout-blank', 'layout-default', 'layout-competitive'],
@@ -157,6 +157,10 @@ export function mergeGlobalSettings(raw?: Partial<GlobalSettings> | null): Globa
       typeof src.widgetHeadersVisible === 'boolean'
         ? src.widgetHeadersVisible
         : DEFAULT_GLOBAL_SETTINGS.widgetHeadersVisible,
+    collapsibleWidgetHeaders:
+      typeof src.collapsibleWidgetHeaders === 'boolean'
+        ? src.collapsibleWidgetHeaders
+        : DEFAULT_GLOBAL_SETTINGS.collapsibleWidgetHeaders,
     activeActivitySection,
     installedThemeIds: Array.from(installedSet),
     favoriteThemeIds: Array.isArray(src.favoriteThemeIds)
