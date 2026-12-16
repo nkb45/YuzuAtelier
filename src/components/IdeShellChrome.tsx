@@ -53,7 +53,7 @@ const GlobalSearchWidget = lazy(() =>
   import('./AdvancedWidgets').then((m) => ({ default: m.GlobalSearchWidget }))
 );
 import { IconResolver } from './IconResolver';
-import { AccountMenu } from './AccountMenu';
+import { AccountMenu, CloudSyncState } from './AccountMenu';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
   Button,
@@ -94,6 +94,9 @@ export interface IdeTopBarProps {
   onExportBackupJson: () => void;
   onUpdateSettings: (updater: (prev: GlobalSettings) => GlobalSettings) => void;
   onNotice?: (kind: 'ok' | 'err', text: string) => void;
+  cloudSyncState?: CloudSyncState;
+  lastCloudSyncedAt?: number | null;
+  onSyncNow?: () => void;
 }
 
 export function IdeTopBar({
@@ -123,6 +126,9 @@ export function IdeTopBar({
   onExportBackupJson,
   onUpdateSettings,
   onNotice,
+  cloudSyncState = 'idle',
+  lastCloudSyncedAt = null,
+  onSyncNow,
 }: IdeTopBarProps) {
   const activeFile = project.files.find((f) => f.id === project.activeFileId) || project.files[0] || null;
   const availableLayouts = useMemo(
@@ -358,7 +364,14 @@ export function IdeTopBar({
 
         <PWAInstallButton variant="compact" />
 
-        <AccountMenu compact onOpenThemeStore={onOpenThemeStore} onNotice={onNotice} />
+        <AccountMenu
+          compact
+          cloudSyncState={cloudSyncState}
+          lastSyncedAt={lastCloudSyncedAt}
+          onSyncNow={onSyncNow}
+          onOpenThemeStore={onOpenThemeStore}
+          onNotice={onNotice}
+        />
 
         <IconButton
           label="Command Palette"

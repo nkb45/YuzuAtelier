@@ -11,6 +11,9 @@ import {
   GitCommit,
   LayoutGrid,
   ListTree,
+  Lock,
+  LogIn,
+  MailCheck,
   Plus,
   RefreshCw,
   Search,
@@ -18,6 +21,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import { AI_MODEL_OPTIONS, VALID_WIDGET_TYPE_IDS, WIDGET_CATALOG } from '../data/catalog';
 import { buildWorkspaceFromSavedLayout } from '../data/layouts';
 import { AiModelId, CustomWidgetDefinition, SavedLayoutDefinition, WidgetInstance } from '../types';
@@ -72,13 +76,30 @@ interface AiChatEntry {
   };
 }
 
+interface AiQuotaInfo {
+  dailyLimit: number;
+  usedTokens: number;
+  remainingTokens: number;
+  requestsToday: number;
+  rpmLimit: number;
+  resetAt: string;
+}
+
 export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
+  const { user, authReady, openAuthModal } = useAuth();
   const selectedModel: AiModelId = ctx.settings.aiModel || 'gemini-3.5-flash-lite';
-  const [aiStatus, setAiStatus] = useState<{ checked: boolean; configured: boolean; model: string }>({
+  const [aiStatus, setAiStatus] = useState<{
+    checked: boolean;
+    configured: boolean;
+    model: string;
+    dailyTokenLimit: number;
+  }>({
     checked: false,
     configured: false,
     model: 'gemini-3.5-flash-lite',
+    dailyTokenLimit: 50000,
   });
+  const [quota, setQuota] = useState<AiQuotaInfo | null>(null);
   const [mode, setMode] = useState<AiActionMode>('chat');
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
@@ -86,6 +107,8 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
   const [includeWholeFile, setIncludeWholeFile] = useState(ctx.settings.aiIncludeSurroundingContext);
   const [messages, setMessages] = useState<AiChatEntry[]>([]);
   const [appliedMsgId, setAppliedMsgId] = useState<string | null>(null);
+
+  const canUseAi = Boolean(user && user.emailVerified);
 
   const activeFile = useMemo(
     () => ctx.project.files.find((f) => f.id === ctx.project.activeFileId) || ctx.project.files[0] || null,
@@ -96,22 +119,54 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
     let active = true;
     fetch('/api/ai/status')
       .then((r) => r.json())
-      .then((d: { configured?: boolean; model?: string }) => {
+      .then((d: { configured?: boolean; model?: string; dailyTokenLimit?: number }) => {
         if (active) {
           setAiStatus({
             checked: true,
             configured: Boolean(d.configured),
             model: d.model || 'gemini-3.5-flash-lite',
+            dailyTokenLimit: typeof d.dailyTokenLimit === 'number' ? d.dailyTokenLimit : 50000,
           });
         }
       })
       .catch(() => {
-        if (active) setAiStatus({ checked: true, configured: false, model: 'gemini-3.5-flash-lite' });
+        if (active) {
+          setAiStatus({
+            checked: true,
+            configured: false,
+            model: 'gemini-3.5-flash-lite',
+            dailyTokenLimit: 50000,
+          });
+        }
       });
     return () => {
       active = false;
     };
   }, []);
+
+  const refreshQuota = useCallback(async () => {
+    if (!user || !user.emailVerified) {
+      setQuota(null);
+      return;
+    }
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/ai/quota', {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => null)) as { quota?: AiQuotaInfo } | null;
+      if (data?.quota) {
+        setQuota(data.quota);
+      }
+    } catch {
+      // ignore background quota check failure
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void refreshQuota();
+  }, [refreshQuota]);
 
   const lastDiagnostic = useMemo(() => {
     const exec = ctx.project.lastExecution;
@@ -120,12 +175,30 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
   }, [ctx.project.lastExecution]);
 
   const handleSend = async (explicitMode?: AiActionMode, explicitPrompt?: string) => {
+    if (!user) {
+      openAuthModal('signin');
+      return;
+    }
+    if (!user.emailVerified) {
+      openAuthModal('verify');
+      return;
+    }
+
     const targetMode = explicitMode || mode;
     const textPrompt = (explicitPrompt ?? prompt).trim();
     const attachedSel = ctx.pendingAiSelection?.selection || '';
 
     if (!textPrompt && !attachedSel && targetMode === 'chat') {
       setErrorMsg('Enter a question or select code in the editor first.');
+      return;
+    }
+
+    if (quota && quota.remainingTokens <= 0) {
+      setErrorMsg(
+        `Daily AI token limit reached (${quota.dailyLimit.toLocaleString()} tokens/day). Quota resets at ${new Date(
+          quota.resetAt
+        ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
+      );
       return;
     }
 
@@ -147,10 +220,16 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
     if (!explicitPrompt) setPrompt('');
 
     try {
+      const idToken = await user.getIdToken();
+      const authHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      };
+
       if (targetMode === 'layout') {
         const res = await fetch('/api/ai/layout', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders,
           body: JSON.stringify({
             model: selectedModel,
             goal: userLabel,
@@ -163,6 +242,17 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
           }),
         });
         const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+        if (data?.quota && typeof data.quota === 'object') {
+          setQuota(data.quota as AiQuotaInfo);
+        }
+        if (res.status === 401) {
+          openAuthModal('signin');
+          throw new Error((data?.message as string) || 'Please sign in to use AI Layout Assistant.');
+        }
+        if (res.status === 403) {
+          openAuthModal('verify');
+          throw new Error((data?.message as string) || 'Please verify your email to use AI Layout Assistant.');
+        }
         if (!res.ok || !data) {
           throw new Error((data?.message as string) || `AI Layout returned HTTP ${res.status}`);
         }
@@ -197,7 +287,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
       } else {
         const res = await fetch('/api/ai/assist', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders,
           body: JSON.stringify({
             model: selectedModel,
             action: targetMode,
@@ -209,6 +299,17 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
           }),
         });
         const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+        if (data?.quota && typeof data.quota === 'object') {
+          setQuota(data.quota as AiQuotaInfo);
+        }
+        if (res.status === 401) {
+          openAuthModal('signin');
+          throw new Error((data?.message as string) || 'Please sign in to use AI Assistant.');
+        }
+        if (res.status === 403) {
+          openAuthModal('verify');
+          throw new Error((data?.message as string) || 'Please verify your email to use AI Assistant.');
+        }
         if (!res.ok || !data) {
           throw new Error((data?.message as string) || `AI Assistant returned HTTP ${res.status}`);
         }
@@ -231,6 +332,12 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
       setLoading(false);
     }
   };
+
+  const dailyLimit = quota?.dailyLimit ?? aiStatus.dailyTokenLimit;
+  const usedTokens = quota?.usedTokens ?? 0;
+  const remainingTokens = quota?.remainingTokens ?? dailyLimit;
+  const quotaPct = dailyLimit > 0 ? Math.min(100, Math.round((usedTokens / dailyLimit) * 100)) : 0;
+  const isQuotaExhausted = Boolean(quota && quota.remainingTokens <= 0);
 
   return (
     <div className="h-full flex flex-col text-xs overflow-hidden">
@@ -290,6 +397,46 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
         </div>
       </div>
 
+      {/* Daily Token Quota Bar (Signed-in Verified Accounts) */}
+      {canUseAi && aiStatus.configured && (
+        <div
+          className="px-3 py-1.5 border-b flex flex-col gap-1 shrink-0"
+          style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-surface)' }}
+        >
+          <div className="flex items-center justify-between text-[11px] tabular-nums">
+            <span style={{ color: 'var(--yuzu-text-muted)' }}>Daily AI Token Quota</span>
+            <span
+              className="font-semibold"
+              style={{
+                color: isQuotaExhausted
+                  ? 'var(--yuzu-red)'
+                  : quotaPct >= 80
+                  ? 'var(--yuzu-warning)'
+                  : 'var(--yuzu-text)',
+              }}
+            >
+              {remainingTokens.toLocaleString()} / {dailyLimit.toLocaleString()} left
+            </span>
+          </div>
+          <div
+            className="w-full h-1 overflow-hidden"
+            style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}
+          >
+            <div
+              className="h-full transition-all duration-200"
+              style={{
+                width: `${quotaPct}%`,
+                backgroundColor: isQuotaExhausted
+                  ? 'var(--yuzu-red)'
+                  : quotaPct >= 80
+                  ? 'var(--yuzu-warning)'
+                  : 'var(--yuzu-accent)',
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Server Config Notice (No API Key UI) */}
       {aiStatus.checked && !aiStatus.configured && (
         <div className="p-2.5 border-b shrink-0" style={{ borderColor: 'var(--yuzu-border)' }}>
@@ -302,7 +449,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
       )}
 
       {/* Pending Editor Selection Confirmation Card */}
-      {ctx.pendingAiSelection && (
+      {canUseAi && ctx.pendingAiSelection && (
         <div
           className="px-3 py-2 border-b flex items-center justify-between gap-2 text-[11px] shrink-0"
           style={{ backgroundColor: 'var(--yuzu-accent-soft)', borderColor: 'var(--yuzu-accent)' }}
@@ -338,14 +485,14 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
           <button
             key={act}
             type="button"
-            disabled={loading}
+            disabled={loading || !canUseAi || isQuotaExhausted}
             onClick={() => {
               setMode(act);
               if (act !== 'layout') {
                 void handleSend(act, prompt.trim() || `Run ${label} on ${activeFile?.name || 'active code'}`);
               }
             }}
-            className="px-2 py-0.5 border text-[11px] cursor-pointer disabled:opacity-45 whitespace-nowrap rounded-[var(--yuzu-control-radius)] hover:bg-[var(--yuzu-hover-tint)]"
+            className="px-2 py-0.5 border text-[11px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap rounded-[var(--yuzu-control-radius)] hover:bg-[var(--yuzu-hover-tint)]"
             style={{
               backgroundColor: mode === act ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-bg)',
               borderColor: mode === act ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
@@ -356,15 +503,57 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
         ))}
       </div>
 
-      {/* Messages Stream */}
+      {/* Messages Stream or Sign-In Gate */}
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
-        {messages.length === 0 && (
+        {!authReady ? (
+          <LoadingIndicator label="Checking account status..." />
+        ) : !user ? (
+          <div
+            className="border p-4 space-y-3 rounded-[var(--yuzu-card-radius)]"
+            style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)' }}
+          >
+            <div className="flex items-center gap-2 font-semibold">
+              <Lock className="w-4 h-4" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+              <span>Sign in required for AI Assistant</span>
+            </div>
+            <p className="leading-relaxed" style={{ color: 'var(--yuzu-text-muted)' }}>
+              AI code reviews, debugging, and layout generation require a signed-in account. Signed-in users receive a daily allowance of{' '}
+              <span className="font-semibold" style={{ color: 'var(--yuzu-text)' }}>
+                {aiStatus.dailyTokenLimit.toLocaleString()} tokens/day
+              </span>{' '}
+              and automatic cloud sync for layouts, themes, and connections.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" size="sm" onClick={() => openAuthModal('signin')}>
+                <LogIn className="w-3.5 h-3.5" />
+                Sign in / Create Account
+              </Button>
+            </div>
+          </div>
+        ) : !user.emailVerified ? (
+          <div
+            className="border p-4 space-y-3 rounded-[var(--yuzu-card-radius)]"
+            style={{ backgroundColor: 'var(--yuzu-warning-soft)', borderColor: 'var(--yuzu-warning)' }}
+          >
+            <div className="flex items-center gap-2 font-semibold">
+              <MailCheck className="w-4 h-4" style={{ color: 'var(--yuzu-warning)' }} aria-hidden="true" />
+              <span>Verify your email to unlock AI</span>
+            </div>
+            <p className="leading-relaxed" style={{ color: 'var(--yuzu-text-muted)' }}>
+              Verify your email address ({user.email}) to use the AI Assistant ({aiStatus.dailyTokenLimit.toLocaleString()} tokens/day) and cloud sync.
+            </p>
+            <Button variant="primary" size="sm" onClick={() => openAuthModal('verify')}>
+              <MailCheck className="w-3.5 h-3.5" />
+              Complete Email Verification
+            </Button>
+          </div>
+        ) : messages.length === 0 ? (
           <EmptyState
             icon={<Sparkles className="w-5 h-5" />}
             title="YuzuCode AI Assistant"
             description="Ask a question, select lines in the Code Editor and click Send to AI, run a C++ Code Review, or describe an ideal workspace in AI Layout Assistant."
           />
-        )}
+        ) : null}
 
         {messages.map((msg) => (
           <div
@@ -529,6 +718,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
         <div className="flex items-end gap-2">
           <textarea
             rows={2}
+            disabled={!canUseAi || loading || isQuotaExhausted}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
@@ -538,14 +728,23 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
               }
             }}
             placeholder={
-              mode === 'layout'
+              !canUseAi
+                ? 'Sign in with a verified account to ask AI...'
+                : isQuotaExhausted
+                ? 'Daily token limit reached. Resets at UTC midnight.'
+                : mode === 'layout'
                 ? 'e.g. Give me a competitive programming debugging cockpit...'
                 : 'Ask AI about this code... (Ctrl+Enter to send)'
             }
-            className="flex-1 px-2.5 py-1.5 border text-xs outline-none resize-none rounded-[var(--yuzu-control-radius)]"
+            className="flex-1 px-2.5 py-1.5 border text-xs outline-none resize-none disabled:opacity-50 rounded-[var(--yuzu-control-radius)]"
             style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
           />
-          <Button variant="primary" size="sm" disabled={loading} onClick={() => void handleSend()}>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={!canUseAi || loading || isQuotaExhausted}
+            onClick={() => void handleSend()}
+          >
             <Send className="w-3.5 h-3.5" />
             Send
           </Button>

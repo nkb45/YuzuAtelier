@@ -1,14 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ChevronDown, LogIn, LogOut, Palette, User as UserIcon } from 'lucide-react';
+import { AlertCircle, ChevronDown, Cloud, CloudOff, LogIn, LogOut, Palette, RefreshCw, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+
+export type CloudSyncState = 'idle' | 'syncing' | 'synced' | 'error';
 
 interface AccountMenuProps {
   compact?: boolean;
+  cloudSyncState?: CloudSyncState;
+  lastSyncedAt?: number | null;
+  onSyncNow?: () => void;
   onOpenThemeStore?: () => void;
   onNotice?: (kind: 'ok' | 'err', text: string) => void;
 }
 
-export function AccountMenu({ compact = false, onOpenThemeStore, onNotice }: AccountMenuProps) {
+export function AccountMenu({
+  compact = false,
+  cloudSyncState = 'idle',
+  lastSyncedAt = null,
+  onSyncNow,
+  onOpenThemeStore,
+  onNotice,
+}: AccountMenuProps) {
   const { user, authReady, openAuthModal, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -56,7 +68,7 @@ export function AccountMenu({ compact = false, onOpenThemeStore, onNotice }: Acc
       <button
         type="button"
         onClick={() => openAuthModal('signin')}
-        title="Sign in or create an account to publish themes"
+        title="Sign in to unlock AI Assistant and account cloud sync"
         className="px-2.5 py-1.5 border text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
         style={{
           backgroundColor: 'var(--yuzu-surface)',
@@ -72,6 +84,16 @@ export function AccountMenu({ compact = false, onOpenThemeStore, onNotice }: Acc
 
   const displayName = user.displayName || user.email?.split('@')[0] || 'Creator';
   const unverified = !user.emailVerified;
+
+  const syncSummary = unverified
+    ? 'Verify email to enable cloud sync'
+    : cloudSyncState === 'syncing'
+    ? 'Syncing layouts, themes & projects...'
+    : cloudSyncState === 'error'
+    ? 'Cloud sync issue (retrying automatically)'
+    : lastSyncedAt
+    ? `Cloud synced (${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`
+    : 'Account cloud sync active';
 
   return (
     <div ref={menuRef} className="relative">
@@ -108,7 +130,7 @@ export function AccountMenu({ compact = false, onOpenThemeStore, onNotice }: Acc
 
       {open && (
         <div
-          className="absolute right-0 mt-1.5 w-64 border shadow-xl z-50 overflow-hidden text-xs rounded-[var(--yuzu-card-radius)]"
+          className="absolute right-0 mt-1.5 w-68 border shadow-xl z-50 overflow-hidden text-xs rounded-[var(--yuzu-card-radius)]"
           style={{
             backgroundColor: 'var(--yuzu-surface)',
             borderColor: 'var(--yuzu-hairline)',
@@ -123,6 +145,28 @@ export function AccountMenu({ compact = false, onOpenThemeStore, onNotice }: Acc
                 {user.email}
               </div>
             )}
+            <div
+              className="mt-1.5 flex items-center gap-1.5 text-[11px]"
+              style={{
+                color:
+                  cloudSyncState === 'error'
+                    ? 'var(--yuzu-red)'
+                    : unverified
+                    ? 'var(--yuzu-warning)'
+                    : 'var(--yuzu-text-muted)',
+              }}
+            >
+              {unverified || cloudSyncState === 'error' ? (
+                <CloudOff className="w-3 h-3 shrink-0" aria-hidden="true" />
+              ) : (
+                <Cloud
+                  className={`w-3 h-3 shrink-0 ${cloudSyncState === 'syncing' ? 'animate-pulse' : ''}`}
+                  style={{ color: 'var(--yuzu-accent)' }}
+                  aria-hidden="true"
+                />
+              )}
+              <span className="truncate">{syncSummary}</span>
+            </div>
             {unverified && (
               <button
                 type="button"
@@ -143,6 +187,25 @@ export function AccountMenu({ compact = false, onOpenThemeStore, onNotice }: Acc
           </div>
 
           <div className="p-1.5 flex flex-col gap-0.5">
+            {!unverified && onSyncNow && (
+              <button
+                type="button"
+                disabled={cloudSyncState === 'syncing'}
+                onClick={() => {
+                  setOpen(false);
+                  onSyncNow();
+                }}
+                className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 cursor-pointer disabled:opacity-50 hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${cloudSyncState === 'syncing' ? 'animate-spin' : ''}`}
+                  style={{ color: 'var(--yuzu-accent)' }}
+                  aria-hidden="true"
+                />
+                <span>Sync Account Workspace</span>
+              </button>
+            )}
+
             {onOpenThemeStore && (
               <button
                 type="button"

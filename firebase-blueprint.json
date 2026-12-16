@@ -146,12 +146,87 @@
         }
       },
       "required": ["userId", "themeId", "createdAt"]
+    },
+    "UserSettingsSync": {
+      "title": "UserSettingsSync",
+      "description": "Per-account synchronized IDE settings including themes, widget layouts, custom widgets, and connection templates.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "settings": {
+          "type": "object",
+          "description": "Serialized GlobalSettings object (themes, customLayouts, customWidgetDefs, connectionTemplates, editor/compiler settings)."
+        },
+        "cloudCreatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "cloudUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerUid", "settings", "cloudCreatedAt", "cloudUpdatedAt"]
+    },
+    "UserProjectSync": {
+      "title": "UserProjectSync",
+      "description": "Per-account synchronized C++ project containing widget workspace placement, connection graph, files, and settings.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "clientUpdatedAt": {
+          "type": "integer",
+          "description": "Client epoch milliseconds timestamp used to resolve newer project versions."
+        },
+        "project": {
+          "type": "object",
+          "description": "Full ProjectData payload including workspace panels/widgets, connectionGraph, files, and compiler options."
+        },
+        "cloudCreatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "cloudUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerUid", "id", "name", "clientUpdatedAt", "project", "cloudCreatedAt", "cloudUpdatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user account profiles keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/sync/{docId}": {
+      "schema": { "$ref": "#/entities/UserSettingsSync" },
+      "description": "Private per-account synchronized global settings (themes, custom layouts, connection templates) at docId='settings'."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/UserProjectSync" },
+      "description": "Private per-account synchronized C++ projects including widget layouts and connection graphs."
     },
     "/publishedThemes/{themeId}": {
       "schema": { "$ref": "#/entities/PublishedTheme" },

@@ -150,6 +150,60 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidUserSettingsSync(data, userId) {
+      return data.keys().hasAll(['ownerUid', 'settings', 'cloudCreatedAt', 'cloudUpdatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'settings', 'cloudCreatedAt', 'cloudUpdatedAt'])
+        && data.ownerUid is string
+        && data.ownerUid == userId
+        && data.ownerUid == request.auth.uid
+        && data.settings is map
+        && data.settings.keys().size() <= 80
+        && data.settings.theme is string
+        && data.settings.theme.size() >= 1
+        && data.settings.theme.size() <= 100
+        && data.settings.customThemes is list
+        && data.settings.customThemes.size() <= 100
+        && data.settings.communityThemes is list
+        && data.settings.communityThemes.size() <= 100
+        && data.settings.customLayouts is list
+        && data.settings.customLayouts.size() <= 100
+        && data.settings.customWidgetDefs is list
+        && data.settings.customWidgetDefs.size() <= 100
+        && data.settings.connectionTemplates is list
+        && data.settings.connectionTemplates.size() <= 100
+        && data.cloudCreatedAt is timestamp
+        && data.cloudUpdatedAt is timestamp;
+    }
+
+    function isValidUserProjectSync(data, userId, projectId) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'name', 'project', 'clientUpdatedAt', 'cloudCreatedAt', 'cloudUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'name', 'project', 'clientUpdatedAt', 'cloudCreatedAt', 'cloudUpdatedAt'
+        ])
+        && data.ownerUid is string
+        && data.ownerUid == userId
+        && data.ownerUid == request.auth.uid
+        && data.id is string
+        && data.id == projectId
+        && isValidId(data.id)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.clientUpdatedAt is int
+        && data.clientUpdatedAt >= 0
+        && data.project is map
+        && data.project.id is string
+        && data.project.id == projectId
+        && data.project.files is list
+        && data.project.files.size() <= 200
+        && data.project.workspace is map
+        && data.project.connectionGraph is map
+        && data.cloudCreatedAt is timestamp
+        && data.cloudUpdatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
@@ -166,6 +220,47 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
       allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /sync/{docId} {
+        allow get: if isValidId(userId) && docId == 'settings' && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId)
+          && docId == 'settings'
+          && isOwner(userId)
+          && isValidUserSettingsSync(incoming(), userId)
+          && incoming().cloudCreatedAt == request.time
+          && incoming().cloudUpdatedAt == request.time;
+        allow update: if isValidId(userId)
+          && docId == 'settings'
+          && isOwner(userId)
+          && isValidUserSettingsSync(incoming(), userId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().cloudCreatedAt == existing().cloudCreatedAt
+          && incoming().cloudUpdatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'cloudUpdatedAt']);
+        allow delete: if isValidId(userId) && docId == 'settings' && isOwner(userId);
+      }
+
+      match /projects/{projectId} {
+        allow get: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(projectId)
+          && isOwner(userId)
+          && isValidUserProjectSync(incoming(), userId, projectId)
+          && incoming().cloudCreatedAt == request.time
+          && incoming().cloudUpdatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(projectId)
+          && isOwner(userId)
+          && isValidUserProjectSync(incoming(), userId, projectId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().cloudCreatedAt == existing().cloudCreatedAt
+          && incoming().cloudUpdatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'project', 'clientUpdatedAt', 'cloudUpdatedAt']);
+        allow delete: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
+      }
     }
 
     match /publishedThemes/{themeId} {

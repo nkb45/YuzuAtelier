@@ -28,7 +28,7 @@ import {
   ProjectType,
 } from '../types';
 import { IconResolver, SELECTABLE_ICONS, YUZU_PROJECT_COLORS } from './IconResolver';
-import { AccountMenu } from './AccountMenu';
+import { AccountMenu, CloudSyncState } from './AccountMenu';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface HomeViewProps {
@@ -56,6 +56,9 @@ interface HomeViewProps {
   onOpenThemeStore: () => void;
   onOpenSettings: () => void;
   onNotice?: (kind: 'ok' | 'err', text: string) => void;
+  cloudSyncState?: CloudSyncState;
+  lastCloudSyncedAt?: number | null;
+  onSyncNow?: () => void;
 }
 
 type HomeTab = 'projects' | 'favorites' | 'trash';
@@ -79,6 +82,9 @@ export function HomeView({
   onOpenThemeStore,
   onOpenSettings,
   onNotice,
+  cloudSyncState = 'idle',
+  lastCloudSyncedAt = null,
+  onSyncNow,
 }: HomeViewProps) {
   const [activeTab, setActiveTab] = useState<HomeTab>('projects');
   const [viewMode, setViewMode] = useState<ViewMode>('card');
@@ -317,7 +323,13 @@ export function HomeView({
 
         {/* Zone 3: Account, Install & Primary Action */}
         <div className="shrink-0 flex items-center gap-2">
-          <AccountMenu onOpenThemeStore={onOpenThemeStore} onNotice={onNotice} />
+          <AccountMenu
+            cloudSyncState={cloudSyncState}
+            lastSyncedAt={lastCloudSyncedAt}
+            onSyncNow={onSyncNow}
+            onOpenThemeStore={onOpenThemeStore}
+            onNotice={onNotice}
+          />
           <PWAInstallButton variant="header" />
           <button
             type="button"

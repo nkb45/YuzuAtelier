@@ -130,12 +130,21 @@ import {
 } from './utils/storage';
 import { matchesShortcut } from './utils/themeUtils';
 import { useAuth } from './contexts/AuthContext';
+import type { CloudSyncState } from './components/AccountMenu';
 import {
   fetchPublishedThemes,
   publishThemeToStore,
   toggleLikePublishedTheme,
   unpublishThemeFromStore,
 } from './services/themeStoreService';
+import {
+  clearUserSyncCache,
+  deleteUserCloudProject,
+  fetchUserCloudProjects,
+  fetchUserCloudSettings,
+  saveUserCloudProject,
+  saveUserCloudSettings,
+} from './services/userSyncService';
 
 export default function App() {
   const { user } = useAuth();
@@ -213,6 +222,8 @@ export default function App() {
     title: string;
     count: number;
   } | null>(null);
+  const [cloudSyncState, setCloudSyncState] = useState<CloudSyncState>('idle');
+  const [lastCloudSyncedAt, setLastCloudSyncedAt] = useState<number | null>(null);
 
   const editorActionsRef = useRef<Record<string, EditorRegisteredActions>>({});
   const autosaveTimerRef = useRef<number | null>(null);
@@ -229,6 +240,16 @@ export default function App() {
   const emitWidgetTypeSignalsRef = useRef<
     ((widgetTypes: WidgetTypeId[], portId: string, payload: unknown, eventType?: ConnectionEventType) => void) | null
   >(null);
+
+  const cloudSyncedUidRef = useRef<string | null>(null);
+  const lastSyncedSettingsHashRef = useRef<string>('');
+  const lastSyncedProjectHashRef = useRef<Map<string, string>>(new Map());
+  const settingsSyncTimerRef = useRef<number | null>(null);
+  const projectSyncTimersRef = useRef<Map<string, number>>(new Map());
+  const latestSettingsRef = useRef<GlobalSettings>(settings);
+  latestSettingsRef.current = settings;
+  const latestProjectsRef = useRef<ProjectData[]>(projects);
+  latestProjectsRef.current = projects;
 
   const showNotice = useCallback((kind: 'ok' | 'err', text: string) => {
     setToast({ kind, text });
@@ -268,6 +289,295 @@ export default function App() {
       mounted = false;
     };
   }, [showNotice]);
+
+  // Hydrate and synchronize per-account settings (themes, layouts, connection templates) and projects
+  useEffect(() => {
+    if (!isLoaded) return;
+
+    const uid = user && user.emailVerified ? user.uid : null;
+    if (!uid) {
+      cloudSyncedUidRef.current = null;
+      lastSyncedSettingsHashRef.current = '';
+      lastSyncedProjectHashRef.current.clear();
+      if (settingsSyncTimerRef.current) {
+        window.clearTimeout(settingsSyncTimerRef.current);
+        settingsSyncTimerRef.current = null;
+      }
+      for (const timer of projectSyncTimersRef.current.values()) {
+        window.clearTimeout(timer);
+      }
+      projectSyncTimersRef.current.clear();
+      setCloudSyncState('idle');
+      return;
+    }
+
+    let cancelled = false;
+    cloudSyncedUidRef.current = null;
+    setCloudSyncState('syncing');
+
+    const LAST_CLOUD_UID_KEY = 'yuzucode_last_cloud_uid';
+    let lastCloudUid: string | null = null;
+    try {
+      lastCloudUid = window.localStorage.getItem(LAST_CLOUD_UID_KEY);
+    } catch {
+      lastCloudUid = null;
+    }
+    const isSameOrGuestAccount = !lastCloudUid || lastCloudUid === uid;
+
+    (async () => {
+      try {
+        const [cloudSettings, cloudProjects] = await Promise.all([
+          fetchUserCloudSettings(uid),
+          fetchUserCloudProjects(uid),
+        ]);
+        if (cancelled) return;
+
+        const localSettings = latestSettingsRef.current;
+        const localProjects = latestProjectsRef.current;
+
+        const mergeById = <T extends { id: string }>(primary: T[], secondary: T[]): T[] => {
+          const map = new Map<string, T>();
+          for (const item of primary) map.set(item.id, item);
+          for (const item of secondary) {
+            if (!map.has(item.id)) map.set(item.id, item);
+          }
+          return Array.from(map.values());
+        };
+
+        let nextSettings: GlobalSettings;
+        let shouldUploadSettings = false;
+        if (!isSameOrGuestAccount) {
+          nextSettings = cloudSettings || DEFAULT_GLOBAL_SETTINGS;
+          shouldUploadSettings = !cloudSettings;
+        } else if (!cloudSettings) {
+          nextSettings = localSettings;
+          shouldUploadSettings = true;
+        } else {
+          const mergedCustomThemes = mergeById(cloudSettings.customThemes, localSettings.customThemes);
+          const mergedCommunityThemes = mergeById(cloudSettings.communityThemes, localSettings.communityThemes);
+          const mergedCustomLayouts = mergeById(cloudSettings.customLayouts, localSettings.customLayouts);
+          const mergedCustomWidgets = mergeById(cloudSettings.customWidgetDefs, localSettings.customWidgetDefs);
+          const mergedConnectionTemplates = mergeById(
+            cloudSettings.connectionTemplates || [],
+            localSettings.connectionTemplates || []
+          );
+          const mergedInstalledThemes = Array.from(
+            new Set([...cloudSettings.installedThemeIds, ...localSettings.installedThemeIds])
+          );
+
+          nextSettings = {
+            ...cloudSettings,
+            customThemes: mergedCustomThemes,
+            communityThemes: mergedCommunityThemes,
+            customLayouts: mergedCustomLayouts,
+            customWidgetDefs: mergedCustomWidgets,
+            connectionTemplates: mergedConnectionTemplates,
+            installedThemeIds: mergedInstalledThemes,
+          };
+
+          shouldUploadSettings = JSON.stringify(nextSettings) !== JSON.stringify(cloudSettings);
+        }
+
+        let nextProjects: ProjectData[];
+        const projectsToUpload: ProjectData[] = [];
+        if (!isSameOrGuestAccount) {
+          nextProjects = cloudProjects;
+        } else {
+          const cloudMap = new Map(cloudProjects.map((p) => [p.id, p]));
+          const mergedMap = new Map(cloudProjects.map((p) => [p.id, p]));
+          for (const lp of localProjects) {
+            const cp = cloudMap.get(lp.id);
+            if (!cp) {
+              mergedMap.set(lp.id, lp);
+              projectsToUpload.push(lp);
+            } else if ((lp.updatedAt || 0) > (cp.updatedAt || 0)) {
+              mergedMap.set(lp.id, lp);
+              projectsToUpload.push(lp);
+            }
+          }
+          nextProjects = Array.from(mergedMap.values())
+            .sort((a, b) => (b.lastOpenedAt || b.updatedAt || 0) - (a.lastOpenedAt || a.updatedAt || 0))
+            .slice(0, 50);
+        }
+
+        await replaceAllBackupData({
+          app: 'YuzuCode',
+          version: 3,
+          exportedAt: Date.now(),
+          settings: nextSettings,
+          projects: nextProjects,
+        });
+        if (cancelled) return;
+
+        setSettings(nextSettings);
+        setProjects(nextProjects);
+        setActiveProjectId((currActiveId) => {
+          if (currActiveId && nextProjects.some((p) => p.id === currActiveId && p.trashedAt === null)) {
+            return currActiveId;
+          }
+          if (
+            nextSettings.startupScreen === 'last-project' &&
+            nextSettings.lastActiveProjectId &&
+            nextProjects.some((p) => p.id === nextSettings.lastActiveProjectId && p.trashedAt === null)
+          ) {
+            return nextSettings.lastActiveProjectId;
+          }
+          return null;
+        });
+
+        if (shouldUploadSettings) {
+          await saveUserCloudSettings(uid, nextSettings);
+        }
+        for (const proj of projectsToUpload) {
+          await saveUserCloudProject(uid, proj);
+        }
+        if (cancelled) return;
+
+        lastSyncedSettingsHashRef.current = JSON.stringify(nextSettings);
+        const projHashes = new Map<string, string>();
+        for (const p of nextProjects) {
+          projHashes.set(p.id, JSON.stringify(p));
+        }
+        lastSyncedProjectHashRef.current = projHashes;
+
+        try {
+          window.localStorage.setItem(LAST_CLOUD_UID_KEY, uid);
+        } catch {
+          // ignore localStorage write errors
+        }
+        cloudSyncedUidRef.current = uid;
+        setCloudSyncState('synced');
+        setLastCloudSyncedAt(Date.now());
+      } catch (err: unknown) {
+        if (!cancelled) {
+          console.error('Account cloud sync hydration failed:', err);
+          setCloudSyncState('error');
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoaded, user?.uid, user?.emailVerified]);
+
+  // Debounced cloud sync for global settings (themes, custom layouts, connection templates, shortcuts)
+  useEffect(() => {
+    const uid = user && user.emailVerified ? user.uid : null;
+    if (!uid || cloudSyncedUidRef.current !== uid) return;
+
+    const serialized = JSON.stringify(settings);
+    if (serialized === lastSyncedSettingsHashRef.current) return;
+
+    if (settingsSyncTimerRef.current) {
+      window.clearTimeout(settingsSyncTimerRef.current);
+    }
+    setCloudSyncState('syncing');
+    settingsSyncTimerRef.current = window.setTimeout(() => {
+      settingsSyncTimerRef.current = null;
+      const latest = latestSettingsRef.current;
+      const latestSerialized = JSON.stringify(latest);
+      if (latestSerialized === lastSyncedSettingsHashRef.current) {
+        setCloudSyncState('synced');
+        return;
+      }
+      void saveUserCloudSettings(uid, latest)
+        .then(() => {
+          lastSyncedSettingsHashRef.current = latestSerialized;
+          setCloudSyncState('synced');
+          setLastCloudSyncedAt(Date.now());
+        })
+        .catch((err) => {
+          console.error('Cloud settings sync failed:', err);
+          setCloudSyncState('error');
+        });
+    }, 2000);
+
+    return () => {
+      if (settingsSyncTimerRef.current) {
+        window.clearTimeout(settingsSyncTimerRef.current);
+        settingsSyncTimerRef.current = null;
+      }
+    };
+  }, [settings, user?.uid, user?.emailVerified]);
+
+  // Debounced cloud sync per modified project (widget placement, connection graph, files)
+  useEffect(() => {
+    const uid = user && user.emailVerified ? user.uid : null;
+    if (!uid || cloudSyncedUidRef.current !== uid) return;
+
+    for (const proj of projects.slice(0, 50)) {
+      const serialized = JSON.stringify(proj);
+      if (lastSyncedProjectHashRef.current.get(proj.id) === serialized) continue;
+
+      const existingTimer = projectSyncTimersRef.current.get(proj.id);
+      if (existingTimer) {
+        window.clearTimeout(existingTimer);
+      }
+      setCloudSyncState('syncing');
+
+      const projId = proj.id;
+      const timer = window.setTimeout(() => {
+        projectSyncTimersRef.current.delete(projId);
+        const latestProj = latestProjectsRef.current.find((p) => p.id === projId);
+        if (!latestProj) return;
+        const latestSerialized = JSON.stringify(latestProj);
+        if (lastSyncedProjectHashRef.current.get(projId) === latestSerialized) return;
+
+        void saveUserCloudProject(uid, latestProj)
+          .then(() => {
+            lastSyncedProjectHashRef.current.set(projId, latestSerialized);
+            setCloudSyncState('synced');
+            setLastCloudSyncedAt(Date.now());
+          })
+          .catch((err) => {
+            console.error(`Cloud project sync failed (${projId}):`, err);
+            setCloudSyncState('error');
+          });
+      }, 2000);
+
+      projectSyncTimersRef.current.set(projId, timer);
+    }
+  }, [projects, user?.uid, user?.emailVerified]);
+
+  const handleSyncNow = useCallback(async () => {
+    if (!user || !user.emailVerified) return;
+    const uid = user.uid;
+    setCloudSyncState('syncing');
+    try {
+      if (settingsSyncTimerRef.current) {
+        window.clearTimeout(settingsSyncTimerRef.current);
+        settingsSyncTimerRef.current = null;
+      }
+      for (const timer of projectSyncTimersRef.current.values()) {
+        window.clearTimeout(timer);
+      }
+      projectSyncTimersRef.current.clear();
+
+      const currSettings = latestSettingsRef.current;
+      const currSettingsJson = JSON.stringify(currSettings);
+      if (currSettingsJson !== lastSyncedSettingsHashRef.current) {
+        await saveUserCloudSettings(uid, currSettings);
+        lastSyncedSettingsHashRef.current = currSettingsJson;
+      }
+
+      for (const p of latestProjectsRef.current.slice(0, 50)) {
+        const pJson = JSON.stringify(p);
+        if (lastSyncedProjectHashRef.current.get(p.id) !== pJson) {
+          await saveUserCloudProject(uid, p);
+          lastSyncedProjectHashRef.current.set(p.id, pJson);
+        }
+      }
+
+      cloudSyncedUidRef.current = uid;
+      setCloudSyncState('synced');
+      setLastCloudSyncedAt(Date.now());
+      showNotice('ok', 'Workspace layouts, themes, connections, and projects synced to your account.');
+    } catch (err: unknown) {
+      setCloudSyncState('error');
+      showNotice('err', `Cloud sync failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    }
+  }, [user, showNotice]);
 
   const refreshPublishedThemes = useCallback(async (silent = false) => {
     setIsLoadingPublished(true);
@@ -1093,15 +1403,33 @@ export default function App() {
   };
 
   const handleDeletePermanently = async (projectId: string) => {
+    const timer = projectSyncTimersRef.current.get(projectId);
+    if (timer) {
+      window.clearTimeout(timer);
+      projectSyncTimersRef.current.delete(projectId);
+    }
+    lastSyncedProjectHashRef.current.delete(projectId);
     setProjects((prev) => prev.filter((p) => p.id !== projectId));
     await deleteProjectFromDb(projectId).catch(() => showNotice('err', 'Failed to delete project permanently.'));
+    if (user && user.emailVerified && cloudSyncedUidRef.current === user.uid) {
+      await deleteUserCloudProject(user.uid, projectId).catch(() => undefined);
+    }
   };
 
   const handleEmptyTrash = async () => {
     const trashedIds = projects.filter((p) => p.trashedAt !== null).map((p) => p.id);
     setProjects((prev) => prev.filter((p) => p.trashedAt === null));
     for (const id of trashedIds) {
+      const timer = projectSyncTimersRef.current.get(id);
+      if (timer) {
+        window.clearTimeout(timer);
+        projectSyncTimersRef.current.delete(id);
+      }
+      lastSyncedProjectHashRef.current.delete(id);
       await deleteProjectFromDb(id).catch(() => undefined);
+      if (user && user.emailVerified && cloudSyncedUidRef.current === user.uid) {
+        await deleteUserCloudProject(user.uid, id).catch(() => undefined);
+      }
     }
   };
 
@@ -2638,6 +2966,9 @@ export default function App() {
   const handleResetAllLocalData = async () => {
     try {
       await clearAllIndexedDbData();
+      clearUserSyncCache();
+      lastSyncedSettingsHashRef.current = '';
+      lastSyncedProjectHashRef.current.clear();
       setProjects([]);
       setSettings(DEFAULT_GLOBAL_SETTINGS);
       setActiveProjectId(null);
@@ -2669,6 +3000,9 @@ export default function App() {
             onOpenThemeStore={() => setShowThemeStore(true)}
             onOpenSettings={() => setShowGlobalSettings(true)}
             onNotice={showNotice}
+            cloudSyncState={cloudSyncState}
+            lastCloudSyncedAt={lastCloudSyncedAt}
+            onSyncNow={() => void handleSyncNow()}
           />
         </Suspense>
       ) : (
@@ -2710,6 +3044,9 @@ export default function App() {
             onExportBackupJson={handleExportBackup}
             onUpdateSettings={updateGlobalSettings}
             onNotice={showNotice}
+            cloudSyncState={cloudSyncState}
+            lastCloudSyncedAt={lastCloudSyncedAt}
+            onSyncNow={() => void handleSyncNow()}
           />
 
           {/* Main IDE Body: Activity Rail + Side Panel + Workspace/Connection Studio + Bottom Panel */}
