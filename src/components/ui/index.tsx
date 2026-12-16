@@ -9,7 +9,6 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { useI18n } from '../../i18n';
 
 /* ------------------------------------------------------------------ */
 /* Button & IconButton                                                */
@@ -342,9 +341,8 @@ export function SearchInput({
   onClear?: () => void;
   autoFocus?: boolean;
 }) {
-  const { pick } = useI18n();
-  const resolvedPlaceholder = placeholder ?? pick('Search...', '検索...');
-  const resolvedAriaLabel = ariaLabel ?? pick('Search', '検索');
+  const resolvedPlaceholder = placeholder ?? 'Search...';
+  const resolvedAriaLabel = ariaLabel ?? 'Search';
   return (
     <div className={`relative flex items-center ${className}`}>
       <Search
@@ -374,7 +372,7 @@ export function SearchInput({
             onChange('');
             onClear?.();
           }}
-          aria-label={pick('Clear search', '検索をクリア')}
+          aria-label="Clear search"
           className="absolute right-2 p-0.5 cursor-pointer"
           style={{ color: 'var(--yuzu-text-subtle)' }}
         >
@@ -463,7 +461,6 @@ export function Toggle({
   description?: string;
   disabled?: boolean;
 }) {
-  const { pick } = useI18n();
   return (
     <div className="flex items-center justify-between gap-3">
       {(label || description) && (
@@ -480,7 +477,7 @@ export function Toggle({
         type="button"
         role="switch"
         aria-checked={checked}
-        aria-label={label || pick('Toggle setting', '設定を切り替え')}
+        aria-label={label || 'Toggle setting'}
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className="w-9 h-5 border p-0.5 flex items-center shrink-0 cursor-pointer disabled:opacity-40"
@@ -651,9 +648,8 @@ export function Breadcrumb({
 }: {
   items: Array<{ label: string; onClick?: () => void }>;
 }) {
-  const { pick } = useI18n();
   return (
-    <nav aria-label={pick('Breadcrumb', 'パンくずリスト')} className="flex items-center gap-1 text-xs min-w-0">
+    <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs min-w-0">
       {items.map((item, idx) => (
         <React.Fragment key={`${item.label}-${idx}`}>
           {idx > 0 && (
@@ -696,7 +692,6 @@ export function Modal({
   maxWidthClass?: string;
   children: React.ReactNode;
 }) {
-  const { pick } = useI18n();
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -737,7 +732,7 @@ export function Modal({
               </p>
             )}
           </div>
-          <IconButton label={pick('Close modal', 'モーダルを閉じる')} onClick={onClose}>
+          <IconButton label="Close modal" onClick={onClose}>
             <X className="w-4 h-4" />
           </IconButton>
         </div>
@@ -766,7 +761,6 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
-  const { pick } = useI18n();
   return (
     <Modal open={open} title={title} onClose={onCancel} maxWidthClass="max-w-sm">
       <div className="space-y-4 text-xs">
@@ -775,10 +769,10 @@ export function ConfirmDialog({
         </p>
         <div className="flex items-center justify-end gap-2">
           <Button variant="secondary" onClick={onCancel}>
-            {cancelLabel ?? pick('Cancel', 'キャンセル')}
+            {cancelLabel ?? 'Cancel'}
           </Button>
           <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm}>
-            {confirmLabel ?? pick('Confirm', '確定')}
+            {confirmLabel ?? 'Confirm'}
           </Button>
         </div>
       </div>
@@ -874,7 +868,6 @@ export function Toast({
   text: string;
   onDismiss?: () => void;
 }) {
-  const { pick } = useI18n();
   return (
     <div
       role="status"
@@ -901,7 +894,7 @@ export function Toast({
       )}
       <span className="truncate">{text}</span>
       {onDismiss && (
-        <button type="button" onClick={onDismiss} aria-label={pick('Dismiss message', 'メッセージを閉じる')} className="ml-1 opacity-70 hover:opacity-100 cursor-pointer">
+        <button type="button" onClick={onDismiss} aria-label="Dismiss message" className="ml-1 opacity-70 hover:opacity-100 cursor-pointer">
           <X className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       )}
@@ -922,7 +915,6 @@ export function Notification({
   action?: React.ReactNode;
   onDismiss?: () => void;
 }) {
-  const { pick } = useI18n();
   const palette =
     kind === 'err'
       ? { bg: 'var(--yuzu-red-soft)', border: 'var(--yuzu-red)', fg: 'var(--yuzu-red)' }
@@ -950,7 +942,7 @@ export function Notification({
       <div className="flex items-center gap-2 shrink-0">
         {action}
         {onDismiss && (
-          <IconButton label={pick('Dismiss notification', '通知を閉じる')} size="xs" onClick={onDismiss}>
+          <IconButton label="Dismiss notification" size="xs" onClick={onDismiss}>
             <X className="w-3 h-3" />
           </IconButton>
         )}
@@ -1083,11 +1075,10 @@ export function EmptyState({
 }
 
 export function LoadingIndicator({ label }: { label?: string }) {
-  const { pick } = useI18n();
   return (
     <div className="flex items-center justify-center gap-2 p-4 text-xs" style={{ color: 'var(--yuzu-text-muted)' }}>
       <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-      <span>{label ?? pick('Loading...', '読み込み中...')}</span>
+      <span>{label ?? 'Loading...'}</span>
     </div>
   );
 }

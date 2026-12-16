@@ -48,7 +48,6 @@ import {
   X,
 } from 'lucide-react';
 import { computeEffectiveThemeColors } from '../data/themes';
-import { useI18n } from '../i18n';
 import { ProjectFile, ThemeDefinition } from '../types';
 import {
   computeCodeMinimapLayout,
@@ -257,7 +256,6 @@ export function CodeEditorPane({
   onSendSelectionToAi,
   registerEditorActions,
 }: CodeEditorPaneProps) {
-  const { pick } = useI18n();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -755,7 +753,7 @@ export function CodeEditorPane({
                 <button
                   type="button"
                   onClick={() => onCloseTab(file.id)}
-                  aria-label={pick(`Close tab ${file.name}`, `タブ ${file.name} を閉じる`)}
+                  aria-label={`Close tab ${file.name}`}
                   className="opacity-55 hover:opacity-100 cursor-pointer p-0.5"
                 >
                   <X className="w-3 h-3" aria-hidden="true" />
@@ -766,8 +764,8 @@ export function CodeEditorPane({
           <button
             type="button"
             onClick={onCreateNewFile}
-            title={pick('New C++ file', '新しい C++ ファイル')}
-            aria-label={pick('New file in editor', 'エディタに新規ファイル作成')}
+            title="New C++ file"
+            aria-label="New file in editor"
             className="p-1 hover:bg-[var(--yuzu-hover-tint)] cursor-pointer shrink-0"
             style={{ color: 'var(--yuzu-text-muted)' }}
           >
@@ -782,8 +780,8 @@ export function CodeEditorPane({
               onClick={handleSendToAi}
               title={
                 hasSelection
-                  ? pick('Send selected code to AI Assistant', '選択したコードを AI アシスタントへ送信')
-                  : pick('Send active file to AI Assistant', '現在のファイルを AI アシスタントへ送信')
+                  ? 'Send selected code to AI Assistant'
+                  : 'Send active file to AI Assistant'
               }
               className="px-2 py-0.5 border text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
               style={{
@@ -793,15 +791,15 @@ export function CodeEditorPane({
               }}
             >
               <Bot className="w-3 h-3" aria-hidden="true" />
-              <span>{hasSelection ? pick('Ask AI (Sel)', 'AI に質問 (選択)') : pick('Ask AI', 'AI に質問')}</span>
+              <span>{hasSelection ? 'Ask AI (Sel)' : 'Ask AI'}</span>
             </button>
           )}
           {activeFile && (
             <button
               type="button"
               onClick={() => onFormatActiveFile(activeFile.id)}
-              title={pick('Format C++ File', 'C++ ファイルを整形')}
-              aria-label={pick('Format C++ File', 'C++ ファイルを整形')}
+              title="Format C++ File"
+              aria-label="Format C++ File"
               className="p-1 hover:bg-[var(--yuzu-hover-tint)] cursor-pointer"
               style={{ color: 'var(--yuzu-text-muted)' }}
             >
@@ -811,8 +809,8 @@ export function CodeEditorPane({
           <button
             type="button"
             onClick={() => setShowSearch((s) => !s)}
-            title={pick('Find & Replace (Ctrl/Cmd+F)', '検索・置換 (Ctrl/Cmd+F)')}
-            aria-label={pick('Toggle Find and Replace', '検索と置換を切り替え')}
+            title="Find & Replace (Ctrl/Cmd+F)"
+            aria-label="Toggle Find and Replace"
             className="p-1 hover:bg-[var(--yuzu-hover-tint)] cursor-pointer"
             style={{
               color: showSearch ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)',
@@ -824,8 +822,8 @@ export function CodeEditorPane({
           <button
             type="button"
             onClick={onToggleMinimap}
-            title={showMinimap ? pick('Hide Minimap', 'ミニマップを隠す') : pick('Show Minimap', 'ミニマップを表示')}
-            aria-label={showMinimap ? pick('Hide Minimap', 'ミニマップを隠す') : pick('Show Minimap', 'ミニマップを表示')}
+            title={showMinimap ? 'Hide Minimap' : 'Show Minimap'}
+            aria-label={showMinimap ? 'Hide Minimap' : 'Show Minimap'}
             className="p-1 hover:bg-[var(--yuzu-hover-tint)] cursor-pointer"
             style={{
               color: showMinimap ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)',
@@ -850,8 +848,8 @@ export function CodeEditorPane({
             type="text"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
-            placeholder={pick('Find...', '検索...')}
-            aria-label={pick('Find text', 'テキスト検索')}
+            placeholder="Find..."
+            aria-label="Find text"
             className="px-2 py-1 border text-xs w-36 outline-none font-mono"
             style={{
               backgroundColor: 'var(--yuzu-surface)',
@@ -861,7 +859,7 @@ export function CodeEditorPane({
           <button
             type="button"
             onClick={() => viewRef.current && findPrevious(viewRef.current)}
-            aria-label={pick('Find previous', '前を検索')}
+            aria-label="Find previous"
             className="p-1 border cursor-pointer"
             style={{ borderColor: 'var(--yuzu-border)' }}
           >
@@ -870,7 +868,7 @@ export function CodeEditorPane({
           <button
             type="button"
             onClick={() => viewRef.current && findNext(viewRef.current)}
-            aria-label={pick('Find next', '次を検索')}
+            aria-label="Find next"
             className="p-1 border cursor-pointer"
             style={{ borderColor: 'var(--yuzu-border)' }}
           >
@@ -884,7 +882,7 @@ export function CodeEditorPane({
               borderColor: caseSensitive ? 'var(--yuzu-accent)' : 'var(--yuzu-border)',
               backgroundColor: caseSensitive ? 'var(--yuzu-accent-soft)' : 'transparent',
             }}
-            title={pick('Match Case', '大文字・小文字を区別')}
+            title="Match Case"
           >
             Aa
           </button>
@@ -892,8 +890,8 @@ export function CodeEditorPane({
             type="text"
             value={replaceText}
             onChange={(e) => setReplaceText(e.target.value)}
-            placeholder={pick('Replace...', '置換...')}
-            aria-label={pick('Replace text', '置換後のテキスト')}
+            placeholder="Replace..."
+            aria-label="Replace text"
             className="px-2 py-1 border text-xs w-32 outline-none font-mono"
             style={{
               backgroundColor: 'var(--yuzu-surface)',
@@ -907,7 +905,7 @@ export function CodeEditorPane({
             style={{ borderColor: 'var(--yuzu-border)' }}
           >
             <Replace className="w-3 h-3" aria-hidden="true" />
-            {pick('Replace', '置換')}
+            Replace
           </button>
           <button
             type="button"
@@ -915,12 +913,12 @@ export function CodeEditorPane({
             className="px-2 py-1 border text-[11px] cursor-pointer"
             style={{ borderColor: 'var(--yuzu-border)' }}
           >
-            {pick('Replace All', 'すべて置換')}
+            Replace All
           </button>
           <button
             type="button"
             onClick={() => setShowSearch(false)}
-            aria-label={pick('Close find bar', '検索バーを閉じる')}
+            aria-label="Close find bar"
             className="ml-auto p-1 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -932,7 +930,7 @@ export function CodeEditorPane({
       {!activeFile ? (
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-2">
           <p className="text-xs font-medium" style={{ color: 'var(--yuzu-text-muted)' }}>
-            {pick('No file open in this Code Editor.', 'このコードエディタで開いているファイルがありません。')}
+            No file open in this Code Editor.
           </p>
           <button
             type="button"
@@ -940,7 +938,7 @@ export function CodeEditorPane({
             className="px-3 py-1.5 text-xs font-semibold cursor-pointer"
             style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
           >
-            {pick('Create File', 'ファイルを作成')}
+            Create File
           </button>
         </div>
       ) : (
@@ -950,8 +948,8 @@ export function CodeEditorPane({
             <canvas
               ref={minimapCanvasRef}
               onMouseDown={handleMinimapMouseDown}
-              title={pick('Editor Minimap (click or drag to scroll)', 'エディタミニマップ (クリックまたはドラッグでスクロール)')}
-              aria-label={pick('Editor Minimap (click or drag to scroll)', 'エディタミニマップ (クリックまたはドラッグでスクロール)')}
+              title="Editor Minimap (click or drag to scroll)"
+              aria-label="Editor Minimap (click or drag to scroll)"
               className="w-28 max-w-[26%] h-full shrink-0 border-l cursor-pointer block"
               style={{
                 borderColor: 'var(--yuzu-border)',
@@ -974,7 +972,7 @@ export function CodeEditorPane({
         >
           <span>{activeFile.name}</span>
           <span>
-            {pick(`Ln ${cursorInfo.line}, Col ${cursorInfo.col} · C++`, `${cursorInfo.line} 行, ${cursorInfo.col} 列 · C++`)}
+            {`Ln ${cursorInfo.line}, Col ${cursorInfo.col} · C++`}
           </span>
         </div>
       )}

@@ -1,4 +1,4 @@
-import { AppearanceOverrides, GlobalSettings, ThemeColors, ThemeDefinition, ThemeOrigin, ThemeTone, UiLanguage } from '../types';
+import { AppearanceOverrides, GlobalSettings, ThemeColors, ThemeDefinition } from '../types';
 
 export const OFFICIAL_THEMES: ThemeDefinition[] = [
   {
@@ -576,85 +576,4 @@ export function applyThemeToDocument(
   if (themeMeta) {
     themeMeta.setAttribute('content', colors.headerBg);
   }
-}
-
-export const BUILTIN_THEME_JA: Record<string, { name?: string; description: string }> = {
-  'yuzu-light': {
-    name: 'Yuzu ライト',
-    description: '爽やかな建築的デイライトキャンバスに、スレートインク文字と鮮やかな柚子アンバーを組み合わせた公式標準テーマ。',
-  },
-  'yuzu-dark': {
-    name: 'Yuzu ダーク',
-    description: '落ち着いたボタニカル・グラファイト基調に、セージのハイライトと柚子ゴールドを配した精密なダークスタジオテーマ。',
-  },
-  'yuzu-citrus': {
-    name: 'Yuzu シトラス',
-    description: '陽だまりのようなゴールデンクリームに、活気あるタンジェリンオレンジと温かみのある枠線を合わせたテーマ。',
-  },
-  'comm-midnight-matcha': {
-    name: 'ミッドナイト抹茶',
-    description: '深い抹茶色のダーク背景に、温かなアンバーとセージグリーンのコメントが映えるテーマ。',
-  },
-  'comm-nordic-slate': {
-    name: 'ノルディック・スレート',
-    description: '洗練された北欧スレート背景に、読みやすいフロスト文字とカッパーのアクセントを配置。',
-  },
-  'comm-solarized-ivory': {
-    name: 'ソラライズド・アイボリー',
-    description: 'クラシックな紙面風のアイボリー背景にテラコッタ色のキーワードを採用した目に優しいライトテーマ。',
-  },
-  'comm-sakura-ink': {
-    name: '桜インク',
-    description: '柔らかな和紙色ベースに、鮮烈な朱色アクセントと深い藍色の構文色をあしらったテーマ。',
-  },
-  'comm-cobalt-citrus': {
-    name: 'コバルト・シトラス',
-    description: '深いコバルトブルーの夜空背景に、視認性の高いタンジェリンオレンジを組み合わせたテーマ。',
-  },
-  'comm-monokai-charcoal': {
-    name: 'シトラス Monokai',
-    description: '競技プログラマー向けの伝統的チャコール高コントラストに、柚子ゴールドとライムを調和。',
-  },
-};
-
-export const THEME_PRESET_JA: Record<string, string> = {
-  'preset-yuzu-ivory': 'Yuzu アイボリー',
-  'preset-yuzu-dark': 'Yuzu チャコール',
-  'preset-yuzu-citrus': 'シトラスゼスト',
-  'preset-matcha': '抹茶ダスク',
-  'preset-nordic': 'ノルディック・カッパー',
-  'preset-solarized': 'パーチメント (羊皮紙)',
-  'preset-sakura': '桜インク',
-  'preset-cobalt': 'コバルト・シトラス',
-};
-
-export function getLocalizedThemeMeta(
-  theme: ThemeDefinition,
-  lang: UiLanguage
-): { name: string; description: string } {
-  if (lang !== 'ja') return { name: theme.name, description: theme.description };
-  const ja = BUILTIN_THEME_JA[theme.id];
-  if (ja) return { name: ja.name || theme.name, description: ja.description };
-  if (theme.description === 'Imported YuzuCode theme.') {
-    return { name: theme.name, description: 'インポートされたカスタムテーマ。' };
-  }
-  return { name: theme.name, description: theme.description };
-}
-
-export function getLocalizedThemePresetName(preset: ThemeColorPreset, lang: UiLanguage): string {
-  return lang === 'ja' ? THEME_PRESET_JA[preset.id] || preset.name : preset.name;
-}
-
-export function getThemeOriginLabel(origin: ThemeOrigin, lang: UiLanguage): string {
-  if (lang !== 'ja') {
-    return origin === 'official' ? 'Official' : origin === 'community' ? 'Community' : 'Custom';
-  }
-  return origin === 'official' ? '公式' : origin === 'community' ? 'コミュニティ' : 'カスタム';
-}
-
-export function getThemeToneLabel(tone: ThemeTone, lang: UiLanguage): string {
-  if (lang !== 'ja') {
-    return tone === 'light' ? 'Light' : tone === 'dark' ? 'Dark' : 'Colorful';
-  }
-  return tone === 'light' ? 'ライト' : tone === 'dark' ? 'ダーク' : 'カラフル';
 }

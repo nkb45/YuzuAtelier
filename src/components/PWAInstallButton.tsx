@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Download, Share, Smartphone, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
-import { useI18n } from '../i18n';
 
 export interface PWAInstallButtonProps {
   variant?: 'header' | 'compact' | 'card';
@@ -12,7 +11,6 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
-  const { pick } = useI18n();
 
   // In standalone mode, hide compact/header install prompts completely
   if (isInstalled && variant !== 'card') {
@@ -32,7 +30,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           }}
         >
           <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>{pick('Installed as standalone app', 'スタンドアロンアプリとしてインストール済み')}</span>
+          <span>Installed as standalone app</span>
         </div>
       );
     }
@@ -49,7 +47,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           }}
         >
           <Download className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{pick('Install YuzuCode App', 'YuzuCode アプリをインストール')}</span>
+          <span>Install YuzuCode App</span>
         </button>
       );
     }
@@ -68,7 +66,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             }}
           >
             <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{pick('Add to Home Screen (iOS)', 'ホーム画面に追加 (iOS)')}</span>
+            <span>Add to Home Screen (iOS)</span>
           </button>
           {showIOSGuide && <IOSInstallModal onClose={() => setShowIOSGuide(false)} />}
         </>
@@ -77,10 +75,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
     return (
       <p className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-        {pick(
-          'Open YuzuCode directly in Chrome, Edge, or Safari and select “Install app” from your browser’s address bar or menu to run it as a desktop/mobile app.',
-          'Chrome・Edge・Safari で直接 YuzuCode を開き、ブラウザのアドレスバーまたはメニューから「アプリをインストール」を選択するとデスクトップ/モバイルアプリとして実行できます。'
-        )}
+        Open YuzuCode directly in Chrome, Edge, or Safari and select “Install app” from your browser’s address bar or menu to run it as a desktop/mobile app.
       </p>
     );
   }
@@ -91,7 +86,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       <button
         type="button"
         onClick={() => void install()}
-        title={pick('Install YuzuCode as an app', 'YuzuCode をアプリとしてインストール')}
+        title="Install YuzuCode as an app"
         className={
           variant === 'compact'
             ? 'px-2 py-1 text-xs font-medium flex items-center gap-1.5 cursor-pointer border hover:bg-[var(--yuzu-hover-tint)] whitespace-nowrap shrink-0 rounded-[var(--yuzu-control-radius)]'
@@ -109,7 +104,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           aria-hidden="true"
         />
         <span className={variant === 'compact' ? 'hidden md:inline' : ''}>
-          {pick('Install App', 'アプリをインストール')}
+          Install App
         </span>
       </button>
     );
@@ -122,7 +117,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          title={pick('Install YuzuCode on iPhone / iPad', 'iPhone / iPad に YuzuCode をインストール')}
+          title="Install YuzuCode on iPhone / iPad"
           className={
             variant === 'compact'
               ? 'px-2 py-1 text-xs font-medium flex items-center gap-1.5 cursor-pointer border hover:bg-[var(--yuzu-hover-tint)] whitespace-nowrap shrink-0 rounded-[var(--yuzu-control-radius)]'
@@ -140,7 +135,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             aria-hidden="true"
           />
           <span className={variant === 'compact' ? 'hidden md:inline' : ''}>
-            {pick('Install App', 'アプリをインストール')}
+            Install App
           </span>
         </button>
         {showIOSGuide && <IOSInstallModal onClose={() => setShowIOSGuide(false)} />}
@@ -152,7 +147,6 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 };
 
 const IOSInstallModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const { pick } = useI18n();
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
@@ -170,12 +164,12 @@ const IOSInstallModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       >
         <div className="flex items-center justify-between gap-2">
           <h3 id="ios-install-title" className="font-display text-sm font-bold">
-            {pick('Install YuzuCode on iOS', 'iOS に YuzuCode をインストール')}
+            Install YuzuCode on iOS
           </h3>
           <button
             type="button"
             onClick={onClose}
-            aria-label={pick('Close', '閉じる')}
+            aria-label="Close"
             className="p-1 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
             style={{ color: 'var(--yuzu-text-muted)' }}
           >
@@ -187,19 +181,19 @@ const IOSInstallModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
           style={{ color: 'var(--yuzu-text-muted)' }}
         >
           <li>
-            {pick('Tap the ', 'Safari のツールバーにある ')}
+            Tap the{' '}
             <span className="inline-flex items-center gap-1 font-semibold" style={{ color: 'var(--yuzu-text)' }}>
               <Share className="w-3.5 h-3.5" aria-hidden="true" />
-              {pick('Share', '共有')}
+              Share
             </span>
-            {pick(' button in Safari’s toolbar.', ' ボタンをタップします。')}
+            {' button in Safari’s toolbar.'}
           </li>
           <li>
-            {pick('Scroll down and tap ', '下にスクロールして ')}
+            Scroll down and tap{' '}
             <strong style={{ color: 'var(--yuzu-text)' }}>
-              {pick('Add to Home Screen', 'ホーム画面に追加')}
+              Add to Home Screen
             </strong>
-            {pick('.', ' をタップします。')}
+            .
           </li>
         </ol>
         <button
@@ -211,7 +205,7 @@ const IOSInstallModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             color: 'var(--yuzu-accent-text)',
           }}
         >
-          {pick('Done', '完了')}
+          Done
         </button>
       </div>
     </div>
@@ -220,7 +214,6 @@ const IOSInstallModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
 export const OfflineIndicator: React.FC = () => {
   const isOnline = useOnlineStatus();
-  const { pick } = useI18n();
 
   if (isOnline) return null;
 
@@ -236,7 +229,7 @@ export const OfflineIndicator: React.FC = () => {
       }}
     >
       <WifiOff className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-      <span>{pick('Offline Mode — Local workspace cached', 'オフラインモード — ローカルワークスペースをキャッシュ済み')}</span>
+      <span>Offline Mode — Local workspace cached</span>
     </div>
   );
 };

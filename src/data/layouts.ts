@@ -6,7 +6,6 @@ import {
   ProjectFile,
   SavedLayoutDefinition,
   SavedLayoutPanelSlot,
-  UiLanguage,
   WidgetInstance,
   WidgetTypeId,
   WorkspaceLayout,
@@ -378,64 +377,4 @@ export function validateImportedLayoutJson(
       updatedAt: Date.now(),
     },
   };
-}
-
-export const BUILTIN_LAYOUT_JA: Record<string, { name: string; description: string }> = {
-  'layout-default': {
-    name: 'デフォルト',
-    description: 'ファイルエクスプローラー、コードエディタ、ターミナルのバランス構成。',
-  },
-  'layout-coding': {
-    name: 'コーディング集中',
-    description: 'コードエディタにアウトライン・スニペット・ターミナルを組み合わせた構成。',
-  },
-  'layout-split-editor': {
-    name: 'エディタ分割',
-    description: '2つのコードエディタを左右に並べ、下部にターミナルを配置した構成。',
-  },
-  'layout-full-stack': {
-    name: 'フルスタック',
-    description: 'エクスプローラー、コードエディタ、AI、Git、ターミナルを一画面に集約。',
-  },
-  'layout-competitive': {
-    name: '競技プログラミング',
-    description: 'エディタ、テストケース管理、標準入力、テスト結果、総合判定、出力差分を配置。',
-  },
-  'layout-debugging': {
-    name: 'デバッグ',
-    description: 'コンパイラ診断、実行時間・メモリ、実行履歴、差分比較に特化した構成。',
-  },
-  'layout-minimal': {
-    name: 'ミニマル',
-    description: '余計なパネルを省き、全画面コードエディタのみで集中できる構成。',
-  },
-  'layout-writing': {
-    name: 'ドキュメント・考察',
-    description: 'Markdown エディタ、ライブプレビュー、学習ノート、TODO を並べた構成。',
-  },
-  'layout-testing': {
-    name: 'テスト検証',
-    description: 'ストレステスト、ランダム入力生成、テストケース、出力差分を並べた検証構成。',
-  },
-  'layout-custom': {
-    name: 'カスタム',
-    description: '自由にウィジェットを配置して拡張できるシンプルな開始グリッド。',
-  },
-  'layout-blank': {
-    name: '空のワークスペース',
-    description: 'ウィジェットなしの空画面からウィジェットストアで自由に構築します。',
-  },
-};
-
-export function getLocalizedLayoutMeta(
-  layout: SavedLayoutDefinition,
-  lang: UiLanguage
-): { name: string; description: string } {
-  if (lang !== 'ja') return { name: layout.name, description: layout.description };
-  const ja = BUILTIN_LAYOUT_JA[layout.id];
-  if (ja) return ja;
-  if (layout.description === 'Imported custom YuzuCode layout.') {
-    return { name: layout.name, description: 'インポートされたカスタムレイアウト。' };
-  }
-  return { name: layout.name, description: layout.description };
 }
