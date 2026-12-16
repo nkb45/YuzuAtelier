@@ -76,12 +76,15 @@ interface AiChatEntry {
   };
 }
 
+interface AiTierQuota {
+  limit: number;
+  used: number;
+  remaining: number;
+}
+
 interface AiQuotaInfo {
-  dailyLimit: number;
-  usedTokens: number;
-  remainingTokens: number;
-  requestsToday: number;
-  rpmLimit: number;
+  flashlite: AiTierQuota;
+  gemma: AiTierQuota;
   resetAt: string;
 }
 
@@ -92,12 +95,12 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
     checked: boolean;
     configured: boolean;
     model: string;
-    dailyTokenLimit: number;
+    rpdLimits: { flashlite: number; gemma: number };
   }>({
     checked: false,
     configured: false,
     model: 'gemini-3.5-flash-lite',
-    dailyTokenLimit: 50000,
+    rpdLimits: { flashlite: 100, gemma: 500 },
   });
   const [quota, setQuota] = useState<AiQuotaInfo | null>(null);
   const [mode, setMode] = useState<AiActionMode>('chat');
@@ -119,13 +122,16 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
     let active = true;
     fetch('/api/ai/status')
       .then((r) => r.json())
-      .then((d: { configured?: boolean; model?: string; dailyTokenLimit?: number }) => {
+      .then((d: { configured?: boolean; model?: string; rpdLimits?: { flashlite?: number; gemma?: number } }) => {
         if (active) {
           setAiStatus({
             checked: true,
             configured: Boolean(d.configured),
             model: d.model || 'gemini-3.5-flash-lite',
-            dailyTokenLimit: typeof d.dailyTokenLimit === 'number' ? d.dailyTokenLimit : 50000,
+            rpdLimits: {
+              flashlite: typeof d.rpdLimits?.flashlite === 'number' ? d.rpdLimits.flashlite : 100,
+              gemma: typeof d.rpdLimits?.gemma === 'number' ? d.rpdLimits.gemma : 500,
+            },
           });
         }
       })
@@ -135,7 +141,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
             checked: true,
             configured: false,
             model: 'gemini-3.5-flash-lite',
-            dailyTokenLimit: 50000,
+            rpdLimits: { flashlite: 100, gemma: 500 },
           });
         }
       });
@@ -193,9 +199,9 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
       return;
     }
 
-    if (quota && quota.remainingTokens <= 0) {
+    if (quota && activeTierQuota.remaining <= 0) {
       setErrorMsg(
-        `Daily AI token limit reached (${quota.dailyLimit.toLocaleString()} tokens/day). Quota resets at ${new Date(
+        `Daily request limit reached for ${activeTierLabel} (${activeTierQuota.limit} requests/day). Resets at ${new Date(
           quota.resetAt
         ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
       );
@@ -333,11 +339,18 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
     }
   };
 
-  const dailyLimit = quota?.dailyLimit ?? aiStatus.dailyTokenLimit;
-  const usedTokens = quota?.usedTokens ?? 0;
-  const remainingTokens = quota?.remainingTokens ?? dailyLimit;
-  const quotaPct = dailyLimit > 0 ? Math.min(100, Math.round((usedTokens / dailyLimit) * 100)) : 0;
-  const isQuotaExhausted = Boolean(quota && quota.remainingTokens <= 0);
+  const activeTier: 'flashlite' | 'gemma' = selectedModel.startsWith('gemma-') ? 'gemma' : 'flashlite';
+  const activeTierLabel = activeTier === 'gemma' ? 'Gemma' : 'Flash-Lite';
+  const activeTierQuota: AiTierQuota = quota?.[activeTier] ?? {
+    limit: aiStatus.rpdLimits[activeTier],
+    used: 0,
+    remaining: aiStatus.rpdLimits[activeTier],
+  };
+  const quotaPct =
+    activeTierQuota.limit > 0
+      ? Math.min(100, Math.round((activeTierQuota.used / activeTierQuota.limit) * 100))
+      : 0;
+  const isQuotaExhausted = Boolean(quota && activeTierQuota.remaining <= 0);
 
   return (
     <div className="h-full flex flex-col text-xs overflow-hidden">
@@ -397,14 +410,14 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
         </div>
       </div>
 
-      {/* Daily Token Quota Bar (Signed-in Verified Accounts) */}
+      {/* Daily RPD Quota Bar (Signed-in Verified Accounts) */}
       {canUseAi && aiStatus.configured && (
         <div
           className="px-3 py-1.5 border-b flex flex-col gap-1 shrink-0"
           style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-surface)' }}
         >
           <div className="flex items-center justify-between text-[11px] tabular-nums">
-            <span style={{ color: 'var(--yuzu-text-muted)' }}>Daily AI Token Quota</span>
+            <span style={{ color: 'var(--yuzu-text-muted)' }}>Daily RPD ({activeTierLabel})</span>
             <span
               className="font-semibold"
               style={{
@@ -415,7 +428,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
                   : 'var(--yuzu-text)',
               }}
             >
-              {remainingTokens.toLocaleString()} / {dailyLimit.toLocaleString()} left
+              {activeTierQuota.remaining} / {activeTierQuota.limit} requests left
             </span>
           </div>
           <div
@@ -517,9 +530,9 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
               <span>Sign in required for AI Assistant</span>
             </div>
             <p className="leading-relaxed" style={{ color: 'var(--yuzu-text-muted)' }}>
-              AI code reviews, debugging, and layout generation require a signed-in account. Signed-in users receive a daily allowance of{' '}
+              AI code reviews, debugging, and layout generation require a signed-in account. Signed-in users get{' '}
               <span className="font-semibold" style={{ color: 'var(--yuzu-text)' }}>
-                {aiStatus.dailyTokenLimit.toLocaleString()} tokens/day
+                Flash-Lite: {aiStatus.rpdLimits.flashlite}/day · Gemma: {aiStatus.rpdLimits.gemma}/day
               </span>{' '}
               and automatic cloud sync for layouts, themes, and connections.
             </p>
@@ -540,7 +553,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
               <span>Verify your email to unlock AI</span>
             </div>
             <p className="leading-relaxed" style={{ color: 'var(--yuzu-text-muted)' }}>
-              Verify your email address ({user.email}) to use the AI Assistant ({aiStatus.dailyTokenLimit.toLocaleString()} tokens/day) and cloud sync.
+              Verify your email address ({user.email}) to use the AI Assistant (Flash-Lite {aiStatus.rpdLimits.flashlite}/day, Gemma {aiStatus.rpdLimits.gemma}/day) and cloud sync.
             </p>
             <Button variant="primary" size="sm" onClick={() => openAuthModal('verify')}>
               <MailCheck className="w-3.5 h-3.5" />
@@ -731,7 +744,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
               !canUseAi
                 ? 'Sign in with a verified account to ask AI...'
                 : isQuotaExhausted
-                ? 'Daily token limit reached. Resets at UTC midnight.'
+                ? `Daily ${activeTierLabel} limit reached (${activeTierQuota.limit}/day). Switch model or wait for UTC reset.`
                 : mode === 'layout'
                 ? 'e.g. Give me a competitive programming debugging cockpit...'
                 : 'Ask AI about this code... (Ctrl+Enter to send)'

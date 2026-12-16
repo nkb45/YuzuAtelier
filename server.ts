@@ -66,13 +66,25 @@ function extractJsonObject(rawText: string): Record<string, unknown> | null {
   return null;
 }
 
-const AI_DAILY_TOKEN_LIMIT = (() => {
-  const raw = Number(process.env.AI_DAILY_TOKEN_LIMIT);
-  return Number.isFinite(raw) && raw >= 1000 ? Math.min(5000000, Math.floor(raw)) : 50000;
+const AI_FLASHLITE_RPD_LIMIT = (() => {
+  const raw = Number(process.env.AI_FLASHLITE_RPD_LIMIT);
+  return Number.isFinite(raw) && raw >= 1 ? Math.min(100000, Math.floor(raw)) : 100;
 })();
-const AI_MAX_OUTPUT_TOKENS = 2048;
-const AI_RPM_LIMIT = 10;
+const AI_GEMMA_RPD_LIMIT = (() => {
+  const raw = Number(process.env.AI_GEMMA_RPD_LIMIT);
+  return Number.isFinite(raw) && raw >= 1 ? Math.min(100000, Math.floor(raw)) : 500;
+})();
 const AI_QUOTA_STORE_PATH = path.resolve('/tmp', 'yuzucode-ai-quota.json');
+
+type AiModelTier = 'flashlite' | 'gemma';
+
+function resolveAiModelTier(modelId: string): AiModelTier {
+  return modelId.startsWith('gemma-') ? 'gemma' : 'flashlite';
+}
+
+function getTierDailyLimit(tier: AiModelTier): number {
+  return tier === 'gemma' ? AI_GEMMA_RPD_LIMIT : AI_FLASHLITE_RPD_LIMIT;
+}
 
 function resolveFirebaseProjectId(): string {
   if (process.env.FIREBASE_PROJECT_ID && process.env.FIREBASE_PROJECT_ID.trim()) {
@@ -103,17 +115,19 @@ const firebaseAdminAuth = (() => {
 
 interface UserAiQuotaBucket {
   dateKey: string;
-  usedTokens: number;
-  requestsToday: number;
-  minuteTimestamps: number[];
+  flashliteUsed: number;
+  gemmaUsed: number;
+}
+
+export interface AiTierQuota {
+  limit: number;
+  used: number;
+  remaining: number;
 }
 
 export interface AiQuotaSnapshot {
-  dailyLimit: number;
-  usedTokens: number;
-  remainingTokens: number;
-  requestsToday: number;
-  rpmLimit: number;
+  flashlite: AiTierQuota;
+  gemma: AiTierQuota;
   resetAt: string;
 }
 
@@ -126,6 +140,16 @@ interface AuthenticatedAiRequest extends Request {
 
 const aiQuotaStore = new Map<string, UserAiQuotaBucket>();
 
+function getUtcDateKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getNextUtcMidnightIso(): string {
+  const now = new Date();
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0));
+  return next.toISOString();
+}
+
 function loadAiQuotaStore(): void {
   try {
     if (!fs.existsSync(AI_QUOTA_STORE_PATH)) return;
@@ -133,20 +157,17 @@ function loadAiQuotaStore(): void {
     if (!raw || typeof raw !== 'object') return;
     const today = getUtcDateKey();
     for (const [uid, bucket] of Object.entries(raw)) {
-      if (
-        bucket &&
-        typeof bucket === 'object' &&
-        bucket.dateKey === today &&
-        typeof bucket.usedTokens === 'number' &&
-        Number.isFinite(bucket.usedTokens)
-      ) {
+      if (bucket && typeof bucket === 'object' && bucket.dateKey === today) {
         aiQuotaStore.set(uid, {
           dateKey: today,
-          usedTokens: Math.max(0, Math.floor(bucket.usedTokens)),
-          requestsToday: typeof bucket.requestsToday === 'number' ? Math.max(0, Math.floor(bucket.requestsToday)) : 0,
-          minuteTimestamps: Array.isArray(bucket.minuteTimestamps)
-            ? bucket.minuteTimestamps.filter((t) => typeof t === 'number' && Date.now() - t < 60_000)
-            : [],
+          flashliteUsed:
+            typeof bucket.flashliteUsed === 'number' && Number.isFinite(bucket.flashliteUsed)
+              ? Math.max(0, Math.floor(bucket.flashliteUsed))
+              : 0,
+          gemmaUsed:
+            typeof bucket.gemmaUsed === 'number' && Number.isFinite(bucket.gemmaUsed)
+              ? Math.max(0, Math.floor(bucket.gemmaUsed))
+              : 0,
         });
       }
     }
@@ -170,68 +191,54 @@ function persistAiQuotaStore(): void {
   }
 }
 
-function getUtcDateKey(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function getNextUtcMidnightIso(): string {
-  const now = new Date();
-  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0));
-  return next.toISOString();
-}
-
 function getOrResetUserQuotaBucket(uid: string): UserAiQuotaBucket {
   const today = getUtcDateKey();
-  const now = Date.now();
   const existing = aiQuotaStore.get(uid);
   if (!existing || existing.dateKey !== today) {
     const fresh: UserAiQuotaBucket = {
       dateKey: today,
-      usedTokens: 0,
-      requestsToday: 0,
-      minuteTimestamps: [],
+      flashliteUsed: 0,
+      gemmaUsed: 0,
     };
     aiQuotaStore.set(uid, fresh);
     return fresh;
   }
-  existing.minuteTimestamps = existing.minuteTimestamps.filter((ts) => now - ts < 60_000);
   return existing;
 }
 
 function getQuotaSnapshot(uid: string): AiQuotaSnapshot {
   const bucket = getOrResetUserQuotaBucket(uid);
   return {
-    dailyLimit: AI_DAILY_TOKEN_LIMIT,
-    usedTokens: bucket.usedTokens,
-    remainingTokens: Math.max(0, AI_DAILY_TOKEN_LIMIT - bucket.usedTokens),
-    requestsToday: bucket.requestsToday,
-    rpmLimit: AI_RPM_LIMIT,
+    flashlite: {
+      limit: AI_FLASHLITE_RPD_LIMIT,
+      used: bucket.flashliteUsed,
+      remaining: Math.max(0, AI_FLASHLITE_RPD_LIMIT - bucket.flashliteUsed),
+    },
+    gemma: {
+      limit: AI_GEMMA_RPD_LIMIT,
+      used: bucket.gemmaUsed,
+      remaining: Math.max(0, AI_GEMMA_RPD_LIMIT - bucket.gemmaUsed),
+    },
     resetAt: getNextUtcMidnightIso(),
   };
 }
 
-function checkAiQuotaPreFlight(
+function checkAiRpdPreFlight(
   uid: string,
-  promptText: string
+  modelId: string
 ): { allowed: true; quota: AiQuotaSnapshot } | { allowed: false; errorType: string; message: string; quota: AiQuotaSnapshot } {
   const bucket = getOrResetUserQuotaBucket(uid);
   const snapshot = getQuotaSnapshot(uid);
+  const tier = resolveAiModelTier(modelId);
+  const used = tier === 'gemma' ? bucket.gemmaUsed : bucket.flashliteUsed;
+  const limit = getTierDailyLimit(tier);
+  const tierLabel = tier === 'gemma' ? 'Gemma' : 'Flash-Lite';
 
-  if (bucket.minuteTimestamps.length >= AI_RPM_LIMIT) {
+  if (used >= limit) {
     return {
       allowed: false,
-      errorType: 'rate_limit_exceeded',
-      message: `Rate limit reached (${AI_RPM_LIMIT} AI requests per minute). Please wait a few seconds before sending again.`,
-      quota: snapshot,
-    };
-  }
-
-  const estimatedPromptTokens = Math.ceil(promptText.length / 4);
-  if (bucket.usedTokens >= AI_DAILY_TOKEN_LIMIT || bucket.usedTokens + Math.min(estimatedPromptTokens, 200) > AI_DAILY_TOKEN_LIMIT) {
-    return {
-      allowed: false,
-      errorType: 'token_limit_exceeded',
-      message: `Daily AI token limit reached (${AI_DAILY_TOKEN_LIMIT.toLocaleString()} tokens/day). Your quota resets at ${snapshot.resetAt}.`,
+      errorType: 'rpd_limit_exceeded',
+      message: `Daily request limit reached for ${tierLabel} (${limit} requests/day). Your quota resets at ${snapshot.resetAt}.`,
       quota: snapshot,
     };
   }
@@ -239,14 +246,14 @@ function checkAiQuotaPreFlight(
   return { allowed: true, quota: snapshot };
 }
 
-function recordAiTokenUsage(
-  uid: string,
-  usage: { promptTokens: number; outputTokens: number; totalTokens: number }
-): AiQuotaSnapshot {
+function recordAiRpdUsage(uid: string, modelId: string): AiQuotaSnapshot {
   const bucket = getOrResetUserQuotaBucket(uid);
-  bucket.usedTokens += Math.max(1, Math.round(usage.totalTokens));
-  bucket.requestsToday += 1;
-  bucket.minuteTimestamps.push(Date.now());
+  const tier = resolveAiModelTier(modelId);
+  if (tier === 'gemma') {
+    bucket.gemmaUsed += 1;
+  } else {
+    bucket.flashliteUsed += 1;
+  }
   persistAiQuotaStore();
   return getQuotaSnapshot(uid);
 }
@@ -302,28 +309,6 @@ async function requireVerifiedAiUser(req: AuthenticatedAiRequest, res: Response,
   }
 }
 
-function extractTokenUsage(
-  usageMetadata: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number } | undefined,
-  promptText: string,
-  outputText: string
-): { promptTokens: number; outputTokens: number; totalTokens: number } {
-  const fallbackPrompt = Math.max(1, Math.ceil(promptText.length / 4));
-  const fallbackOutput = Math.max(1, Math.ceil(outputText.length / 4));
-  const promptTokens =
-    typeof usageMetadata?.promptTokenCount === 'number' && usageMetadata.promptTokenCount > 0
-      ? usageMetadata.promptTokenCount
-      : fallbackPrompt;
-  const outputTokens =
-    typeof usageMetadata?.candidatesTokenCount === 'number' && usageMetadata.candidatesTokenCount > 0
-      ? usageMetadata.candidatesTokenCount
-      : fallbackOutput;
-  const totalTokens =
-    typeof usageMetadata?.totalTokenCount === 'number' && usageMetadata.totalTokenCount > 0
-      ? usageMetadata.totalTokenCount
-      : promptTokens + outputTokens;
-  return { promptTokens, outputTokens, totalTokens };
-}
-
 async function generateStructuredJson(
   ai: GoogleGenAI,
   requestedModel: string,
@@ -331,7 +316,6 @@ async function generateStructuredJson(
 ): Promise<{
   text: string;
   modelUsed: string;
-  usage: { promptTokens: number; outputTokens: number; totalTokens: number };
 }> {
   const candidates =
     requestedModel === 'gemini-3.1-flash-lite'
@@ -346,14 +330,11 @@ async function generateStructuredJson(
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
-          maxOutputTokens: AI_MAX_OUTPUT_TOKENS,
         },
       });
-      const text = response.text || '';
       return {
-        text,
+        text: response.text || '',
         modelUsed: modelCandidate,
-        usage: extractTokenUsage(response.usageMetadata, prompt, text),
       };
     } catch (err: unknown) {
       lastErr = err;
@@ -364,15 +345,10 @@ async function generateStructuredJson(
         const plainResponse = await ai.models.generateContent({
           model: modelCandidate,
           contents: prompt,
-          config: {
-            maxOutputTokens: AI_MAX_OUTPUT_TOKENS,
-          },
         });
-        const text = plainResponse.text || '';
         return {
-          text,
+          text: plainResponse.text || '',
           modelUsed: modelCandidate,
-          usage: extractTokenUsage(plainResponse.usageMetadata, prompt, text),
         };
       }
       const isNotFound = /404|not_found|not found|is not supported for generatecontent/i.test(msg);
@@ -931,8 +907,10 @@ async function createServer() {
       model: DEFAULT_AI_MODEL,
       models: Array.from(ALLOWED_AI_MODELS),
       requiresAuth: true,
-      dailyTokenLimit: AI_DAILY_TOKEN_LIMIT,
-      rpmLimit: AI_RPM_LIMIT,
+      rpdLimits: {
+        flashlite: AI_FLASHLITE_RPD_LIMIT,
+        gemma: AI_GEMMA_RPD_LIMIT,
+      },
     });
   });
 
@@ -1004,7 +982,7 @@ async function createServer() {
       .filter(Boolean)
       .join('\n\n');
 
-    const preFlight = checkAiQuotaPreFlight(uid, fullPrompt);
+    const preFlight = checkAiRpdPreFlight(uid, selectedModel);
     if (!preFlight.allowed) {
       res.status(429).json({
         errorType: preFlight.errorType,
@@ -1015,8 +993,8 @@ async function createServer() {
     }
 
     try {
-      const { text, modelUsed, usage } = await generateStructuredJson(ai, selectedModel, fullPrompt);
-      const quota = recordAiTokenUsage(uid, usage);
+      const { text, modelUsed } = await generateStructuredJson(ai, selectedModel, fullPrompt);
+      const quota = recordAiRpdUsage(uid, selectedModel);
       const parsed = extractJsonObject(text);
       if (parsed) {
         res.json({
@@ -1024,11 +1002,10 @@ async function createServer() {
           proposedCode: typeof parsed.proposedCode === 'string' ? parsed.proposedCode : undefined,
           reviewIssues: Array.isArray(parsed.reviewIssues) ? parsed.reviewIssues : undefined,
           model: modelUsed,
-          usage,
           quota,
         });
       } else {
-        res.json({ reply: text, model: modelUsed, usage, quota });
+        res.json({ reply: text, model: modelUsed, quota });
       }
     } catch (err: unknown) {
       res.status(502).json({
@@ -1090,7 +1067,7 @@ Return strictly JSON:
 }
 Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non-overlapping tight panels.`;
 
-    const preFlight = checkAiQuotaPreFlight(uid, prompt);
+    const preFlight = checkAiRpdPreFlight(uid, selectedModel);
     if (!preFlight.allowed) {
       res.status(429).json({
         errorType: preFlight.errorType,
@@ -1101,8 +1078,8 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     }
 
     try {
-      const { text, modelUsed, usage } = await generateStructuredJson(ai, selectedModel, prompt);
-      const quota = recordAiTokenUsage(uid, usage);
+      const { text, modelUsed } = await generateStructuredJson(ai, selectedModel, prompt);
+      const quota = recordAiRpdUsage(uid, selectedModel);
       const parsed = extractJsonObject(text) || {};
       const rawPanels = Array.isArray(parsed.panels) ? parsed.panels : [];
       const validatedPanels = rawPanels
@@ -1125,7 +1102,6 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
         res.status(422).json({
           errorType: 'ai_invalid_layout',
           message: 'AI could not produce a valid layout from registered catalog widgets.',
-          usage,
           quota,
         });
         return;
@@ -1136,7 +1112,6 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
         explanation: typeof parsed.explanation === 'string' ? parsed.explanation.slice(0, 300) : '',
         panels: validatedPanels,
         model: modelUsed,
-        usage,
         quota,
       });
     } catch (err: unknown) {
