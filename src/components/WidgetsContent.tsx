@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -44,19 +44,46 @@ import {
 } from '../utils/cppUtils';
 import { serializeSnippetsJson, validateSnippetsImportJson } from '../utils/devUtils';
 import { createId } from '../utils/storage';
-import {
-  AiAssistantWidget,
-  CodeOutlineWidget,
-  CustomUserWidget,
-  DiffViewerWidget,
-  GitClientWidget,
-  GlobalSearchWidget,
-  WidgetErrorBoundary,
-} from './AdvancedWidgets';
-import { CodeEditorPane, EditorRegisteredActions } from './CodeEditorPane';
-import { ConnectionEditorView } from './ConnectionEditorView';
+import type { EditorRegisteredActions } from './CodeEditorPane';
 import { FileExplorerView } from './FileExplorerView';
 import { TerminalPromptLine } from './TerminalPromptLine';
+import { WidgetErrorBoundary } from './WidgetErrorBoundary';
+
+const CodeEditorPane = lazy(() =>
+  import('./CodeEditorPane').then((m) => ({ default: m.CodeEditorPane }))
+);
+const ConnectionEditorView = lazy(() =>
+  import('./ConnectionEditorView').then((m) => ({ default: m.ConnectionEditorView }))
+);
+const AiAssistantWidget = lazy(() =>
+  import('./AdvancedWidgets').then((m) => ({ default: m.AiAssistantWidget }))
+);
+const CodeOutlineWidget = lazy(() =>
+  import('./AdvancedWidgets').then((m) => ({ default: m.CodeOutlineWidget }))
+);
+const CustomUserWidget = lazy(() =>
+  import('./AdvancedWidgets').then((m) => ({ default: m.CustomUserWidget }))
+);
+const DiffViewerWidget = lazy(() =>
+  import('./AdvancedWidgets').then((m) => ({ default: m.DiffViewerWidget }))
+);
+const GitClientWidget = lazy(() =>
+  import('./AdvancedWidgets').then((m) => ({ default: m.GitClientWidget }))
+);
+const GlobalSearchWidget = lazy(() =>
+  import('./AdvancedWidgets').then((m) => ({ default: m.GlobalSearchWidget }))
+);
+
+function WidgetInlineFallback({ label = 'Loading widget...' }: { label?: string }) {
+  return (
+    <div
+      className="h-full w-full flex items-center justify-center text-xs"
+      style={{ color: 'var(--yuzu-text-muted)' }}
+    >
+      {label}
+    </div>
+  );
+}
 
 export interface PendingAiSelectionInfo {
   fileId: string;
@@ -720,85 +747,87 @@ function CodeEditorWithIoWidget({ widget, ctx }: { widget: WidgetInstance; ctx: 
   return (
     <div className="h-full w-full flex flex-col min-h-0 overflow-hidden">
       <div className="flex-1 min-h-0 overflow-hidden">
-        <CodeEditorPane
-          widgetId={widget.id}
-          files={project.files}
-          openTabIds={openTabIds}
-          activeTabId={activeTabId}
-          themeDef={ctx.activeThemeDef}
-          accentOverride={ctx.settings.appearance.accentColor}
-          editorBgOverride={ctx.settings.appearance.editorBgColor}
-          borderOverride={ctx.settings.appearance.borderColor}
-          textOverride={ctx.settings.appearance.textColor}
-          fontFamily={ctx.settings.editorFontFamily}
-          fontSize={ctx.settings.editorFontSize}
-          lineHeight={ctx.settings.editorLineHeight}
-          tabSize={ctx.settings.editorTabSize}
-          wordWrap={ctx.settings.editorWordWrap}
-          showMinimap={showMinimap}
-          showLineNumbers={ctx.settings.editorLineNumbers}
-          highlightActiveLineEnabled={ctx.settings.editorHighlightActiveLine}
-          autoIndentEnabled={ctx.settings.editorAutoIndent}
-          bracketMatchingEnabled={ctx.settings.editorBracketMatching}
-          onSelectTab={(fileId) => {
-            ctx.updateWidgetState(widget.id, { activeTabId: fileId });
-            ctx.updateProject((p) => ({ ...p, activeFileId: fileId }));
-            const selectedFile = project.files.find((f) => f.id === fileId);
-            if (selectedFile) {
-              ctx.emitWidgetSignal(widget.id, 'code', selectedFile.content, 'file.changed');
-            }
-          }}
-          onCloseTab={(fileId) => {
-            const nextTabs = openTabIds.filter((id) => id !== fileId);
-            ctx.updateWidgetState(widget.id, {
-              openTabIds: nextTabs,
-              activeTabId: activeTabId === fileId ? nextTabs[0] || null : activeTabId,
-            });
-          }}
-          onReorderOrAcceptTab={(sourceWidgetId, fileId) => {
-            if (sourceWidgetId === widget.id) return;
-            const nextTabs = openTabIds.includes(fileId) ? openTabIds : [...openTabIds, fileId];
-            ctx.updateWidgetState(widget.id, { openTabIds: nextTabs, activeTabId: fileId });
-            const srcWidget = project.workspace.widgets[sourceWidgetId];
-            if (srcWidget) {
-              const srcTabs = (Array.isArray(srcWidget.state.openTabIds) ? srcWidget.state.openTabIds : []) as string[];
-              const remaining = srcTabs.filter((id) => id !== fileId);
-              ctx.updateWidgetState(sourceWidgetId, {
-                openTabIds: remaining,
-                activeTabId: remaining[0] || null,
+        <Suspense fallback={<WidgetInlineFallback label="Loading editor..." />}>
+          <CodeEditorPane
+            widgetId={widget.id}
+            files={project.files}
+            openTabIds={openTabIds}
+            activeTabId={activeTabId}
+            themeDef={ctx.activeThemeDef}
+            accentOverride={ctx.settings.appearance.accentColor}
+            editorBgOverride={ctx.settings.appearance.editorBgColor}
+            borderOverride={ctx.settings.appearance.borderColor}
+            textOverride={ctx.settings.appearance.textColor}
+            fontFamily={ctx.settings.editorFontFamily}
+            fontSize={ctx.settings.editorFontSize}
+            lineHeight={ctx.settings.editorLineHeight}
+            tabSize={ctx.settings.editorTabSize}
+            wordWrap={ctx.settings.editorWordWrap}
+            showMinimap={showMinimap}
+            showLineNumbers={ctx.settings.editorLineNumbers}
+            highlightActiveLineEnabled={ctx.settings.editorHighlightActiveLine}
+            autoIndentEnabled={ctx.settings.editorAutoIndent}
+            bracketMatchingEnabled={ctx.settings.editorBracketMatching}
+            onSelectTab={(fileId) => {
+              ctx.updateWidgetState(widget.id, { activeTabId: fileId });
+              ctx.updateProject((p) => ({ ...p, activeFileId: fileId }));
+              const selectedFile = project.files.find((f) => f.id === fileId);
+              if (selectedFile) {
+                ctx.emitWidgetSignal(widget.id, 'code', selectedFile.content, 'file.changed');
+              }
+            }}
+            onCloseTab={(fileId) => {
+              const nextTabs = openTabIds.filter((id) => id !== fileId);
+              ctx.updateWidgetState(widget.id, {
+                openTabIds: nextTabs,
+                activeTabId: activeTabId === fileId ? nextTabs[0] || null : activeTabId,
               });
-            }
-          }}
-          onUpdateFileContent={(fileId, content) => {
-            ctx.updateProject((p) => ({
-              ...p,
-              files: p.files.map((f) => (f.id === fileId ? { ...f, content, updatedAt: Date.now() } : f)),
-            }));
-            ctx.emitWidgetSignal(widget.id, 'code', content, 'editor.contentChanged');
-            ctx.emitWidgetSignal(
-              widget.id,
-              'on-content-changed',
-              { type: 'editor.contentChanged', fileId, length: content.length, timestamp: Date.now() },
-              'editor.contentChanged'
-            );
-          }}
-          onCreateNewFile={() => {
-            const nextName = `file_${project.files.length + 1}.cpp`;
-            const res = ctx.createNewFile(nextName);
-            if (res.ok) {
-              // Newly created file is auto-activated in project state
-            }
-          }}
-          onToggleMinimap={() => ctx.updateWidgetState(widget.id, { showMinimap: !showMinimap })}
-          onFormatActiveFile={(fileId) => ctx.formatFileById(fileId)}
-          onCursorPositionChange={ctx.onCursorPositionChange}
-          onSendSelectionToAi={(info) => {
-            ctx.onSendSelectionToAi?.(info);
-            ctx.emitWidgetSignal(widget.id, 'selection', info.selection, 'editor.selectionChanged');
-            ctx.emitWidgetSignal(widget.id, 'on-selection-changed', info, 'editor.selectionChanged');
-          }}
-          registerEditorActions={ctx.registerEditorActions}
-        />
+            }}
+            onReorderOrAcceptTab={(sourceWidgetId, fileId) => {
+              if (sourceWidgetId === widget.id) return;
+              const nextTabs = openTabIds.includes(fileId) ? openTabIds : [...openTabIds, fileId];
+              ctx.updateWidgetState(widget.id, { openTabIds: nextTabs, activeTabId: fileId });
+              const srcWidget = project.workspace.widgets[sourceWidgetId];
+              if (srcWidget) {
+                const srcTabs = (Array.isArray(srcWidget.state.openTabIds) ? srcWidget.state.openTabIds : []) as string[];
+                const remaining = srcTabs.filter((id) => id !== fileId);
+                ctx.updateWidgetState(sourceWidgetId, {
+                  openTabIds: remaining,
+                  activeTabId: remaining[0] || null,
+                });
+              }
+            }}
+            onUpdateFileContent={(fileId, content) => {
+              ctx.updateProject((p) => ({
+                ...p,
+                files: p.files.map((f) => (f.id === fileId ? { ...f, content, updatedAt: Date.now() } : f)),
+              }));
+              ctx.emitWidgetSignal(widget.id, 'code', content, 'editor.contentChanged');
+              ctx.emitWidgetSignal(
+                widget.id,
+                'on-content-changed',
+                { type: 'editor.contentChanged', fileId, length: content.length, timestamp: Date.now() },
+                'editor.contentChanged'
+              );
+            }}
+            onCreateNewFile={() => {
+              const nextName = `file_${project.files.length + 1}.cpp`;
+              const res = ctx.createNewFile(nextName);
+              if (res.ok) {
+                // Newly created file is auto-activated in project state
+              }
+            }}
+            onToggleMinimap={() => ctx.updateWidgetState(widget.id, { showMinimap: !showMinimap })}
+            onFormatActiveFile={(fileId) => ctx.formatFileById(fileId)}
+            onCursorPositionChange={ctx.onCursorPositionChange}
+            onSendSelectionToAi={(info) => {
+              ctx.onSendSelectionToAi?.(info);
+              ctx.emitWidgetSignal(widget.id, 'selection', info.selection, 'editor.selectionChanged');
+              ctx.emitWidgetSignal(widget.id, 'on-selection-changed', info, 'editor.selectionChanged');
+            }}
+            registerEditorActions={ctx.registerEditorActions}
+          />
+        </Suspense>
       </div>
 
       {showCombinedIo && (
@@ -2882,49 +2911,75 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
       );
 
     case 'ai-assistant':
-      return <AiAssistantWidget ctx={ctx} />;
+      return (
+        <Suspense fallback={<WidgetInlineFallback />}>
+          <AiAssistantWidget ctx={ctx} />
+        </Suspense>
+      );
 
     case 'global-search':
-      return <GlobalSearchWidget ctx={ctx} />;
+      return (
+        <Suspense fallback={<WidgetInlineFallback />}>
+          <GlobalSearchWidget ctx={ctx} />
+        </Suspense>
+      );
 
     case 'code-outline':
-      return <CodeOutlineWidget ctx={ctx} />;
+      return (
+        <Suspense fallback={<WidgetInlineFallback />}>
+          <CodeOutlineWidget ctx={ctx} />
+        </Suspense>
+      );
 
     case 'diff-viewer':
-      return <DiffViewerWidget ctx={ctx} />;
+      return (
+        <Suspense fallback={<WidgetInlineFallback />}>
+          <DiffViewerWidget ctx={ctx} />
+        </Suspense>
+      );
 
     case 'git-client':
-      return <GitClientWidget ctx={ctx} />;
+      return (
+        <Suspense fallback={<WidgetInlineFallback />}>
+          <GitClientWidget ctx={ctx} />
+        </Suspense>
+      );
 
     case 'connection-editor':
       return (
-        <ConnectionEditorView
-          graph={project.connectionGraph}
-          workspaceWidgets={project.workspace.widgets}
-          templates={ctx.settings.connectionTemplates || []}
-          nodeInputs={ctx.connectionNodeInputs}
-          nodeOutputs={ctx.connectionNodeOutputs}
-          logs={ctx.connectionLogs}
-          errors={ctx.connectionErrors}
-          embedded
-          onUpdateGraph={ctx.onUpdateConnectionGraph}
-          onTestNodeOutput={ctx.onTestConnectionNodeOutput}
-          onApplyTemplate={ctx.onApplyConnectionTemplate}
-          onSaveTemplates={(updater) =>
-            ctx.updateGlobalSettings((s) => ({
-              ...s,
-              connectionTemplates: updater(s.connectionTemplates || []),
-            }))
-          }
-          onClearLogsAndErrors={ctx.onClearConnectionLogsAndErrors}
-          onSaveProjectNow={ctx.onSaveProjectNow}
-          onNotice={ctx.onNotice}
-        />
+        <Suspense fallback={<WidgetInlineFallback />}>
+          <ConnectionEditorView
+            graph={project.connectionGraph}
+            workspaceWidgets={project.workspace.widgets}
+            templates={ctx.settings.connectionTemplates || []}
+            nodeInputs={ctx.connectionNodeInputs}
+            nodeOutputs={ctx.connectionNodeOutputs}
+            logs={ctx.connectionLogs}
+            errors={ctx.connectionErrors}
+            embedded
+            onUpdateGraph={ctx.onUpdateConnectionGraph}
+            onTestNodeOutput={ctx.onTestConnectionNodeOutput}
+            onApplyTemplate={ctx.onApplyConnectionTemplate}
+            onSaveTemplates={(updater) =>
+              ctx.updateGlobalSettings((s) => ({
+                ...s,
+                connectionTemplates: updater(s.connectionTemplates || []),
+              }))
+            }
+            onClearLogsAndErrors={ctx.onClearConnectionLogsAndErrors}
+            onSaveProjectNow={ctx.onSaveProjectNow}
+            onNotice={ctx.onNotice}
+          />
+        </Suspense>
       );
 
     case 'custom-widget': {
       const def = ctx.settings.customWidgetDefs.find((d) => d.id === widget.customDefId);
-      return <CustomUserWidget widget={widget} def={def} ctx={ctx} />;
+      return (
+        <Suspense fallback={<WidgetInlineFallback />}>
+          <CustomUserWidget widget={widget} def={def} ctx={ctx} />
+        </Suspense>
+      );
     }
 
     default:

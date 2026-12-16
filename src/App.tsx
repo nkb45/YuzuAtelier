@@ -1,19 +1,65 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
-import { EditorRegisteredActions } from './components/CodeEditorPane';
-import { BottomPanel, BottomPanelTabId } from './components/BottomPanel';
-import { CommandPalette, PaletteCommand } from './components/CommandPalette';
-import { ConnectionEditorView } from './components/ConnectionEditorView';
-import { HomeView } from './components/HomeView';
-import { ActivityBarAndSidePanel, IdeStatusBar, IdeTopBar } from './components/IdeShellChrome';
-import { SettingsPanel } from './components/SettingsPanel';
+import type { EditorRegisteredActions } from './components/CodeEditorPane';
+import type { BottomPanelTabId } from './components/BottomPanel';
+import type { PaletteCommand } from './components/CommandPalette';
 import { OfflineIndicator } from './components/PWAInstallButton';
-import { ThemeStoreView } from './components/ThemeStoreView';
 import { ConfirmDialog } from './components/ui';
-import { IdeActionsContext, PendingAiSelectionInfo, WidgetBodyRenderer } from './components/WidgetsContent';
-import { WidgetStoreModal } from './components/WidgetStoreModal';
-import { WidgetWorkspace } from './components/WidgetWorkspace';
-import { SampleImportModal } from './components/SampleImportModal';
+import type { IdeActionsContext, PendingAiSelectionInfo } from './components/WidgetsContent';
+
+const HomeView = lazy(() => import('./components/HomeView').then((m) => ({ default: m.HomeView })));
+const IdeTopBar = lazy(() => import('./components/IdeShellChrome').then((m) => ({ default: m.IdeTopBar })));
+const ActivityBarAndSidePanel = lazy(() =>
+  import('./components/IdeShellChrome').then((m) => ({ default: m.ActivityBarAndSidePanel }))
+);
+const IdeStatusBar = lazy(() => import('./components/IdeShellChrome').then((m) => ({ default: m.IdeStatusBar })));
+const WidgetWorkspace = lazy(() =>
+  import('./components/WidgetWorkspace').then((m) => ({ default: m.WidgetWorkspace }))
+);
+const WidgetBodyRenderer = lazy(() =>
+  import('./components/WidgetsContent').then((m) => ({ default: m.WidgetBodyRenderer }))
+);
+const BottomPanel = lazy(() => import('./components/BottomPanel').then((m) => ({ default: m.BottomPanel })));
+const ConnectionEditorView = lazy(() =>
+  import('./components/ConnectionEditorView').then((m) => ({ default: m.ConnectionEditorView }))
+);
+const WidgetStoreModal = lazy(() =>
+  import('./components/WidgetStoreModal').then((m) => ({ default: m.WidgetStoreModal }))
+);
+const SampleImportModal = lazy(() =>
+  import('./components/SampleImportModal').then((m) => ({ default: m.SampleImportModal }))
+);
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
+const SettingsPanel = lazy(() =>
+  import('./components/SettingsPanel').then((m) => ({ default: m.SettingsPanel }))
+);
+const ThemeStoreView = lazy(() =>
+  import('./components/ThemeStoreView').then((m) => ({ default: m.ThemeStoreView }))
+);
+
+function FullScreenFallback() {
+  return (
+    <div
+      className="h-dvh w-screen flex items-center justify-center text-xs"
+      style={{ backgroundColor: 'var(--yuzu-bg)', color: 'var(--yuzu-text-muted)' }}
+    >
+      Loading workspace...
+    </div>
+  );
+}
+
+function PanelFallback() {
+  return (
+    <div
+      className="h-full w-full flex items-center justify-center text-xs"
+      style={{ color: 'var(--yuzu-text-muted)' }}
+    >
+      Loading...
+    </div>
+  );
+}
 import { getCatalogItem, WIDGET_CATALOG } from './data/catalog';
 import {
   buildWorkspaceFromSavedLayout,
@@ -112,6 +158,7 @@ export default function App() {
     }
   });
   const [bottomPanelTab, setBottomPanelTab] = useState<BottomPanelTabId>('terminal');
+  const [bottomPanelMounted, setBottomPanelMounted] = useState<boolean>(bottomPanelOpen);
   const [bottomPanelHeight, setBottomPanelHeight] = useState<number>(() => {
     try {
       const saved = Number(window.localStorage.getItem('yuzucode-bottom-panel-height'));
@@ -122,6 +169,7 @@ export default function App() {
   });
 
   useEffect(() => {
+    if (bottomPanelOpen) setBottomPanelMounted(true);
     try {
       window.localStorage.setItem('yuzucode-bottom-panel-open', String(bottomPanelOpen));
     } catch {
@@ -2576,27 +2624,30 @@ export default function App() {
   return (
     <>
       {!activeProject || !ideContext ? (
-        <HomeView
-          projects={projects}
-          settings={settings}
-          onCreateProject={(data) => void handleCreateProject(data)}
-          onOpenProject={openProjectById}
-          onRenameProject={(pid, name) => void handleRenameProject(pid, name)}
-          onDuplicateProject={(pid) => void handleDuplicateProject(pid)}
-          onToggleFavoriteProject={(pid) => void handleToggleFavoriteProject(pid)}
-          onExportProjectJson={handleExportProjectJson}
-          onMoveToTrash={(pid) => void handleMoveToTrash(pid)}
-          onRestoreProject={(pid) => void handleRestoreProject(pid)}
-          onDeletePermanently={(pid) => void handleDeletePermanently(pid)}
-          onEmptyTrash={() => void handleEmptyTrash()}
-          onOpenThemeStore={() => setShowThemeStore(true)}
-          onOpenSettings={() => setShowGlobalSettings(true)}
-        />
+        <Suspense fallback={<FullScreenFallback />}>
+          <HomeView
+            projects={projects}
+            settings={settings}
+            onCreateProject={(data) => void handleCreateProject(data)}
+            onOpenProject={openProjectById}
+            onRenameProject={(pid, name) => void handleRenameProject(pid, name)}
+            onDuplicateProject={(pid) => void handleDuplicateProject(pid)}
+            onToggleFavoriteProject={(pid) => void handleToggleFavoriteProject(pid)}
+            onExportProjectJson={handleExportProjectJson}
+            onMoveToTrash={(pid) => void handleMoveToTrash(pid)}
+            onRestoreProject={(pid) => void handleRestoreProject(pid)}
+            onDeletePermanently={(pid) => void handleDeletePermanently(pid)}
+            onEmptyTrash={() => void handleEmptyTrash()}
+            onOpenThemeStore={() => setShowThemeStore(true)}
+            onOpenSettings={() => setShowGlobalSettings(true)}
+          />
+        </Suspense>
       ) : (
-        <div
-          className="h-dvh w-screen flex flex-col overflow-hidden overscroll-none"
-          style={{ backgroundColor: 'var(--yuzu-bg)', color: 'var(--yuzu-text)' }}
-        >
+        <Suspense fallback={<FullScreenFallback />}>
+          <div
+            className="h-dvh w-screen flex flex-col overflow-hidden overscroll-none"
+            style={{ backgroundColor: 'var(--yuzu-bg)', color: 'var(--yuzu-text)' }}
+          >
           {/* Modular IDE Top Bar */}
           <IdeTopBar
             project={activeProject}
@@ -2655,37 +2706,39 @@ export default function App() {
                 }}
               >
                 {showConnectionEditor ? (
-                  <ConnectionEditorView
-                    embedded
-                    graph={activeProject.connectionGraph}
-                    workspaceWidgets={activeProject.workspace.widgets}
-                    templates={settings.connectionTemplates || []}
-                    nodeInputs={connectionNodeInputs}
-                    nodeOutputs={connectionNodeOutputs}
-                    logs={connectionLogs}
-                    errors={connectionErrors}
-                    onUpdateGraph={(nextGraph) =>
-                      updateActiveProject((p) => ({ ...p, connectionGraph: nextGraph }))
-                    }
-                    onTestNodeOutput={(nodeId, portId, samplePayload) => {
-                      propagateConnectionNodeOutput(nodeId, portId, samplePayload, undefined, true);
-                      showNotice('ok', 'Triggered connection test signal downstream.');
-                    }}
-                    onApplyTemplate={handleApplyConnectionTemplate}
-                    onSaveTemplates={(updater) =>
-                      updateGlobalSettings((s) => ({
-                        ...s,
-                        connectionTemplates: updater(s.connectionTemplates || []),
-                      }))
-                    }
-                    onClearLogsAndErrors={() => {
-                      setConnectionLogs([]);
-                      setConnectionErrors([]);
-                    }}
-                    onSaveProjectNow={() => void flushProjectSave()}
-                    onClose={() => setShowConnectionEditor(false)}
-                    onNotice={showNotice}
-                  />
+                  <Suspense fallback={<PanelFallback />}>
+                    <ConnectionEditorView
+                      embedded
+                      graph={activeProject.connectionGraph}
+                      workspaceWidgets={activeProject.workspace.widgets}
+                      templates={settings.connectionTemplates || []}
+                      nodeInputs={connectionNodeInputs}
+                      nodeOutputs={connectionNodeOutputs}
+                      logs={connectionLogs}
+                      errors={connectionErrors}
+                      onUpdateGraph={(nextGraph) =>
+                        updateActiveProject((p) => ({ ...p, connectionGraph: nextGraph }))
+                      }
+                      onTestNodeOutput={(nodeId, portId, samplePayload) => {
+                        propagateConnectionNodeOutput(nodeId, portId, samplePayload, undefined, true);
+                        showNotice('ok', 'Triggered connection test signal downstream.');
+                      }}
+                      onApplyTemplate={handleApplyConnectionTemplate}
+                      onSaveTemplates={(updater) =>
+                        updateGlobalSettings((s) => ({
+                          ...s,
+                          connectionTemplates: updater(s.connectionTemplates || []),
+                        }))
+                      }
+                      onClearLogsAndErrors={() => {
+                        setConnectionLogs([]);
+                        setConnectionErrors([]);
+                      }}
+                      onSaveProjectNow={() => void flushProjectSave()}
+                      onClose={() => setShowConnectionEditor(false)}
+                      onNotice={showNotice}
+                    />
+                  </Suspense>
                 ) : (
                   <WidgetWorkspace
                     workspace={activeProject.workspace}
@@ -2731,21 +2784,29 @@ export default function App() {
                     onCloseSettingsPanel={() => setShowWidgetSettingsPanel(false)}
                     onDuplicateWidget={duplicateWidget}
                     onCloseWidget={requestCloseWidget}
-                    renderWidgetBody={(widget) => <WidgetBodyRenderer widget={widget} ctx={ideContext} />}
+                    renderWidgetBody={(widget) => (
+                      <Suspense fallback={<PanelFallback />}>
+                        <WidgetBodyRenderer widget={widget} ctx={ideContext} />
+                      </Suspense>
+                    )}
                   />
                 )}
               </div>
 
               {/* Integrated Bottom Panel */}
-              <BottomPanel
-                open={bottomPanelOpen}
-                activeTab={bottomPanelTab}
-                height={bottomPanelHeight}
-                onChangeTab={setBottomPanelTab}
-                onChangeHeight={setBottomPanelHeight}
-                onClose={() => setBottomPanelOpen(false)}
-                ctx={ideContext}
-              />
+              {bottomPanelMounted && (
+                <Suspense fallback={null}>
+                  <BottomPanel
+                    open={bottomPanelOpen}
+                    activeTab={bottomPanelTab}
+                    height={bottomPanelHeight}
+                    onChangeTab={setBottomPanelTab}
+                    onChangeHeight={setBottomPanelHeight}
+                    onClose={() => setBottomPanelOpen(false)}
+                    ctx={ideContext}
+                  />
+                </Suspense>
+              )}
             </div>
           </div>
 
@@ -2785,39 +2846,43 @@ export default function App() {
             }
           />
 
-          <WidgetStoreModal
-            open={showStore}
-            returnLabel={`Back to ${activeProject.name}`}
-            favoriteIds={settings.favoriteWidgetIds}
-            addOrder={settings.widgetAddOrder}
-            usageCounts={settings.widgetUsageCounts}
-            customWidgets={settings.customWidgetDefs}
-            onClose={() => setShowStore(false)}
-            onAddWidget={(type) => addWidgetToWorkspace(type)}
-            onAddCustomWidget={handleAddCustomWidget}
-            onCreateCustomWidget={(def) => {
-              updateGlobalSettings((s) => ({
-                ...s,
-                customWidgetDefs: [def, ...s.customWidgetDefs],
-              }));
-              showNotice('ok', `Created custom widget "${def.name}".`);
-            }}
-            onDeleteCustomWidget={(id) => {
-              updateGlobalSettings((s) => ({
-                ...s,
-                customWidgetDefs: s.customWidgetDefs.filter((w) => w.id !== id),
-              }));
-              showNotice('ok', 'Custom widget deleted.');
-            }}
-            onToggleFavorite={(type) =>
-              updateGlobalSettings((s) => ({
-                ...s,
-                favoriteWidgetIds: s.favoriteWidgetIds.includes(type)
-                  ? s.favoriteWidgetIds.filter((id) => id !== type)
-                  : [...s.favoriteWidgetIds, type],
-              }))
-            }
-          />
+          {showStore && (
+            <Suspense fallback={null}>
+              <WidgetStoreModal
+                open={showStore}
+                returnLabel={`Back to ${activeProject.name}`}
+                favoriteIds={settings.favoriteWidgetIds}
+                addOrder={settings.widgetAddOrder}
+                usageCounts={settings.widgetUsageCounts}
+                customWidgets={settings.customWidgetDefs}
+                onClose={() => setShowStore(false)}
+                onAddWidget={(type) => addWidgetToWorkspace(type)}
+                onAddCustomWidget={handleAddCustomWidget}
+                onCreateCustomWidget={(def) => {
+                  updateGlobalSettings((s) => ({
+                    ...s,
+                    customWidgetDefs: [def, ...s.customWidgetDefs],
+                  }));
+                  showNotice('ok', `Created custom widget "${def.name}".`);
+                }}
+                onDeleteCustomWidget={(id) => {
+                  updateGlobalSettings((s) => ({
+                    ...s,
+                    customWidgetDefs: s.customWidgetDefs.filter((w) => w.id !== id),
+                  }));
+                  showNotice('ok', 'Custom widget deleted.');
+                }}
+                onToggleFavorite={(type) =>
+                  updateGlobalSettings((s) => ({
+                    ...s,
+                    favoriteWidgetIds: s.favoriteWidgetIds.includes(type)
+                      ? s.favoriteWidgetIds.filter((id) => id !== type)
+                      : [...s.favoriteWidgetIds, type],
+                  }))
+                }
+              />
+            </Suspense>
+          )}
 
           {/* Connected Widget Deletion Confirmation Dialog */}
           <ConfirmDialog
@@ -2841,203 +2906,218 @@ export default function App() {
             onCancel={() => setPendingDeleteWidgetConfirm(null)}
           />
 
-          <SampleImportModal
-            open={showSampleImport}
-            existingCount={activeProject.testCases.length}
-            onClose={() => setShowSampleImport(false)}
-            onImport={({ cases, mode, loadFirstIntoStdin }) => {
-              const baseIdx = mode === 'replace' ? 0 : activeProject.testCases.length;
-              const created = cases.map((c, idx) => ({
-                id: createId('tc'),
-                name: c.name || `Sample ${baseIdx + idx + 1}`,
-                input: c.input,
-                expectedOutput: c.expectedOutput,
-              }));
-              updateActiveProject((p) => ({
-                ...p,
-                testCases: mode === 'replace' ? created : [...p.testCases, ...created],
-                lastTestResults: mode === 'replace' ? [] : p.lastTestResults,
-                stdin: loadFirstIntoStdin && created[0] ? created[0].input : p.stdin,
-              }));
-              setShowSampleImport(false);
-              showNotice('ok', `Imported ${created.length} sample test case(s).`);
-            }}
-          />
+          {showSampleImport && (
+            <Suspense fallback={null}>
+              <SampleImportModal
+                open={showSampleImport}
+                existingCount={activeProject.testCases.length}
+                onClose={() => setShowSampleImport(false)}
+                onImport={({ cases, mode, loadFirstIntoStdin }) => {
+                  const baseIdx = mode === 'replace' ? 0 : activeProject.testCases.length;
+                  const created = cases.map((c, idx) => ({
+                    id: createId('tc'),
+                    name: c.name || `Sample ${baseIdx + idx + 1}`,
+                    input: c.input,
+                    expectedOutput: c.expectedOutput,
+                  }));
+                  updateActiveProject((p) => ({
+                    ...p,
+                    testCases: mode === 'replace' ? created : [...p.testCases, ...created],
+                    lastTestResults: mode === 'replace' ? [] : p.lastTestResults,
+                    stdin: loadFirstIntoStdin && created[0] ? created[0].input : p.stdin,
+                  }));
+                  setShowSampleImport(false);
+                  showNotice('ok', `Imported ${created.length} sample test case(s).`);
+                }}
+              />
+            </Suspense>
+          )}
         </div>
+        </Suspense>
       )}
 
       {/* Unified Command Palette */}
-      <CommandPalette
-        open={showCommandPalette}
-        commands={paletteCommands}
-        recentIds={settings.recentCommands}
-        onClose={() => setShowCommandPalette(false)}
-        onExecute={(cmd) => {
-          cmd.run();
-          updateGlobalSettings((s) => ({
-            ...s,
-            recentCommands: [cmd.id, ...s.recentCommands.filter((id) => id !== cmd.id)].slice(0, 8),
-          }));
-        }}
-      />
+      {showCommandPalette && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={showCommandPalette}
+            commands={paletteCommands}
+            recentIds={settings.recentCommands}
+            onClose={() => setShowCommandPalette(false)}
+            onExecute={(cmd) => {
+              cmd.run();
+              updateGlobalSettings((s) => ({
+                ...s,
+                recentCommands: [cmd.id, ...s.recentCommands.filter((id) => id !== cmd.id)].slice(0, 8),
+              }));
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Right-Side Slide-In Settings Panel */}
-      <SettingsPanel
-        open={showGlobalSettings}
-        settings={settings}
-        projects={projects}
-        activeProject={activeProject}
-        importError={importError}
-        onClose={() => setShowGlobalSettings(false)}
-        onUpdateSettings={updateGlobalSettings}
-        onOpenThemeStore={() => setShowThemeStore(true)}
-        onApplyLayoutPresetToProject={(preset) => {
-          if (!activeProject) return;
-          const nextWorkspace = buildWorkspaceFromPreset(
-            preset,
-            activeProject.files,
-            settings.defaultWidgetRowHeight
-          );
-          updateActiveProject((p) => ({ ...p, workspace: nextWorkspace }));
-          showNotice('ok', `Applied "${preset}" workspace layout to "${activeProject.name}".`);
-        }}
-        onApplySavedLayoutToProject={(layout) => applySavedLayout(layout, true)}
-        onApplyExecutionDefaultsToProject={() => {
-          if (!activeProject) return;
-          updateActiveProject((p) => ({
-            ...p,
-            stdin: settings.defaultStdin,
-            compiler: {
-              ...p.compiler,
-              standard: settings.defaultCppStandard,
-              options: settings.defaultCompilerOptions,
-              cpuTimeLimitSec: settings.defaultExecutionTimeoutSec,
-            },
-          }));
-          showNotice('ok', `Applied execution defaults to "${activeProject.name}".`);
-        }}
-        onExportBackup={handleExportBackup}
-        onImportBackupFile={handleImportFile}
-        onClearExecutionHistory={() => void handleClearExecutionHistoryAll()}
-        onEmptyTrash={() => void handleEmptyTrash()}
-        onResetAllData={() => void handleResetAllLocalData()}
-      />
+      {showGlobalSettings && (
+        <Suspense fallback={null}>
+          <SettingsPanel
+            open={showGlobalSettings}
+            settings={settings}
+            projects={projects}
+            activeProject={activeProject}
+            importError={importError}
+            onClose={() => setShowGlobalSettings(false)}
+            onUpdateSettings={updateGlobalSettings}
+            onOpenThemeStore={() => setShowThemeStore(true)}
+            onApplyLayoutPresetToProject={(preset) => {
+              if (!activeProject) return;
+              const nextWorkspace = buildWorkspaceFromPreset(
+                preset,
+                activeProject.files,
+                settings.defaultWidgetRowHeight
+              );
+              updateActiveProject((p) => ({ ...p, workspace: nextWorkspace }));
+              showNotice('ok', `Applied "${preset}" workspace layout to "${activeProject.name}".`);
+            }}
+            onApplySavedLayoutToProject={(layout) => applySavedLayout(layout, true)}
+            onApplyExecutionDefaultsToProject={() => {
+              if (!activeProject) return;
+              updateActiveProject((p) => ({
+                ...p,
+                stdin: settings.defaultStdin,
+                compiler: {
+                  ...p.compiler,
+                  standard: settings.defaultCppStandard,
+                  options: settings.defaultCompilerOptions,
+                  cpuTimeLimitSec: settings.defaultExecutionTimeoutSec,
+                },
+              }));
+              showNotice('ok', `Applied execution defaults to "${activeProject.name}".`);
+            }}
+            onExportBackup={handleExportBackup}
+            onImportBackupFile={handleImportFile}
+            onClearExecutionHistory={() => void handleClearExecutionHistoryAll()}
+            onEmptyTrash={() => void handleEmptyTrash()}
+            onResetAllData={() => void handleResetAllLocalData()}
+          />
+        </Suspense>
+      )}
 
       {/* Right-Side Slide-In Theme Store Drawer */}
       {showThemeStore && (
-        <ThemeStoreView
-          settings={settings}
-          previewTheme={previewTheme}
-          returnLabel={activeProject ? `Back to ${activeProject.name}` : 'Back to Home'}
-          onBack={() => setShowThemeStore(false)}
-          onStartPreview={(t) => setPreviewTheme(t)}
-          onCancelPreview={() => setPreviewTheme(null)}
-          onApplyTheme={(t) => {
-            setPreviewTheme(null);
-            updateGlobalSettings((s) => ({
-              ...s,
-              theme: t.id,
-              installedThemeIds: s.installedThemeIds.includes(t.id)
-                ? s.installedThemeIds
-                : [...s.installedThemeIds, t.id],
-            }));
-            showNotice('ok', `Applied theme "${t.name}".`);
-          }}
-          onInstallTheme={(themeId) => {
-            updateGlobalSettings((s) => ({
-              ...s,
-              installedThemeIds: s.installedThemeIds.includes(themeId)
-                ? s.installedThemeIds
-                : [...s.installedThemeIds, themeId],
-            }));
-            showNotice('ok', 'Theme installed.');
-          }}
-          onToggleFavorite={(themeId) => {
-            updateGlobalSettings((s) => ({
-              ...s,
-              favoriteThemeIds: s.favoriteThemeIds.includes(themeId)
-                ? s.favoriteThemeIds.filter((id) => id !== themeId)
-                : [...s.favoriteThemeIds, themeId],
-            }));
-          }}
-          onSaveCustomTheme={(customTheme, applyImmediately) => {
-            const cleaned: ThemeDefinition = {
-              ...customTheme,
-              origin: 'custom',
-              updatedAt: new Date().toISOString().slice(0, 10),
-            };
-            if (applyImmediately) setPreviewTheme(null);
-            updateGlobalSettings((s) => {
-              const exists = s.customThemes.some((t) => t.id === cleaned.id);
-              const nextCustom = exists
-                ? s.customThemes.map((t) => (t.id === cleaned.id ? cleaned : t))
-                : [cleaned, ...s.customThemes];
-              return {
+        <Suspense fallback={null}>
+          <ThemeStoreView
+            settings={settings}
+            previewTheme={previewTheme}
+            returnLabel={activeProject ? `Back to ${activeProject.name}` : 'Back to Home'}
+            onBack={() => setShowThemeStore(false)}
+            onStartPreview={(t) => setPreviewTheme(t)}
+            onCancelPreview={() => setPreviewTheme(null)}
+            onApplyTheme={(t) => {
+              setPreviewTheme(null);
+              updateGlobalSettings((s) => ({
                 ...s,
-                customThemes: nextCustom,
-                installedThemeIds: s.installedThemeIds.includes(cleaned.id)
+                theme: t.id,
+                installedThemeIds: s.installedThemeIds.includes(t.id)
                   ? s.installedThemeIds
-                  : [...s.installedThemeIds, cleaned.id],
-                theme: applyImmediately ? cleaned.id : s.theme,
+                  : [...s.installedThemeIds, t.id],
+              }));
+              showNotice('ok', `Applied theme "${t.name}".`);
+            }}
+            onInstallTheme={(themeId) => {
+              updateGlobalSettings((s) => ({
+                ...s,
+                installedThemeIds: s.installedThemeIds.includes(themeId)
+                  ? s.installedThemeIds
+                  : [...s.installedThemeIds, themeId],
+              }));
+              showNotice('ok', 'Theme installed.');
+            }}
+            onToggleFavorite={(themeId) => {
+              updateGlobalSettings((s) => ({
+                ...s,
+                favoriteThemeIds: s.favoriteThemeIds.includes(themeId)
+                  ? s.favoriteThemeIds.filter((id) => id !== themeId)
+                  : [...s.favoriteThemeIds, themeId],
+              }));
+            }}
+            onSaveCustomTheme={(customTheme, applyImmediately) => {
+              const cleaned: ThemeDefinition = {
+                ...customTheme,
+                origin: 'custom',
+                updatedAt: new Date().toISOString().slice(0, 10),
               };
-            });
-            showNotice(
-              'ok',
-              applyImmediately
-                ? `Saved & applied "${cleaned.name}".`
-                : `Saved custom theme "${cleaned.name}".`
-            );
-          }}
-          onDeleteCustomTheme={(themeId) => {
-            updateGlobalSettings((s) => ({
-              ...s,
-              customThemes: s.customThemes.filter((t) => t.id !== themeId),
-              installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
-              favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
-              theme: s.theme === themeId ? 'yuzu-light' : s.theme,
-            }));
-            showNotice('ok', 'Custom theme deleted.');
-          }}
-          onImportTheme={(importedTheme) => {
-            updateGlobalSettings((s) => {
-              if (importedTheme.origin === 'community') {
-                const exists = s.communityThemes.some((t) => t.id === importedTheme.id);
+              if (applyImmediately) setPreviewTheme(null);
+              updateGlobalSettings((s) => {
+                const exists = s.customThemes.some((t) => t.id === cleaned.id);
+                const nextCustom = exists
+                  ? s.customThemes.map((t) => (t.id === cleaned.id ? cleaned : t))
+                  : [cleaned, ...s.customThemes];
                 return {
                   ...s,
-                  communityThemes: exists
-                    ? s.communityThemes.map((t) => (t.id === importedTheme.id ? importedTheme : t))
-                    : [importedTheme, ...s.communityThemes],
-                  installedThemeIds: s.installedThemeIds.includes(importedTheme.id)
+                  customThemes: nextCustom,
+                  installedThemeIds: s.installedThemeIds.includes(cleaned.id)
                     ? s.installedThemeIds
-                    : [...s.installedThemeIds, importedTheme.id],
+                    : [...s.installedThemeIds, cleaned.id],
+                  theme: applyImmediately ? cleaned.id : s.theme,
                 };
-              }
-              const asCustom: ThemeDefinition = { ...importedTheme, origin: 'custom' };
-              const exists = s.customThemes.some((t) => t.id === asCustom.id);
-              return {
+              });
+              showNotice(
+                'ok',
+                applyImmediately
+                  ? `Saved & applied "${cleaned.name}".`
+                  : `Saved custom theme "${cleaned.name}".`
+              );
+            }}
+            onDeleteCustomTheme={(themeId) => {
+              updateGlobalSettings((s) => ({
                 ...s,
-                customThemes: exists
-                  ? s.customThemes.map((t) => (t.id === asCustom.id ? asCustom : t))
-                  : [asCustom, ...s.customThemes],
-                installedThemeIds: s.installedThemeIds.includes(asCustom.id)
-                  ? s.installedThemeIds
-                  : [...s.installedThemeIds, asCustom.id],
-              };
-            });
-            showNotice('ok', `Imported theme "${importedTheme.name}".`);
-          }}
-          onDeleteCommunityTheme={(themeId) => {
-            updateGlobalSettings((s) => ({
-              ...s,
-              communityThemes: s.communityThemes.filter((t) => t.id !== themeId),
-              installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
-              favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
-              theme: s.theme === themeId ? 'yuzu-light' : s.theme,
-            }));
-            showNotice('ok', 'Imported community theme removed.');
-          }}
-          onNotice={showNotice}
-        />
+                customThemes: s.customThemes.filter((t) => t.id !== themeId),
+                installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
+                favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
+                theme: s.theme === themeId ? 'yuzu-light' : s.theme,
+              }));
+              showNotice('ok', 'Custom theme deleted.');
+            }}
+            onImportTheme={(importedTheme) => {
+              updateGlobalSettings((s) => {
+                if (importedTheme.origin === 'community') {
+                  const exists = s.communityThemes.some((t) => t.id === importedTheme.id);
+                  return {
+                    ...s,
+                    communityThemes: exists
+                      ? s.communityThemes.map((t) => (t.id === importedTheme.id ? importedTheme : t))
+                      : [importedTheme, ...s.communityThemes],
+                    installedThemeIds: s.installedThemeIds.includes(importedTheme.id)
+                      ? s.installedThemeIds
+                      : [...s.installedThemeIds, importedTheme.id],
+                  };
+                }
+                const asCustom: ThemeDefinition = { ...importedTheme, origin: 'custom' };
+                const exists = s.customThemes.some((t) => t.id === asCustom.id);
+                return {
+                  ...s,
+                  customThemes: exists
+                    ? s.customThemes.map((t) => (t.id === asCustom.id ? asCustom : t))
+                    : [asCustom, ...s.customThemes],
+                  installedThemeIds: s.installedThemeIds.includes(asCustom.id)
+                    ? s.installedThemeIds
+                    : [...s.installedThemeIds, asCustom.id],
+                };
+              });
+              showNotice('ok', `Imported theme "${importedTheme.name}".`);
+            }}
+            onDeleteCommunityTheme={(themeId) => {
+              updateGlobalSettings((s) => ({
+                ...s,
+                communityThemes: s.communityThemes.filter((t) => t.id !== themeId),
+                installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
+                favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
+                theme: s.theme === themeId ? 'yuzu-light' : s.theme,
+              }));
+              showNotice('ok', 'Imported community theme removed.');
+            }}
+            onNotice={showNotice}
+          />
+        </Suspense>
       )}
 
       {/* Backup Import Overwrite Confirmation Modal */}

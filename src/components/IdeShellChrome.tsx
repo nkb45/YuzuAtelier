@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
@@ -41,8 +41,17 @@ import {
   WidgetTypeId,
 } from '../types';
 import { packPanelsTightly } from '../utils/cppUtils';
-import { AiAssistantWidget, GitClientWidget, GlobalSearchWidget } from './AdvancedWidgets';
 import { FileExplorerView } from './FileExplorerView';
+
+const AiAssistantWidget = lazy(() =>
+  import('./AdvancedWidgets').then((m) => ({ default: m.AiAssistantWidget }))
+);
+const GitClientWidget = lazy(() =>
+  import('./AdvancedWidgets').then((m) => ({ default: m.GitClientWidget }))
+);
+const GlobalSearchWidget = lazy(() =>
+  import('./AdvancedWidgets').then((m) => ({ default: m.GlobalSearchWidget }))
+);
 import { IconResolver } from './IconResolver';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
@@ -692,9 +701,20 @@ export function ActivityBarAndSidePanel({
               />
             )}
 
-            {settings.activeActivitySection === 'search' && <GlobalSearchWidget ctx={ctx} />}
-            {settings.activeActivitySection === 'git' && <GitClientWidget ctx={ctx} />}
-            {settings.activeActivitySection === 'ai' && <AiAssistantWidget ctx={ctx} />}
+            <Suspense
+              fallback={
+                <div
+                  className="h-full w-full flex items-center justify-center text-xs"
+                  style={{ color: 'var(--yuzu-text-muted)' }}
+                >
+                  Loading panel...
+                </div>
+              }
+            >
+              {settings.activeActivitySection === 'search' && <GlobalSearchWidget ctx={ctx} />}
+              {settings.activeActivitySection === 'git' && <GitClientWidget ctx={ctx} />}
+              {settings.activeActivitySection === 'ai' && <AiAssistantWidget ctx={ctx} />}
+            </Suspense>
 
             {settings.activeActivitySection === 'widgets' && (
               <div className="h-full overflow-y-auto p-3 space-y-4 text-xs">
