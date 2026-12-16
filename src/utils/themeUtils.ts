@@ -242,6 +242,11 @@ export function validateThemeDefinition(
         .slice(0, 8)
     : [origin, tone];
 
+  const publishedThemeId =
+    typeof candidate.publishedThemeId === 'string' && candidate.publishedThemeId.trim()
+      ? candidate.publishedThemeId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
+      : undefined;
+
   return {
     valid: true,
     theme: {
@@ -255,6 +260,7 @@ export function validateThemeDefinition(
       updatedAt: sanitizeText(candidate.updatedAt, new Date().toISOString().slice(0, 10), 20),
       tags,
       colors: safeColors,
+      ...(publishedThemeId ? { publishedThemeId } : {}),
     },
   };
 }

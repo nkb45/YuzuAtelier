@@ -73,6 +73,10 @@ export interface ThemeDefinition {
   tags: string[];
   colors: ThemeColors;
   derivedFromId?: string;
+  authorUid?: string;
+  authorPhotoUrl?: string;
+  likeCount?: number;
+  publishedThemeId?: string;
 }
 
 export interface AppearanceOverrides {

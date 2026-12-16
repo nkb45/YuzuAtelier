@@ -129,11 +129,21 @@ import {
   validateBackupPayload,
 } from './utils/storage';
 import { matchesShortcut } from './utils/themeUtils';
+import { useAuth } from './contexts/AuthContext';
+import {
+  fetchPublishedThemes,
+  publishThemeToStore,
+  toggleLikePublishedTheme,
+  unpublishThemeFromStore,
+} from './services/themeStoreService';
 
 export default function App() {
+  const { user } = useAuth();
   const [projects, setProjects] = useState<ProjectData[]>([]);
   const [settings, setSettings] = useState<GlobalSettings>(DEFAULT_GLOBAL_SETTINGS);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [publishedThemes, setPublishedThemes] = useState<ThemeDefinition[]>([]);
+  const [isLoadingPublished, setIsLoadingPublished] = useState(false);
 
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [showStore, setShowStore] = useState(false);
@@ -259,9 +269,27 @@ export default function App() {
     };
   }, [showNotice]);
 
+  const refreshPublishedThemes = useCallback(async (silent = false) => {
+    setIsLoadingPublished(true);
+    try {
+      const list = await fetchPublishedThemes();
+      setPublishedThemes(list);
+    } catch (err: unknown) {
+      if (!silent) {
+        showNotice('err', err instanceof Error ? err.message : 'Failed to load published themes.');
+      }
+    } finally {
+      setIsLoadingPublished(false);
+    }
+  }, [showNotice]);
+
+  useEffect(() => {
+    void refreshPublishedThemes(true);
+  }, [refreshPublishedThemes]);
+
   const effectiveThemeDef = useMemo(
-    () => previewTheme || resolveEffectiveTheme(settings.theme, settings),
-    [previewTheme, settings]
+    () => previewTheme || resolveEffectiveTheme(settings.theme, settings, publishedThemes),
+    [previewTheme, settings, publishedThemes]
   );
 
   // Apply active or live-preview theme + appearance overrides to documentElement
@@ -2640,6 +2668,7 @@ export default function App() {
             onEmptyTrash={() => void handleEmptyTrash()}
             onOpenThemeStore={() => setShowThemeStore(true)}
             onOpenSettings={() => setShowGlobalSettings(true)}
+            onNotice={showNotice}
           />
         </Suspense>
       ) : (
@@ -2680,6 +2709,7 @@ export default function App() {
             onExportProjectJson={() => handleExportProjectJson(activeProject.id)}
             onExportBackupJson={handleExportBackup}
             onUpdateSettings={updateGlobalSettings}
+            onNotice={showNotice}
           />
 
           {/* Main IDE Body: Activity Rail + Side Panel + Workspace/Connection Studio + Bottom Panel */}
@@ -3006,6 +3036,8 @@ export default function App() {
         <Suspense fallback={null}>
           <ThemeStoreView
             settings={settings}
+            publishedThemes={publishedThemes}
+            isLoadingPublished={isLoadingPublished}
             previewTheme={previewTheme}
             returnLabel={activeProject ? `Back to ${activeProject.name}` : 'Back to Home'}
             onBack={() => setShowThemeStore(false)}
@@ -3013,23 +3045,43 @@ export default function App() {
             onCancelPreview={() => setPreviewTheme(null)}
             onApplyTheme={(t) => {
               setPreviewTheme(null);
-              updateGlobalSettings((s) => ({
-                ...s,
-                theme: t.id,
-                installedThemeIds: s.installedThemeIds.includes(t.id)
-                  ? s.installedThemeIds
-                  : [...s.installedThemeIds, t.id],
-              }));
+              updateGlobalSettings((s) => {
+                let nextCommunity = s.communityThemes;
+                if (t.origin === 'community' && t.authorUid) {
+                  const exists = s.communityThemes.some((c) => c.id === t.id);
+                  nextCommunity = exists
+                    ? s.communityThemes.map((c) => (c.id === t.id ? t : c))
+                    : [t, ...s.communityThemes];
+                }
+                return {
+                  ...s,
+                  theme: t.id,
+                  communityThemes: nextCommunity,
+                  installedThemeIds: s.installedThemeIds.includes(t.id)
+                    ? s.installedThemeIds
+                    : [...s.installedThemeIds, t.id],
+                };
+              });
               showNotice('ok', `Applied theme "${t.name}".`);
             }}
-            onInstallTheme={(themeId) => {
-              updateGlobalSettings((s) => ({
-                ...s,
-                installedThemeIds: s.installedThemeIds.includes(themeId)
-                  ? s.installedThemeIds
-                  : [...s.installedThemeIds, themeId],
-              }));
-              showNotice('ok', 'Theme installed.');
+            onInstallTheme={(t) => {
+              updateGlobalSettings((s) => {
+                let nextCommunity = s.communityThemes;
+                if (t.origin === 'community' && t.authorUid) {
+                  const exists = s.communityThemes.some((c) => c.id === t.id);
+                  nextCommunity = exists
+                    ? s.communityThemes.map((c) => (c.id === t.id ? t : c))
+                    : [t, ...s.communityThemes];
+                }
+                return {
+                  ...s,
+                  communityThemes: nextCommunity,
+                  installedThemeIds: s.installedThemeIds.includes(t.id)
+                    ? s.installedThemeIds
+                    : [...s.installedThemeIds, t.id],
+                };
+              });
+              showNotice('ok', `Installed theme "${t.name}".`);
             }}
             onToggleFavorite={(themeId) => {
               updateGlobalSettings((s) => ({
@@ -3114,6 +3166,56 @@ export default function App() {
                 theme: s.theme === themeId ? 'yuzu-light' : s.theme,
               }));
               showNotice('ok', 'Imported community theme removed.');
+            }}
+            onRefreshPublished={() => void refreshPublishedThemes(false)}
+            onPublishTheme={async (themeToPublish, publisher) => {
+              const published = await publishThemeToStore(themeToPublish, publisher);
+              setPublishedThemes((prev) => {
+                const exists = prev.some((t) => t.id === published.id);
+                return exists
+                  ? prev.map((t) => (t.id === published.id ? published : t))
+                  : [published, ...prev];
+              });
+              updateGlobalSettings((s) => ({
+                ...s,
+                customThemes: s.customThemes.map((t) =>
+                  t.id === themeToPublish.id ? { ...t, publishedThemeId: published.id } : t
+                ),
+                communityThemes: s.communityThemes.some((t) => t.id === published.id)
+                  ? s.communityThemes.map((t) => (t.id === published.id ? published : t))
+                  : [published, ...s.communityThemes],
+                installedThemeIds: s.installedThemeIds.includes(published.id)
+                  ? s.installedThemeIds
+                  : [...s.installedThemeIds, published.id],
+              }));
+              showNotice('ok', `Published "${published.name}" to the public Theme Store!`);
+              return published;
+            }}
+            onUnpublishTheme={async (themeId) => {
+              await unpublishThemeFromStore(themeId);
+              setPublishedThemes((prev) => prev.filter((t) => t.id !== themeId));
+              updateGlobalSettings((s) => ({
+                ...s,
+                customThemes: s.customThemes.map((t) =>
+                  t.publishedThemeId === themeId ? { ...t, publishedThemeId: undefined } : t
+                ),
+                communityThemes: s.communityThemes.filter((t) => t.id !== themeId),
+                installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
+                favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
+                theme: s.theme === themeId ? 'yuzu-light' : s.theme,
+              }));
+              showNotice('ok', 'Theme unpublished from public store.');
+            }}
+            onToggleLikePublished={async (themeId, uid) => {
+              const res = await toggleLikePublishedTheme(themeId, uid);
+              setPublishedThemes((prev) =>
+                prev.map((t) =>
+                  t.id === themeId
+                    ? { ...t, likeCount: Math.max(0, (t.likeCount || 0) + res.delta) }
+                    : t
+                )
+              );
+              return res.liked;
             }}
             onNotice={showNotice}
           />

@@ -53,6 +53,7 @@ const GlobalSearchWidget = lazy(() =>
   import('./AdvancedWidgets').then((m) => ({ default: m.GlobalSearchWidget }))
 );
 import { IconResolver } from './IconResolver';
+import { AccountMenu } from './AccountMenu';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
   Button,
@@ -92,6 +93,7 @@ export interface IdeTopBarProps {
   onExportProjectJson: () => void;
   onExportBackupJson: () => void;
   onUpdateSettings: (updater: (prev: GlobalSettings) => GlobalSettings) => void;
+  onNotice?: (kind: 'ok' | 'err', text: string) => void;
 }
 
 export function IdeTopBar({
@@ -120,6 +122,7 @@ export function IdeTopBar({
   onExportProjectJson,
   onExportBackupJson,
   onUpdateSettings,
+  onNotice,
 }: IdeTopBarProps) {
   const activeFile = project.files.find((f) => f.id === project.activeFileId) || project.files[0] || null;
   const availableLayouts = useMemo(
@@ -354,6 +357,8 @@ export function IdeTopBar({
         <span className="hidden md:inline-block h-4 w-px mx-0.5 shrink-0" style={{ backgroundColor: 'var(--yuzu-border)' }} aria-hidden="true" />
 
         <PWAInstallButton variant="compact" />
+
+        <AccountMenu compact onOpenThemeStore={onOpenThemeStore} onNotice={onNotice} />
 
         <IconButton
           label="Command Palette"

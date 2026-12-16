@@ -1,0 +1,165 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated YuzuCode user profile stored privately under the user's UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "PublishedTheme": {
+      "title": "PublishedTheme",
+      "description": "Publicly shared YuzuCode IDE theme published by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorPhotoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["light", "dark", "colorful"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published"]
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 short theme tags (max 24 chars each)."
+        },
+        "colors": {
+          "type": "object",
+          "description": "Complete 25-key ThemeColors palette map."
+        },
+        "likeCount": {
+          "type": "integer",
+          "description": "Non-negative counter maintained atomically with likes subcollection."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "author",
+        "authorUid",
+        "tone",
+        "status",
+        "version",
+        "tags",
+        "colors",
+        "likeCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ThemeLike": {
+      "title": "ThemeLike",
+      "description": "Per-user like marker under a published theme, paired atomically with likeCount.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "themeId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "themeId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles keyed by Firebase Auth UID."
+    },
+    "/publishedThemes/{themeId}": {
+      "schema": { "$ref": "#/entities/PublishedTheme" },
+      "description": "Publicly browseable community themes published by authenticated creators."
+    },
+    "/publishedThemes/{themeId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/ThemeLike" },
+      "description": "Atomic per-user like documents for published themes."
+    }
+  }
+}

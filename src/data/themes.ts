@@ -376,21 +376,24 @@ export const CUSTOM_THEME_PRESETS: ThemeColorPreset[] = [
 ];
 
 export function getAllAvailableThemes(
-  settings: Pick<GlobalSettings, 'communityThemes' | 'customThemes'>
+  settings: Pick<GlobalSettings, 'communityThemes' | 'customThemes'>,
+  publishedThemes: ThemeDefinition[] = []
 ): ThemeDefinition[] {
   const byId = new Map<string, ThemeDefinition>();
   for (const t of OFFICIAL_THEMES) byId.set(t.id, t);
   for (const t of BUILTIN_COMMUNITY_THEMES) byId.set(t.id, t);
   for (const t of settings.communityThemes || []) byId.set(t.id, t);
+  for (const t of publishedThemes) byId.set(t.id, t);
   for (const t of settings.customThemes || []) byId.set(t.id, t);
   return Array.from(byId.values());
 }
 
 export function resolveEffectiveTheme(
   themeId: string,
-  settings: Pick<GlobalSettings, 'communityThemes' | 'customThemes'>
+  settings: Pick<GlobalSettings, 'communityThemes' | 'customThemes'>,
+  publishedThemes: ThemeDefinition[] = []
 ): ThemeDefinition {
-  const all = getAllAvailableThemes(settings);
+  const all = getAllAvailableThemes(settings, publishedThemes);
   return all.find((t) => t.id === themeId) || OFFICIAL_THEMES[0];
 }
 

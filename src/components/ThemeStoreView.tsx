@@ -6,16 +6,21 @@ import {
   Copy,
   Download,
   Eye,
+  Globe,
   Heart,
   Palette,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
+  ThumbsUp,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
+import type { User } from 'firebase/auth';
+import { useAuth } from '../contexts/AuthContext';
 import {
   BUILTIN_COMMUNITY_THEMES,
   CUSTOM_THEME_PRESETS,
@@ -23,6 +28,7 @@ import {
   getAllAvailableThemes,
   OFFICIAL_THEMES,
 } from '../data/themes';
+import { hasUserLikedPublishedTheme } from '../services/themeStoreService';
 import { GlobalSettings, ThemeColors, ThemeDefinition, ThemeTone } from '../types';
 import {
   deriveCustomTheme,
@@ -30,6 +36,7 @@ import {
   serializeThemeExportJson,
   validateThemeDefinition,
 } from '../utils/themeUtils';
+import { AccountMenu } from './AccountMenu';
 
 export type ThemeStoreCategory =
   | 'All'
@@ -47,18 +54,24 @@ type EditorTabMode = 'preset' | 'detailed';
 
 interface ThemeStoreViewProps {
   settings: GlobalSettings;
+  publishedThemes: ThemeDefinition[];
+  isLoadingPublished: boolean;
   previewTheme: ThemeDefinition | null;
   returnLabel: string;
   onBack: () => void;
   onStartPreview: (theme: ThemeDefinition) => void;
   onCancelPreview: () => void;
   onApplyTheme: (theme: ThemeDefinition) => void;
-  onInstallTheme: (themeId: string) => void;
+  onInstallTheme: (theme: ThemeDefinition) => void;
   onToggleFavorite: (themeId: string) => void;
   onSaveCustomTheme: (theme: ThemeDefinition, applyImmediately?: boolean) => void;
   onDeleteCustomTheme: (themeId: string) => void;
   onImportTheme: (theme: ThemeDefinition) => void;
   onDeleteCommunityTheme: (themeId: string) => void;
+  onRefreshPublished: () => void;
+  onPublishTheme: (theme: ThemeDefinition, publisher: User) => Promise<ThemeDefinition | null>;
+  onUnpublishTheme: (themeId: string) => Promise<void>;
+  onToggleLikePublished: (themeId: string, uid: string) => Promise<boolean>;
   onNotice: (kind: 'ok' | 'err', text: string) => void;
 }
 
@@ -308,6 +321,8 @@ function CodePreviewBlock({ colors }: { colors: ThemeColors }) {
 
 export function ThemeStoreView({
   settings,
+  publishedThemes,
+  isLoadingPublished,
   previewTheme,
   returnLabel,
   onBack,
@@ -320,8 +335,13 @@ export function ThemeStoreView({
   onDeleteCustomTheme,
   onImportTheme,
   onDeleteCommunityTheme,
+  onRefreshPublished,
+  onPublishTheme,
+  onUnpublishTheme,
+  onToggleLikePublished,
   onNotice,
 }: ThemeStoreViewProps) {
+  const { user, openAuthModal, isSigningIn } = useAuth();
   const [subView, setSubView] = useState<StoreSubView>('browse');
   const [category, setCategory] = useState<ThemeStoreCategory>('All');
   const [installedOnly, setInstalledOnly] = useState(false);
@@ -330,6 +350,11 @@ export function ThemeStoreView({
   const [selectedThemeId, setSelectedThemeId] = useState<string>(settings.theme);
   const [importError, setImportError] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmUnpublishId, setConfirmUnpublishId] = useState<string | null>(null);
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [isUnpublishing, setIsUnpublishing] = useState(false);
+  const [isTogglingLike, setIsTogglingLike] = useState(false);
+  const [likedPublishedMap, setLikedPublishedMap] = useState<Record<string, boolean>>({});
 
   // Custom Theme Editor State
   const [editorMode, setEditorMode] = useState<EditorTabMode>('preset');
@@ -340,12 +365,86 @@ export function ThemeStoreView({
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const editorImportRef = useRef<HTMLInputElement | null>(null);
 
-  const allThemes = useMemo(() => getAllAvailableThemes(settings), [settings]);
+  const allThemes = useMemo(
+    () => getAllAvailableThemes(settings, publishedThemes),
+    [settings, publishedThemes]
+  );
 
   const selectedTheme = useMemo(
     () => allThemes.find((t) => t.id === selectedThemeId) || allThemes[0],
     [allThemes, selectedThemeId]
   );
+
+  useEffect(() => {
+    if (
+      subView !== 'detail' ||
+      !selectedTheme ||
+      !selectedTheme.authorUid ||
+      !user
+    ) {
+      return;
+    }
+    let cancelled = false;
+    void hasUserLikedPublishedTheme(selectedTheme.id, user.uid)
+      .then((liked) => {
+        if (!cancelled) {
+          setLikedPublishedMap((prev) => ({ ...prev, [selectedTheme.id]: liked }));
+        }
+      })
+      .catch(() => {
+        // ignore read failure
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subView, selectedTheme, user]);
+
+  const handlePublishAction = async (themeToPublish: ThemeDefinition, openPublishedDetail = true) => {
+    if (!user) {
+      openAuthModal('signin');
+      return;
+    }
+    if (!user.emailVerified) {
+      openAuthModal('verify');
+      onNotice('err', 'Please verify your email address before publishing themes.');
+      return;
+    }
+    setIsPublishing(true);
+    try {
+      const published = await onPublishTheme(themeToPublish, user);
+      if (published && openPublishedDetail) {
+        setSelectedThemeId(published.id);
+        setCategory('Community');
+        setSubView('detail');
+      }
+    } catch (err) {
+      onNotice('err', err instanceof Error ? err.message : 'Failed to publish theme.');
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
+  const handleLikeAction = async (themeId: string) => {
+    if (isTogglingLike) return;
+    if (!user) {
+      openAuthModal('signin');
+      return;
+    }
+    if (!user.emailVerified) {
+      openAuthModal('verify');
+      onNotice('err', 'Please verify your email address before liking themes.');
+      return;
+    }
+    setIsTogglingLike(true);
+    try {
+      const nextLiked = await onToggleLikePublished(themeId, user.uid);
+      setLikedPublishedMap((prev) => ({ ...prev, [themeId]: nextLiked }));
+    } catch (err) {
+      onNotice('err', err instanceof Error ? err.message : 'Failed to update like.');
+    } finally {
+      setIsTogglingLike(false);
+    }
+  };
 
   // Keep live app preview synced if toggled inside Custom Theme Editor
   useEffect(() => {
@@ -688,6 +787,8 @@ export function ThemeStoreView({
               </>
             )}
 
+            <AccountMenu compact onNotice={onNotice} />
+
             <button
               type="button"
               onClick={onBack}
@@ -785,6 +886,25 @@ export function ThemeStoreView({
                 </div>
 
                 <div className="flex items-center gap-1.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={onRefreshPublished}
+                    disabled={isLoadingPublished}
+                    title="Refresh published community themes"
+                    className="px-2 py-1 border text-xs font-medium flex items-center gap-1 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] disabled:opacity-60 rounded-[var(--yuzu-control-radius)]"
+                    style={{
+                      backgroundColor: 'var(--yuzu-bg)',
+                      borderColor: 'var(--yuzu-hairline)',
+                      color: 'var(--yuzu-text-muted)',
+                    }}
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isLoadingPublished ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span className="hidden sm:inline">Refresh</span>
+                  </button>
+
                   <ArrowUpDown className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-text-muted)' }} aria-hidden="true" />
                   <label htmlFor="theme-sort-select" className="sr-only">
                     Sort themes
@@ -877,6 +997,21 @@ export function ThemeStoreView({
                                 <span className="capitalize">{theme.origin}</span>
                                 <span aria-hidden="true">·</span>
                                 <span className="capitalize">{theme.tone}</span>
+                                {theme.authorUid && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="inline-flex items-center gap-0.5 font-medium" style={{ color: 'var(--yuzu-accent)' }}>
+                                      <Globe className="w-2.5 h-2.5" aria-hidden="true" />
+                                      Public
+                                    </span>
+                                  </>
+                                )}
+                                {theme.origin === 'custom' && theme.publishedThemeId && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span style={{ color: 'var(--yuzu-green)' }}>Published</span>
+                                  </>
+                                )}
                               </div>
                             </div>
                             {/* Color Swatch Dots */}
@@ -899,8 +1034,14 @@ export function ThemeStoreView({
 
                         {/* Minimalist Footer Actions */}
                         <div className="mt-2 px-3.5 py-2.5 flex items-center justify-between gap-2">
-                          <div className="text-[11px] font-medium tabular-nums" style={{ color: isActive ? 'var(--yuzu-accent)' : 'var(--yuzu-text-subtle)' }}>
-                            {isActive ? 'Active' : isInstalled ? 'Installed' : `v${theme.version}`}
+                          <div className="text-[11px] font-medium tabular-nums flex items-center gap-2" style={{ color: isActive ? 'var(--yuzu-accent)' : 'var(--yuzu-text-subtle)' }}>
+                            <span>{isActive ? 'Active' : isInstalled ? 'Installed' : `v${theme.version}`}</span>
+                            {typeof theme.likeCount === 'number' && (
+                              <span className="inline-flex items-center gap-0.5" style={{ color: 'var(--yuzu-text-muted)' }}>
+                                <ThumbsUp className="w-2.5 h-2.5" aria-hidden="true" />
+                                {theme.likeCount}
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-1">
@@ -981,13 +1122,50 @@ export function ThemeStoreView({
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums">Updated {selectedTheme.updatedAt}</span>
                 </div>
-                <h2 className="font-display font-bold text-xl">{selectedTheme.name}</h2>
-                <p className="text-xs max-w-2xl" style={{ color: 'var(--yuzu-text-muted)' }}>
-                  {selectedTheme.description} — Author: <strong style={{ color: 'var(--yuzu-text)' }}>{selectedTheme.author}</strong>
+                <h2 className="font-display font-bold text-xl flex items-center gap-2">
+                  <span>{selectedTheme.name}</span>
+                  {selectedTheme.authorUid && (
+                    <span
+                      className="px-2 py-0.5 text-[11px] font-medium inline-flex items-center gap-1 rounded-[var(--yuzu-control-radius)]"
+                      style={{ backgroundColor: 'var(--yuzu-accent-soft)', color: 'var(--yuzu-accent)' }}
+                    >
+                      <Globe className="w-3 h-3" aria-hidden="true" />
+                      Public Store
+                    </span>
+                  )}
+                </h2>
+                <p className="text-xs max-w-2xl flex items-center gap-1.5 flex-wrap" style={{ color: 'var(--yuzu-text-muted)' }}>
+                  <span>{selectedTheme.description} — Author:</span>
+                  {selectedTheme.authorPhotoUrl && (
+                    <img
+                      src={selectedTheme.authorPhotoUrl}
+                      alt={selectedTheme.author}
+                      referrerPolicy="no-referrer"
+                      className="w-4 h-4 rounded-full object-cover inline-block"
+                    />
+                  )}
+                  <strong style={{ color: 'var(--yuzu-text)' }}>{selectedTheme.author}</strong>
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {selectedTheme.authorUid && (
+                  <button
+                    type="button"
+                    disabled={isTogglingLike}
+                    onClick={() => void handleLikeAction(selectedTheme.id)}
+                    className="px-3 py-2 border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] disabled:opacity-60 rounded-[var(--yuzu-control-radius)]"
+                    style={{
+                      backgroundColor: likedPublishedMap[selectedTheme.id] ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-bg)',
+                      borderColor: likedPublishedMap[selectedTheme.id] ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                      color: likedPublishedMap[selectedTheme.id] ? 'var(--yuzu-accent)' : 'var(--yuzu-text)',
+                    }}
+                  >
+                    <ThumbsUp className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Like ({selectedTheme.likeCount ?? 0})</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => onToggleFavorite(selectedTheme.id)}
@@ -1028,7 +1206,7 @@ export function ThemeStoreView({
                 {!settings.installedThemeIds.includes(selectedTheme.id) && (
                   <button
                     type="button"
-                    onClick={() => onInstallTheme(selectedTheme.id)}
+                    onClick={() => onInstallTheme(selectedTheme)}
                     className="px-3.5 py-2 border text-xs font-semibold cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
                     style={{
                       backgroundColor: 'var(--yuzu-bg)',
@@ -1143,6 +1321,28 @@ export function ThemeStoreView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {selectedTheme.origin === 'custom' && (
+                  <button
+                    type="button"
+                    disabled={isPublishing || isSigningIn}
+                    onClick={() => void handlePublishAction(selectedTheme, true)}
+                    className="px-3 py-1.5 font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60 rounded-[var(--yuzu-control-radius)]"
+                    style={{
+                      backgroundColor: 'var(--yuzu-accent)',
+                      color: 'var(--yuzu-accent-text)',
+                    }}
+                  >
+                    <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                    {isPublishing
+                      ? 'Publishing...'
+                      : !user
+                      ? 'Sign in & Publish to Store'
+                      : selectedTheme.publishedThemeId
+                      ? 'Update in Store'
+                      : 'Publish to Store'}
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => openEditorForTheme(selectedTheme)}
@@ -1169,8 +1369,57 @@ export function ThemeStoreView({
                   Export JSON
                 </button>
 
+                {selectedTheme.authorUid && user && selectedTheme.authorUid === user.uid && (
+                  <>
+                    {confirmUnpublishId === selectedTheme.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isUnpublishing}
+                          onClick={async () => {
+                            setIsUnpublishing(true);
+                            try {
+                              await onUnpublishTheme(selectedTheme.id);
+                              setConfirmUnpublishId(null);
+                              setSubView('browse');
+                            } finally {
+                              setIsUnpublishing(false);
+                            }
+                          }}
+                          className="px-3 py-1.5 font-semibold cursor-pointer disabled:opacity-60 rounded-[var(--yuzu-control-radius)]"
+                          style={{ backgroundColor: 'var(--yuzu-red)', color: '#FFFFFF' }}
+                        >
+                          {isUnpublishing ? 'Removing...' : 'Confirm Unpublish'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmUnpublishId(null)}
+                          className="px-2.5 py-1.5 border cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                          style={{ borderColor: 'var(--yuzu-hairline)' }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmUnpublishId(selectedTheme.id)}
+                        className="px-3 py-1.5 border font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--yuzu-red-soft)] rounded-[var(--yuzu-control-radius)]"
+                        style={{
+                          borderColor: 'var(--yuzu-red)',
+                          color: 'var(--yuzu-red)',
+                          backgroundColor: 'var(--yuzu-surface)',
+                        }}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        Unpublish
+                      </button>
+                    )}
+                  </>
+                )}
+
                 {(selectedTheme.origin === 'custom' ||
-                  (selectedTheme.origin === 'community' && !isBuiltinCommunity(selectedTheme.id))) && (
+                  (selectedTheme.origin === 'community' && !selectedTheme.authorUid && !isBuiltinCommunity(selectedTheme.id))) && (
                   <>
                     {confirmDeleteId === selectedTheme.id ? (
                       <div className="flex items-center gap-1.5">
@@ -1354,14 +1603,38 @@ export function ThemeStoreView({
                     setSelectedThemeId(draftTheme.id);
                     setSubView('detail');
                   }}
-                  className="px-3.5 py-1.5 font-semibold flex items-center gap-1 cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                  className="px-3.5 py-1.5 border font-semibold flex items-center gap-1 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                  style={{
+                    backgroundColor: 'var(--yuzu-bg)',
+                    borderColor: 'var(--yuzu-hairline)',
+                  }}
+                >
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  Save & Apply
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isPublishing || isSigningIn}
+                  onClick={() => {
+                    setLiveAppPreviewInEditor(false);
+                    onSaveCustomTheme(draftTheme, true);
+                    void handlePublishAction(draftTheme, true);
+                  }}
+                  className="px-3.5 py-1.5 font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60 rounded-[var(--yuzu-control-radius)]"
                   style={{
                     backgroundColor: 'var(--yuzu-accent)',
                     color: 'var(--yuzu-accent-text)',
                   }}
                 >
-                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                  Save & Apply
+                  <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                  {isPublishing
+                    ? 'Publishing...'
+                    : !user
+                    ? 'Sign in & Publish'
+                    : draftTheme.publishedThemeId
+                    ? 'Save & Update Store'
+                    : 'Save & Publish'}
                 </button>
               </div>
             </div>
