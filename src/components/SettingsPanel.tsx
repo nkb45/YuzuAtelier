@@ -670,7 +670,7 @@ export function SettingsPanel({
                               {t.origin} · {t.tone}
                             </div>
                           </div>
-                          <div className="flex border shrink-0 overflow-hidden rounded-[4px]" style={{ borderColor: 'var(--yuzu-hairline)' }}>
+                          <div className="flex border shrink-0 overflow-hidden rounded-[var(--yuzu-control-radius)]" style={{ borderColor: 'var(--yuzu-hairline)' }}>
                             <span className="w-3 h-4" style={{ backgroundColor: t.colors.background }} />
                             <span className="w-3 h-4" style={{ backgroundColor: t.colors.surface }} />
                             <span className="w-3 h-4" style={{ backgroundColor: t.colors.accent }} />
@@ -740,7 +740,7 @@ export function SettingsPanel({
                                   appearance: { ...s.appearance, [item.key]: e.target.value },
                                 }))
                               }
-                              className="w-6 h-6 border cursor-pointer p-0 rounded-[4px]"
+                              className="w-6 h-6 border cursor-pointer p-0 rounded-[var(--yuzu-control-radius)]"
                               style={{ borderColor: 'var(--yuzu-hairline)' }}
                             />
                             <span className="font-mono text-[11px] w-16 truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
@@ -755,7 +755,7 @@ export function SettingsPanel({
                                     appearance: { ...s.appearance, [item.key]: '' },
                                   }))
                                 }
-                                className="px-1.5 py-0.5 border text-[10px] cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[4px]"
+                                className="px-1.5 py-0.5 border text-[10px] cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
                                 style={{ borderColor: 'var(--yuzu-hairline)' }}
                               >
                                 Auto

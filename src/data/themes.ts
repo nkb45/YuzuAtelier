@@ -553,9 +553,9 @@ export function applyThemeToDocument(
 
   const shadowCss =
     appearance?.shadowLevel === 'md'
-      ? '0 4px 14px rgba(0, 0, 0, 0.10)'
+      ? '0 8px 20px -8px rgba(0, 0, 0, 0.16), 0 0 0 1px color-mix(in srgb, var(--yuzu-border) 65%, transparent)'
       : appearance?.shadowLevel === 'sm'
-      ? '0 1px 4px rgba(0, 0, 0, 0.06)'
+      ? '0 1px 0 rgba(0, 0, 0, 0.05), 0 0 0 1px color-mix(in srgb, var(--yuzu-border) 55%, transparent)'
       : 'none';
   root.style.setProperty('--yuzu-shadow', shadowCss);
 

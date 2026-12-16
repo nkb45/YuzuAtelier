@@ -155,7 +155,7 @@ function MiniIdePreview({ colors, compact = false }: { colors: ThemeColors; comp
         </div>
         <div className="flex items-center gap-1">
           <span
-            className="px-1.5 py-0.5 font-semibold rounded-[3px]"
+            className="px-1.5 py-0.5 font-semibold rounded-[var(--yuzu-control-radius)]"
             style={{
               backgroundColor: colors.green,
               color: '#FFFFFF',
@@ -165,7 +165,7 @@ function MiniIdePreview({ colors, compact = false }: { colors: ThemeColors; comp
             Run
           </span>
           <span
-            className="px-1.5 py-0.5 border rounded-[3px]"
+            className="px-1.5 py-0.5 border rounded-[var(--yuzu-control-radius)]"
             style={{
               backgroundColor: colors.surface,
               borderColor: colors.border,
@@ -966,7 +966,7 @@ export function ThemeStoreView({
                       return (
                         <article
                           key={theme.id}
-                          className="yuzu-card border flex flex-col justify-between overflow-hidden hover:shadow-lg group"
+                          className="yuzu-card yuzu-card-interactive border flex flex-col justify-between overflow-hidden group"
                           style={{
                             backgroundColor: 'var(--yuzu-bg)',
                             borderColor: isActive || isPreviewing ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
@@ -1019,9 +1019,9 @@ export function ThemeStoreView({
                               className="flex items-center gap-1 shrink-0 pt-0.5"
                               aria-hidden="true"
                             >
-                              <span className="w-2.5 h-2.5 rounded-full border" style={{ backgroundColor: theme.colors.background, borderColor: 'var(--yuzu-hairline)' }} />
-                              <span className="w-2.5 h-2.5 rounded-full border" style={{ backgroundColor: theme.colors.surface, borderColor: 'var(--yuzu-hairline)' }} />
-                              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: theme.colors.accent }} />
+                              <span className="w-2.5 h-2.5 rounded-[var(--yuzu-control-radius)] border" style={{ backgroundColor: theme.colors.background, borderColor: 'var(--yuzu-hairline)' }} />
+                              <span className="w-2.5 h-2.5 rounded-[var(--yuzu-control-radius)] border" style={{ backgroundColor: theme.colors.surface, borderColor: 'var(--yuzu-hairline)' }} />
+                              <span className="w-2.5 h-2.5 rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: theme.colors.accent }} />
                             </div>
                           </div>
                           <p
@@ -1294,7 +1294,7 @@ export function ThemeStoreView({
                     className="border p-2 flex flex-col gap-1.5 rounded-[var(--yuzu-control-radius)]"
                     style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-bg)' }}
                   >
-                    <div className="h-6 border rounded-[4px]" style={{ backgroundColor: hex, borderColor: 'var(--yuzu-hairline)' }} />
+                    <div className="h-6 border rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: hex, borderColor: 'var(--yuzu-hairline)' }} />
                     <div className="font-semibold truncate">{label}</div>
                     <div className="font-mono text-[10px] truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
                       {hex}
@@ -1803,7 +1803,7 @@ export function ThemeStoreView({
                                 aria-label={`${field.label} color picker`}
                                 value={colorPickerVal}
                                 onChange={(e) => updateDraftColor(field.key, e.target.value)}
-                                className="w-7 h-7 border cursor-pointer p-0 rounded-[4px]"
+                                className="w-7 h-7 border cursor-pointer p-0 rounded-[var(--yuzu-control-radius)]"
                                 style={{ borderColor: 'var(--yuzu-hairline)' }}
                               />
                               <input

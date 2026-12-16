@@ -167,12 +167,13 @@ export function Tooltip({
       {open && content && (
         <div
           role="tooltip"
-          className={`pointer-events-none fixed md:absolute z-50 px-2.5 py-1 border text-[11px] font-medium whitespace-nowrap shadow-md ${posClass}`}
+          className={`pointer-events-none fixed md:absolute z-50 px-2.5 py-1 border text-[11px] font-medium whitespace-nowrap ${posClass}`}
           style={{
             backgroundColor: 'var(--yuzu-surface)',
             borderColor: 'var(--yuzu-border-strong)',
             color: 'var(--yuzu-text)',
             borderRadius: 'var(--yuzu-control-radius)',
+            boxShadow: 'var(--yuzu-shadow-elevated)',
           }}
         >
           {content}
@@ -235,13 +236,14 @@ export function Dropdown({
       {open && (
         <div
           role="menu"
-          className={`yuzu-glass absolute top-full mt-1.5 z-50 border p-1 shadow-2xl ${
+          className={`yuzu-glass absolute top-full mt-1.5 z-50 border p-1 ${
             align === 'right' ? 'right-0' : 'left-0'
           } ${widthClass}`}
           style={{
-            borderColor: 'var(--yuzu-border)',
+            borderColor: 'var(--yuzu-border-strong)',
             color: 'var(--yuzu-text)',
             borderRadius: 'var(--yuzu-card-radius)',
+            boxShadow: 'var(--yuzu-shadow-elevated)',
           }}
         >
           {items.map((item) => (
@@ -821,13 +823,14 @@ export function ContextMenu({
   return (
     <div
       role="menu"
-      className="yuzu-glass fixed z-50 w-52 border p-1 shadow-2xl text-xs"
+      className="yuzu-glass fixed z-50 w-52 border p-1 text-xs"
       style={{
         left,
         top,
-        borderColor: 'var(--yuzu-border)',
+        borderColor: 'var(--yuzu-border-strong)',
         color: 'var(--yuzu-text)',
         borderRadius: 'var(--yuzu-card-radius)',
+        boxShadow: 'var(--yuzu-shadow-elevated)',
       }}
       onClick={(e) => e.stopPropagation()}
     >
@@ -871,7 +874,7 @@ export function Toast({
   return (
     <div
       role="status"
-      className="fixed bottom-9 right-4 z-50 px-3.5 py-2.5 border shadow-2xl backdrop-blur-md flex items-center gap-2.5 text-xs font-medium max-w-md"
+      className="fixed bottom-9 right-4 z-50 px-3.5 py-2.5 border backdrop-blur-md flex items-center gap-2.5 text-xs font-medium max-w-md"
       style={{
         backgroundColor:
           kind === 'err'
@@ -883,6 +886,7 @@ export function Toast({
           kind === 'err' ? 'var(--yuzu-red)' : kind === 'info' ? 'var(--yuzu-accent)' : 'var(--yuzu-border-strong)',
         color: kind === 'err' ? 'var(--yuzu-red)' : 'var(--yuzu-text)',
         borderRadius: 'var(--yuzu-card-radius)',
+        boxShadow: 'var(--yuzu-shadow-elevated)',
       }}
     >
       {kind === 'err' ? (

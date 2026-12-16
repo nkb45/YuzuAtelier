@@ -152,7 +152,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             <span>+</span>
           </div>
           <div
-            className="px-1.5 py-1 flex items-center justify-between rounded-[3px] font-semibold"
+            className="px-1.5 py-1 flex items-center justify-between rounded-[var(--yuzu-control-radius)] font-semibold"
             style={{ backgroundColor: 'var(--yuzu-accent-soft)', color: 'var(--yuzu-text)' }}
           >
             <span>main.cpp</span>
@@ -171,7 +171,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col gap-1.5 text-[9px]">
           <div
-            className="px-2 py-1 border flex items-center justify-between rounded-[3px]"
+            className="px-2 py-1 border flex items-center justify-between rounded-[var(--yuzu-control-radius)]"
             style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
           >
             <span className="font-mono">solve(</span>
@@ -248,7 +248,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
           ].map((s) => (
             <div
               key={s.name}
-              className="px-2 py-1 border flex items-center justify-between gap-2 rounded-[3px]"
+              className="px-2 py-1 border flex items-center justify-between gap-2 rounded-[var(--yuzu-control-radius)]"
               style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
             >
               <span className="truncate font-medium">{s.name}</span>
@@ -270,7 +270,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
           ].map((a) => (
             <div
               key={a.title}
-              className="px-2 py-1 border flex items-center justify-between gap-2 rounded-[3px]"
+              className="px-2 py-1 border flex items-center justify-between gap-2 rounded-[var(--yuzu-control-radius)]"
               style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
             >
               <span className="truncate font-medium">{a.title}</span>
@@ -337,16 +337,16 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col gap-1.5 text-[9px]">
           <div className="grid grid-cols-2 gap-1.5">
-            <div className="px-2 py-1 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+            <div className="px-2 py-1 border rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
               <div className="text-[8px]" style={{ color: 'var(--yuzu-text-subtle)' }}>Standard</div>
               <div className="font-semibold">C++20</div>
             </div>
-            <div className="px-2 py-1 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+            <div className="px-2 py-1 border rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
               <div className="text-[8px]" style={{ color: 'var(--yuzu-text-subtle)' }}>Timeout</div>
               <div className="font-semibold tabular-nums">2.0s</div>
             </div>
           </div>
-          <div className="px-2 py-1 border font-mono text-[8.5px] rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}>
+          <div className="px-2 py-1 border font-mono text-[8.5px] rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}>
             -O2 -Wall -Wextra
           </div>
         </div>
@@ -362,7 +362,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
           ].map((row, idx) => (
             <div
               key={idx}
-              className="px-2 py-1 border flex items-center justify-between rounded-[3px]"
+              className="px-2 py-1 border flex items-center justify-between rounded-[var(--yuzu-control-radius)]"
               style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
             >
               <span className="font-semibold" style={{ color: row.tone }}>{row.status}</span>
@@ -377,16 +377,16 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col justify-center gap-2 text-[9px]">
           <div className="grid grid-cols-2 gap-1.5">
-            <div className="p-1.5 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+            <div className="p-1.5 border rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
               <div className="text-[8px]" style={{ color: 'var(--yuzu-text-subtle)' }}>Runtime</div>
               <div className="font-mono font-bold text-[11px] tabular-nums">14 ms</div>
             </div>
-            <div className="p-1.5 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+            <div className="p-1.5 border rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
               <div className="text-[8px]" style={{ color: 'var(--yuzu-text-subtle)' }}>Memory</div>
               <div className="font-mono font-bold text-[11px] tabular-nums">3.2 MB</div>
             </div>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>
+          <div className="h-1.5 w-full overflow-hidden rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>
             <div className="h-full w-1/4" style={{ backgroundColor: 'var(--yuzu-green)' }} />
           </div>
         </div>
@@ -395,10 +395,10 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
     case 'debug-information':
       return (
         <div className="flex-1 p-2 flex flex-col gap-1 font-mono text-[8.5px]">
-          <div className="px-1.5 py-1 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-warning-soft)', borderColor: 'var(--yuzu-warning)', color: 'var(--yuzu-text)' }}>
+          <div className="px-1.5 py-1 border rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-warning-soft)', borderColor: 'var(--yuzu-warning)', color: 'var(--yuzu-text)' }}>
             main.cpp:12:9 warning: unused &apos;tmp&apos;
           </div>
-          <div className="px-1.5 py-1 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}>
+          <div className="px-1.5 py-1 border rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}>
             g++ -std=c++20 -O2 · Exit 0
           </div>
         </div>
@@ -409,7 +409,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
         <div className="flex-1 p-2 flex flex-col gap-1 text-[9px]">
           <div className="flex items-center justify-between pb-0.5">
             <span className="font-semibold">3 Cases</span>
-            <span className="px-1.5 py-0.5 font-semibold rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)', fontSize: 8 }}>
+            <span className="px-1.5 py-0.5 font-semibold rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)', fontSize: 8 }}>
               Run All
             </span>
           </div>
@@ -419,7 +419,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
           ].map((c) => (
             <div
               key={c}
-              className="px-2 py-1 border font-mono truncate rounded-[3px]"
+              className="px-2 py-1 border font-mono truncate rounded-[var(--yuzu-control-radius)]"
               style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}
             >
               {c}
@@ -438,11 +438,11 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
           ].map((r) => (
             <div
               key={r.name}
-              className="px-2 py-0.5 border flex items-center justify-between rounded-[3px]"
+              className="px-2 py-0.5 border flex items-center justify-between rounded-[var(--yuzu-control-radius)]"
               style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
             >
               <span>{r.name}</span>
-              <span className="px-1 font-semibold rounded-[2px]" style={{ backgroundColor: r.bg, color: r.fg }}>
+              <span className="px-1 font-semibold rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: r.bg, color: r.fg }}>
                 {r.v}
               </span>
               <span className="tabular-nums opacity-70">{r.time}</span>
@@ -455,7 +455,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col items-center justify-center gap-1.5 text-center">
           <div
-            className="px-3 py-1 font-display font-bold text-sm tracking-wide border rounded-[4px]"
+            className="px-3 py-1 font-display font-bold text-sm tracking-wide border rounded-[var(--yuzu-control-radius)]"
             style={{ backgroundColor: 'var(--yuzu-green-soft)', borderColor: 'var(--yuzu-green)', color: 'var(--yuzu-green)' }}
           >
             AC · Accepted
@@ -469,12 +469,12 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
     case 'output-diff':
       return (
         <div className="flex-1 p-1.5 grid grid-cols-2 gap-1 font-mono text-[8.5px]">
-          <div className="p-1.5 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+          <div className="p-1.5 border rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
             <div className="text-[8px] font-sans mb-1" style={{ color: 'var(--yuzu-text-subtle)' }}>Expected</div>
             <div>42</div>
             <div style={{ backgroundColor: 'var(--yuzu-green-soft)', color: 'var(--yuzu-green)' }}>19</div>
           </div>
-          <div className="p-1.5 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+          <div className="p-1.5 border rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
             <div className="text-[8px] font-sans mb-1" style={{ color: 'var(--yuzu-text-subtle)' }}>Actual</div>
             <div>42</div>
             <div style={{ backgroundColor: 'var(--yuzu-red-soft)', color: 'var(--yuzu-red)' }}>20</div>
@@ -486,14 +486,14 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col gap-1.5 text-[9px]">
           <div className="flex items-center justify-between">
-            <span className="px-1.5 py-0.5 border rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+            <span className="px-1.5 py-0.5 border rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
               Array (N=6)
             </span>
-            <span className="px-1.5 py-0.5 font-semibold rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)', fontSize: 8 }}>
+            <span className="px-1.5 py-0.5 font-semibold rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)', fontSize: 8 }}>
               Generate
             </span>
           </div>
-          <div className="flex-1 p-1.5 border font-mono text-[8.5px] rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}>
+          <div className="flex-1 p-1.5 border font-mono text-[8.5px] rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}>
             <div>6</div>
             <div>4 17 9 25 2 11</div>
           </div>
@@ -507,10 +507,10 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             <span>main.cpp vs brute.cpp</span>
             <span className="tabular-nums" style={{ color: 'var(--yuzu-green)' }}>42 / 100</span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>
+          <div className="h-1.5 w-full overflow-hidden rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>
             <div className="h-full w-2/5" style={{ backgroundColor: 'var(--yuzu-accent)' }} />
           </div>
-          <div className="px-2 py-1 border font-mono text-[8.5px] rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}>
+          <div className="px-2 py-1 border font-mono text-[8.5px] rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}>
             All 42 trials matched so far
           </div>
         </div>
@@ -520,14 +520,14 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col gap-1 text-[9px]">
           <div
-            className="px-2 py-1 border flex items-center justify-between rounded-[3px] font-semibold"
+            className="px-2 py-1 border flex items-center justify-between rounded-[var(--yuzu-control-radius)] font-semibold"
             style={{ backgroundColor: 'var(--yuzu-accent-soft)', borderColor: 'var(--yuzu-accent)' }}
           >
             <span className="truncate">A · Two Sum</span>
             <span className="font-mono text-[8px] tabular-nums">2000ms</span>
           </div>
           <div
-            className="px-2 py-1 border flex items-center justify-between rounded-[3px]"
+            className="px-2 py-1 border flex items-center justify-between rounded-[var(--yuzu-control-radius)]"
             style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}
           >
             <span className="truncate">B · Shortest Path</span>
@@ -543,7 +543,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             {['Explain', 'Debug', 'Optimize'].map((a) => (
               <span
                 key={a}
-                className="px-1.5 py-0.5 border text-[8px] rounded-[3px]"
+                className="px-1.5 py-0.5 border text-[8px] rounded-[var(--yuzu-control-radius)]"
                 style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)' }}
               >
                 {a}
@@ -551,13 +551,13 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             ))}
           </div>
           <div
-            className="p-1.5 border text-[8.5px] leading-snug rounded-[4px]"
+            className="p-1.5 border text-[8.5px] leading-snug rounded-[var(--yuzu-control-radius)]"
             style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}
           >
             <>Use <span className="font-mono" style={{ color: 'var(--yuzu-accent)' }}>long long</span> to avoid 32-bit overflow in prefix sums.</>
           </div>
           <div
-            className="px-2 py-1 border text-[8.5px] rounded-[3px]"
+            className="px-2 py-1 border text-[8.5px] rounded-[var(--yuzu-control-radius)]"
             style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-subtle)' }}
           >
             Ask about your C++ code...
@@ -574,11 +574,11 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             </span>
             <span style={{ color: 'var(--yuzu-text-muted)' }}>2 changes</span>
           </div>
-          <div className="px-2 py-0.5 border font-mono text-[8.5px] flex items-center justify-between rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+          <div className="px-2 py-0.5 border font-mono text-[8.5px] flex items-center justify-between rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
             <span>main.cpp</span>
             <span style={{ color: 'var(--yuzu-warning)' }}>M</span>
           </div>
-          <div className="px-2 py-0.5 border font-mono text-[8.5px] flex items-center justify-between rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+          <div className="px-2 py-0.5 border font-mono text-[8.5px] flex items-center justify-between rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
             <span>README.md</span>
             <span style={{ color: 'var(--yuzu-green)' }}>A</span>
           </div>
@@ -617,7 +617,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             Solution Idea
           </div>
           <div style={{ color: 'var(--yuzu-text-muted)' }}>
-            <>Sort intervals in <code className="px-1 rounded-[2px]" style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>O(N log N)</code>.</>
+            <>Sort intervals in <code className="px-1 rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>O(N log N)</code>.</>
           </div>
         </div>
       );
@@ -630,11 +630,11 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             <span>2 / 3</span>
           </div>
           <div className="flex items-center gap-1.5 line-through opacity-60">
-            <span className="w-2.5 h-2.5 inline-block rounded-[2px]" style={{ backgroundColor: 'var(--yuzu-accent)' }} />
+            <span className="w-2.5 h-2.5 inline-block rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-accent)' }} />
             <span>Parse input bounds</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 inline-block border rounded-[2px]" style={{ borderColor: 'var(--yuzu-border-strong)' }} />
+            <span className="w-2.5 h-2.5 inline-block border rounded-[var(--yuzu-control-radius)]" style={{ borderColor: 'var(--yuzu-border-strong)' }} />
             <span>Run stress test</span>
           </div>
         </div>
@@ -647,7 +647,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             Topic: Graph Theory
           </div>
           <div
-            className="flex-1 p-1.5 border rounded-[3px] text-[8.5px] leading-snug"
+            className="flex-1 p-1.5 border rounded-[var(--yuzu-control-radius)] text-[8.5px] leading-snug"
             style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}
           >
             0-1 BFS uses a deque to compute shortest paths in O(V + E).
@@ -659,12 +659,12 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
       return (
         <div className="flex-1 p-2 flex flex-col justify-between text-[9px]">
           <div
-            className="px-2 py-1 border font-mono truncate rounded-[3px]"
+            className="px-2 py-1 border font-mono truncate rounded-[var(--yuzu-control-radius)]"
             style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
           >
             (1 &lt;&lt; 20) % 998244353
           </div>
-          <div className="px-2 py-1 border font-mono font-bold text-right tabular-nums rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-accent)' }}>
+          <div className="px-2 py-1 border font-mono font-bold text-right tabular-nums rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-accent)' }}>
             = 1,048,576
           </div>
         </div>
@@ -679,7 +679,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             { k: 'Lines', v: '24' },
             { k: 'Bytes', v: '412 B' },
           ].map((m) => (
-            <div key={m.k} className="px-2 py-1 border flex items-center justify-between rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+            <div key={m.k} className="px-2 py-1 border flex items-center justify-between rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
               <span style={{ color: 'var(--yuzu-text-muted)' }}>{m.k}</span>
               <span className="font-mono font-semibold tabular-nums">{m.v}</span>
             </div>
@@ -690,7 +690,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
     case 'color-picker':
       return (
         <div className="flex-1 p-2 flex items-center gap-2 text-[9px]">
-          <div className="w-10 h-10 border shrink-0 rounded-[4px]" style={{ backgroundColor: 'var(--yuzu-accent)', borderColor: 'var(--yuzu-hairline)' }} />
+          <div className="w-10 h-10 border shrink-0 rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-accent)', borderColor: 'var(--yuzu-hairline)' }} />
           <div className="font-mono space-y-0.5 min-w-0 text-[8.5px]">
             <div className="font-semibold">HEX #D97706</div>
             <div style={{ color: 'var(--yuzu-text-muted)' }}>RGB 217, 119, 6</div>
@@ -715,11 +715,11 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
     case 'unit-converter':
       return (
         <div className="flex-1 p-2 flex flex-col justify-center gap-1.5 font-mono text-[9px] tabular-nums">
-          <div className="px-2 py-1 border flex items-center justify-between rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+          <div className="px-2 py-1 border flex items-center justify-between rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
             <span>256 MB</span>
             <span style={{ color: 'var(--yuzu-accent)' }}>262,144 KB</span>
           </div>
-          <div className="px-2 py-1 border flex items-center justify-between rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+          <div className="px-2 py-1 border flex items-center justify-between rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
             <span>Dec 255</span>
             <span style={{ color: 'var(--yuzu-green)' }}>0xFF</span>
           </div>
@@ -729,7 +729,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
     case 'widget-settings':
       return (
         <div className="flex-1 p-2 flex flex-col gap-1.5 text-[9px]">
-          <div className="px-2 py-1 border flex items-center justify-between rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+          <div className="px-2 py-1 border flex items-center justify-between rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
             <span>Target: Code Editor</span>
             <span style={{ color: 'var(--yuzu-accent)' }}>Edit</span>
           </div>
@@ -747,7 +747,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             {['var(--yuzu-surface)', 'var(--yuzu-accent-soft)', 'var(--yuzu-green-soft)', 'var(--yuzu-terminal-bg)'].map((bg, i) => (
               <span
                 key={i}
-                className="w-5 h-5 border rounded-[3px]"
+                className="w-5 h-5 border rounded-[var(--yuzu-control-radius)]"
                 style={{ backgroundColor: bg, borderColor: 'var(--yuzu-hairline)' }}
               />
             ))}
@@ -769,7 +769,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             <span style={{ color: 'var(--yuzu-text-muted)' }}>Row Height</span>
             <span className="font-mono">64px</span>
           </div>
-          <div className="px-2 py-0.5 text-center font-semibold rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)', fontSize: 8.5 }}>
+          <div className="px-2 py-0.5 text-center font-semibold rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)', fontSize: 8.5 }}>
             Pack Panels Tightly
           </div>
         </div>
@@ -783,7 +783,7 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
             { title: 'File Explorer', span: '6×10' },
             { title: 'Terminal', span: '12×6' },
           ].map((p) => (
-            <div key={p.title} className="px-2 py-0.5 border flex items-center justify-between rounded-[3px]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+            <div key={p.title} className="px-2 py-0.5 border flex items-center justify-between rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
               <span className="truncate font-medium">{p.title}</span>
               <span className="font-mono text-[8px] tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>{p.span}</span>
             </div>
@@ -808,11 +808,11 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
               stroke="var(--yuzu-green)"
               strokeWidth="1.8"
             />
-            <rect x="6" y="10" width="60" height="28" rx="4" fill="var(--yuzu-surface)" stroke="var(--yuzu-border-strong)" />
+            <rect x="6" y="10" width="60" height="28" rx="0" fill="var(--yuzu-surface)" stroke="var(--yuzu-border-strong)" />
             <text x="36" y="27" textAnchor="middle" fontSize="8" fill="var(--yuzu-text)">Editor</text>
-            <rect x="108" y="32" width="52" height="28" rx="4" fill="var(--yuzu-surface)" stroke="var(--yuzu-accent)" />
+            <rect x="108" y="32" width="52" height="28" rx="0" fill="var(--yuzu-surface)" stroke="var(--yuzu-accent)" />
             <text x="134" y="49" textAnchor="middle" fontSize="8" fill="var(--yuzu-text)">Filter</text>
-            <rect x="176" y="14" width="40" height="28" rx="4" fill="var(--yuzu-surface)" stroke="var(--yuzu-green)" />
+            <rect x="176" y="14" width="40" height="28" rx="0" fill="var(--yuzu-surface)" stroke="var(--yuzu-green)" />
             <text x="196" y="31" textAnchor="middle" fontSize="8" fill="var(--yuzu-text)">Term</text>
           </svg>
         </div>
@@ -853,11 +853,11 @@ export function CustomWidgetPanelReplica({
       {def.template === 'checklist' ? (
         <div className="flex-1 p-2 flex flex-col gap-1 text-[9px]">
           <div className="flex items-center gap-1.5 line-through opacity-60">
-            <span className="w-2.5 h-2.5 inline-block rounded-[2px]" style={{ backgroundColor: 'var(--yuzu-accent)' }} />
+            <span className="w-2.5 h-2.5 inline-block rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-accent)' }} />
             <span>Initial item checked</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 inline-block border rounded-[2px]" style={{ borderColor: 'var(--yuzu-border-strong)' }} />
+            <span className="w-2.5 h-2.5 inline-block border rounded-[var(--yuzu-control-radius)]" style={{ borderColor: 'var(--yuzu-border-strong)' }} />
             <span>Add checklist item...</span>
           </div>
         </div>

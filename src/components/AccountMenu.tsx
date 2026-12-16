@@ -44,7 +44,7 @@ export function AccountMenu({ compact = false, onOpenThemeStore, onNotice }: Acc
   if (!authReady) {
     return (
       <div
-        className="h-7 w-7 rounded-full animate-pulse"
+        className="h-7 w-7 rounded-[var(--yuzu-control-radius)] animate-pulse"
         style={{ backgroundColor: 'var(--yuzu-hover-tint)' }}
         aria-hidden="true"
       />

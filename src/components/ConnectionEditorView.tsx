@@ -1174,8 +1174,8 @@ export function ConnectionEditorView({
                       backgroundColor: 'var(--yuzu-header-bg)',
                       borderColor: 'var(--yuzu-hairline)',
                       borderTop: `2.5px solid ${kindStripColor}`,
-                      borderTopLeftRadius: 'calc(var(--yuzu-card-radius) - 1px)',
-                      borderTopRightRadius: 'calc(var(--yuzu-card-radius) - 1px)',
+                      borderTopLeftRadius: 'max(0px, calc(var(--yuzu-card-radius) - 1px))',
+                      borderTopRightRadius: 'max(0px, calc(var(--yuzu-card-radius) - 1px))',
                     }}
                     className="px-2.5 border-b flex items-center justify-between gap-1.5 cursor-grab active:cursor-grabbing"
                   >
@@ -1193,7 +1193,7 @@ export function ConnectionEditorView({
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <span
-                        className="px-1.5 py-0.5 font-mono text-[9px] font-bold rounded-[4px]"
+                        className="px-1.5 py-0.5 font-mono text-[9px] font-bold rounded-[var(--yuzu-control-radius)]"
                         style={{
                           backgroundColor: 'var(--yuzu-surface-alt)',
                           color: kindStripColor,
@@ -1288,7 +1288,7 @@ export function ConnectionEditorView({
                                 }}
                               />
                               <span
-                                className="px-1 font-mono text-[9px] font-bold shrink-0 rounded-[3px]"
+                                className="px-1 font-mono text-[9px] font-bold shrink-0 rounded-[var(--yuzu-control-radius)]"
                                 style={{ backgroundColor: inMeta.color, color: '#fff' }}
                               >
                                 {inMeta.shortTag}
@@ -1337,7 +1337,7 @@ export function ConnectionEditorView({
                             >
                               <span className="truncate text-[11px]">{outPort.name}</span>
                               <span
-                                className="px-1 font-mono text-[9px] font-bold shrink-0 rounded-[3px]"
+                                className="px-1 font-mono text-[9px] font-bold shrink-0 rounded-[var(--yuzu-control-radius)]"
                                 style={{ backgroundColor: outMeta.color, color: '#fff' }}
                               >
                                 {outMeta.shortTag}

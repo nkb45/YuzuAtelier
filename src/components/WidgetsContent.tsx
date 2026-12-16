@@ -1591,8 +1591,8 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
               <span className="font-semibold">Execution Time</span>
               <span>{rec ? `${rec.executionTimeMs} ms / ${maxMs} ms` : '—'}</span>
             </div>
-            <div className="h-2 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>
-              <div className="h-full rounded-full transition-all" style={{ width: `${timePct}%`, backgroundColor: 'var(--yuzu-accent)' }} />
+            <div className="h-2 overflow-hidden rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>
+              <div className="h-full rounded-[var(--yuzu-control-radius)] transition-all" style={{ width: `${timePct}%`, backgroundColor: 'var(--yuzu-accent)' }} />
             </div>
           </div>
           <div>
@@ -1600,8 +1600,8 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
               <span className="font-semibold">Memory Usage</span>
               <span>{rec ? `${rec.memoryUsageKb} KB / ${project.compiler.memoryLimitKb} KB` : '—'}</span>
             </div>
-            <div className="h-2 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>
-              <div className="h-full rounded-full transition-all" style={{ width: `${memPct}%`, backgroundColor: 'var(--yuzu-green)' }} />
+            <div className="h-2 overflow-hidden rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>
+              <div className="h-full rounded-[var(--yuzu-control-radius)] transition-all" style={{ width: `${memPct}%`, backgroundColor: 'var(--yuzu-green)' }} />
             </div>
           </div>
           <div className="flex justify-between pt-1 border-t" style={{ borderColor: 'var(--yuzu-border)' }}>

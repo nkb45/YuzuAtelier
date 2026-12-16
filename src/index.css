@@ -121,20 +121,21 @@
   --yuzu-toolbar-height: 36px;
 
   /* Focus Studio Surfaces & Glass */
-  --yuzu-glass-bg: color-mix(in srgb, var(--yuzu-surface) 88%, transparent);
-  --yuzu-glass-header: color-mix(in srgb, var(--yuzu-header-bg) 88%, transparent);
-  --yuzu-hairline: color-mix(in srgb, var(--yuzu-border) 78%, transparent);
-  --yuzu-hover-tint: color-mix(in srgb, var(--yuzu-text) 5%, transparent);
+  --yuzu-glass-bg: color-mix(in srgb, var(--yuzu-surface) 90%, transparent);
+  --yuzu-glass-header: color-mix(in srgb, var(--yuzu-header-bg) 90%, transparent);
+  --yuzu-hairline: color-mix(in srgb, var(--yuzu-border) 86%, transparent);
+  --yuzu-hover-tint: color-mix(in srgb, var(--yuzu-text) 4.5%, transparent);
   --yuzu-active-tint: color-mix(in srgb, var(--yuzu-text) 8%, transparent);
 
-  /* Appearance Tokens */
+  /* Appearance Tokens (Sharp 0px architectural baseline) */
   --yuzu-radius: 0px;
-  --yuzu-control-radius: calc(var(--yuzu-radius, 0px) + 6px);
-  --yuzu-card-radius: calc(var(--yuzu-radius, 0px) + 10px);
-  --yuzu-modal-radius: calc(var(--yuzu-radius, 0px) + 14px);
+  --yuzu-control-radius: var(--yuzu-radius, 0px);
+  --yuzu-card-radius: calc(var(--yuzu-radius, 0px) * 1.25);
+  --yuzu-modal-radius: calc(var(--yuzu-radius, 0px) * 1.5);
   --yuzu-border-width: 1px;
-  --yuzu-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 0 0 1px color-mix(in srgb, var(--yuzu-border) 45%, transparent);
-  --yuzu-shadow-elevated: 0 22px 52px -14px rgba(0, 0, 0, 0.32), 0 6px 16px -4px rgba(0, 0, 0, 0.14);
+  --yuzu-shadow: none;
+  --yuzu-shadow-card: 0 1px 0 rgba(0, 0, 0, 0.04), 0 0 0 1px color-mix(in srgb, var(--yuzu-border) 55%, transparent);
+  --yuzu-shadow-elevated: 0 18px 40px -14px rgba(0, 0, 0, 0.34), 0 0 0 1px color-mix(in srgb, var(--yuzu-border-strong) 72%, transparent);
   --yuzu-ui-font-family: 'DM Sans', 'Inter', system-ui, -apple-system, sans-serif;
   --yuzu-ui-font-size: 13px;
   --yuzu-ui-line-height: 1.5;
@@ -173,6 +174,7 @@ body,
 
 h1, h2, h3, h4, .font-display {
   font-family: 'Plus Jakarta Sans', var(--yuzu-ui-font-family);
+  letter-spacing: -0.015em;
 }
 
 code, pre, .font-mono {
@@ -189,11 +191,26 @@ input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
 select,
 textarea {
   border-radius: var(--yuzu-control-radius);
+  transition:
+    background-color 120ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 120ms cubic-bezier(0.2, 0, 0, 1),
+    color 120ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 120ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 article,
 .yuzu-card {
   border-radius: var(--yuzu-card-radius);
+  transition:
+    background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 140ms cubic-bezier(0.2, 0, 0, 1),
+    transform 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.yuzu-card-interactive:hover {
+  box-shadow: 0 0 0 1px var(--yuzu-border-strong), 0 10px 24px -14px rgba(0, 0, 0, 0.25) !important;
 }
 
 .yuzu-modal {
@@ -211,13 +228,41 @@ article,
   border-radius: var(--yuzu-control-radius);
 }
 
-input[type="range"],
 input[type="checkbox"],
 input[type="radio"] {
   accent-color: var(--yuzu-accent);
 }
 
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  background: var(--yuzu-border-strong);
+  border-radius: var(--yuzu-control-radius);
+  cursor: pointer;
+}
 
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  background: var(--yuzu-accent);
+  border: 1px solid var(--yuzu-surface);
+  border-radius: var(--yuzu-control-radius);
+  box-shadow: 0 0 0 1px var(--yuzu-accent);
+  cursor: pointer;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  background: var(--yuzu-accent);
+  border: 1px solid var(--yuzu-surface);
+  border-radius: var(--yuzu-control-radius);
+  box-shadow: 0 0 0 1px var(--yuzu-accent);
+  cursor: pointer;
+}
 
 button:focus-visible,
 a:focus-visible,
@@ -225,8 +270,8 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--yuzu-accent);
-  outline-offset: 1px;
+  outline: 1.5px solid var(--yuzu-accent);
+  outline-offset: 0px;
 }
 
 @keyframes yuzu-cursor-blink {
@@ -255,8 +300,6 @@ textarea:focus-visible,
   color: transparent;
 }
 
-
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -267,20 +310,17 @@ textarea:focus-visible,
   }
 }
 
-/* Custom subtle scrollbars */
+/* Hide scrollbars visually while preserving scroll behavior */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar,
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--yuzu-border-strong) 75%, transparent);
-  border-radius: 999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--yuzu-text-subtle);
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* CodeMirror 6 container sizing */
@@ -290,4 +330,11 @@ textarea:focus-visible,
 }
 .cm-scroller {
   overflow: auto !important;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.cm-scroller::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }

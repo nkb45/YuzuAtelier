@@ -529,7 +529,7 @@ export function WidgetStoreModal({
                           )
                         }
                         onDragEnd={() => setIsDraggingWidget(false)}
-                        className="yuzu-card border flex flex-col justify-between overflow-hidden hover:shadow-lg group cursor-grab active:cursor-grabbing"
+                        className="yuzu-card yuzu-card-interactive border flex flex-col justify-between overflow-hidden group cursor-grab active:cursor-grabbing"
                         style={{
                           backgroundColor: 'var(--yuzu-bg)',
                           borderColor: 'var(--yuzu-hairline)',
@@ -603,7 +603,7 @@ export function WidgetStoreModal({
                         draggable
                         onDragStart={(e) => startWidgetDrag(e, item.type)}
                         onDragEnd={() => setIsDraggingWidget(false)}
-                        className="yuzu-card border flex flex-col justify-between overflow-hidden hover:shadow-lg group cursor-grab active:cursor-grabbing"
+                        className="yuzu-card yuzu-card-interactive border flex flex-col justify-between overflow-hidden group cursor-grab active:cursor-grabbing"
                         style={{
                           backgroundColor: 'var(--yuzu-bg)',
                           borderColor: 'var(--yuzu-hairline)',

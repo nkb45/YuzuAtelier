@@ -663,8 +663,8 @@ export function HomeView({
                   onClick={() => {
                     if (activeTab !== 'trash') onOpenProject(project.id);
                   }}
-                  className={`yuzu-card border p-5 flex flex-col justify-between gap-4 transition-all group ${
-                    activeTab !== 'trash' ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-lg' : ''
+                  className={`yuzu-card border p-5 flex flex-col justify-between gap-4 group ${
+                    activeTab !== 'trash' ? 'yuzu-card-interactive cursor-pointer' : ''
                   }`}
                   style={{
                     backgroundColor: 'var(--yuzu-surface)',
