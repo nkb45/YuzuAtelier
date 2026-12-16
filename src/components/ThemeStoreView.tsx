@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
+import { auth } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import {
   BUILTIN_COMMUNITY_THEMES,
@@ -341,7 +342,7 @@ export function ThemeStoreView({
   onToggleLikePublished,
   onNotice,
 }: ThemeStoreViewProps) {
-  const { user, openAuthModal, isSigningIn } = useAuth();
+  const { user, openAuthModal, refreshAuthUser, isSigningIn } = useAuth();
   const [subView, setSubView] = useState<StoreSubView>('browse');
   const [category, setCategory] = useState<ThemeStoreCategory>('All');
   const [installedOnly, setInstalledOnly] = useState(false);
@@ -399,26 +400,49 @@ export function ThemeStoreView({
     };
   }, [subView, selectedTheme, user]);
 
+  const formatStoreActionError = (err: unknown, fallback: string): string => {
+    if (!(err instanceof Error) || !err.message) return fallback;
+    if (err.message.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(err.message) as { error?: string };
+        if (parsed.error) return parsed.error;
+      } catch {
+        // fall through
+      }
+    }
+    return err.message;
+  };
+
   const handlePublishAction = async (themeToPublish: ThemeDefinition, openPublishedDetail = true) => {
     if (!user) {
       openAuthModal('signin');
       return;
     }
-    if (!user.emailVerified) {
-      openAuthModal('verify');
-      onNotice('err', 'Please verify your email address before publishing themes.');
-      return;
+    let publisher = user;
+    if (!publisher.emailVerified) {
+      setIsPublishing(true);
+      try {
+        const verifiedNow = await refreshAuthUser();
+        if (!verifiedNow || !auth.currentUser?.emailVerified) {
+          openAuthModal('verify');
+          onNotice('err', 'Please verify your email address before publishing themes.');
+          return;
+        }
+        publisher = auth.currentUser;
+      } finally {
+        setIsPublishing(false);
+      }
     }
     setIsPublishing(true);
     try {
-      const published = await onPublishTheme(themeToPublish, user);
+      const published = await onPublishTheme(themeToPublish, publisher);
       if (published && openPublishedDetail) {
         setSelectedThemeId(published.id);
         setCategory('Community');
         setSubView('detail');
       }
     } catch (err) {
-      onNotice('err', err instanceof Error ? err.message : 'Failed to publish theme.');
+      onNotice('err', formatStoreActionError(err, 'Failed to publish theme.'));
     } finally {
       setIsPublishing(false);
     }
@@ -430,17 +454,27 @@ export function ThemeStoreView({
       openAuthModal('signin');
       return;
     }
-    if (!user.emailVerified) {
-      openAuthModal('verify');
-      onNotice('err', 'Please verify your email address before liking themes.');
-      return;
+    let actor = user;
+    if (!actor.emailVerified) {
+      setIsTogglingLike(true);
+      try {
+        const verifiedNow = await refreshAuthUser();
+        if (!verifiedNow || !auth.currentUser?.emailVerified) {
+          openAuthModal('verify');
+          onNotice('err', 'Please verify your email address before liking themes.');
+          return;
+        }
+        actor = auth.currentUser;
+      } finally {
+        setIsTogglingLike(false);
+      }
     }
     setIsTogglingLike(true);
     try {
-      const nextLiked = await onToggleLikePublished(themeId, user.uid);
+      const nextLiked = await onToggleLikePublished(themeId, actor.uid);
       setLikedPublishedMap((prev) => ({ ...prev, [themeId]: nextLiked }));
     } catch (err) {
-      onNotice('err', err instanceof Error ? err.message : 'Failed to update like.');
+      onNotice('err', formatStoreActionError(err, 'Failed to update like.'));
     } finally {
       setIsTogglingLike(false);
     }

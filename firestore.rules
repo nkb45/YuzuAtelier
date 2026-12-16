@@ -169,7 +169,7 @@ service cloud.firestore {
     }
 
     match /publishedThemes/{themeId} {
-      allow get: if isValidId(themeId) && existing().status == 'published';
+      allow get: if isValidId(themeId) && (resource == null || existing().status == 'published');
       allow list: if existing().status == 'published';
       allow create: if isVerifiedUser()
         && isValidId(themeId)

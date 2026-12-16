@@ -176,7 +176,7 @@ export async function publishThemeToStore(
   user: User
 ): Promise<ThemeDefinition> {
   if (!user.emailVerified) {
-    throw new Error('A verified Google account email is required to publish themes.');
+    throw new Error('Please verify your email address before publishing themes.');
   }
 
   let targetId = sanitizeDocId(
