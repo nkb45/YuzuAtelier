@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { CheckCircle2, Download, Share, Smartphone, WifiOff, X } from 'lucide-react';
-import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, Download, RefreshCw, Share, Smartphone, WifiOff, X } from 'lucide-react';
+import { useOnlineStatus, usePWAInstall, usePWAUpdate } from '../hooks/usePWAInstall';
 
 export interface PWAInstallButtonProps {
   variant?: 'header' | 'compact' | 'card';
@@ -220,7 +220,8 @@ export const OfflineIndicator: React.FC = () => {
   return (
     <div
       role="status"
-      className="fixed bottom-4 left-4 z-50 flex items-center gap-2 border px-3 py-1.5 text-xs font-medium shadow-lg"
+      aria-live="polite"
+      className="fixed bottom-9 left-4 z-50 flex items-center gap-2 border px-3 py-1.5 text-xs font-medium shadow-lg"
       style={{
         backgroundColor: 'var(--yuzu-surface)',
         borderColor: 'var(--yuzu-accent)',
@@ -229,7 +230,101 @@ export const OfflineIndicator: React.FC = () => {
       }}
     >
       <WifiOff className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-      <span>Offline Mode — Local workspace cached</span>
+      <span>Offline — Changes saved locally &amp; queued for sync</span>
     </div>
   );
+};
+
+export const PWAUpdateBanner: React.FC = () => {
+  const {
+    needsRefresh,
+    offlineReady,
+    isUpdating,
+    applyUpdate,
+    dismissUpdate,
+    dismissOfflineReady,
+  } = usePWAUpdate();
+
+  useEffect(() => {
+    if (!offlineReady) return;
+    const timer = window.setTimeout(() => {
+      dismissOfflineReady();
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [offlineReady, dismissOfflineReady]);
+
+  if (needsRefresh) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed bottom-9 left-4 z-50 flex items-center gap-2.5 border px-3.5 py-2 text-xs font-medium shadow-xl"
+        style={{
+          backgroundColor: 'var(--yuzu-surface)',
+          borderColor: 'var(--yuzu-accent)',
+          color: 'var(--yuzu-text)',
+          borderRadius: 'var(--yuzu-card-radius)',
+          boxShadow: 'var(--yuzu-shadow-elevated)',
+        }}
+      >
+        <RefreshCw
+          className={`w-3.5 h-3.5 shrink-0 ${isUpdating ? 'animate-spin' : ''}`}
+          style={{ color: 'var(--yuzu-accent)' }}
+          aria-hidden="true"
+        />
+        <span>New YuzuCode update is ready.</span>
+        <button
+          type="button"
+          disabled={isUpdating}
+          onClick={() => void applyUpdate()}
+          className="px-2.5 py-1 text-[11px] font-semibold cursor-pointer hover:brightness-95 disabled:opacity-60 rounded-[var(--yuzu-control-radius)]"
+          style={{
+            backgroundColor: 'var(--yuzu-accent)',
+            color: 'var(--yuzu-accent-text)',
+          }}
+        >
+          {isUpdating ? 'Updating…' : 'Reload to Update'}
+        </button>
+        <button
+          type="button"
+          onClick={dismissUpdate}
+          aria-label="Dismiss update notification"
+          className="p-1 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+          style={{ color: 'var(--yuzu-text-muted)' }}
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
+
+  if (offlineReady) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed bottom-9 left-4 z-50 flex items-center gap-2 border px-3 py-1.5 text-xs font-medium shadow-lg"
+        style={{
+          backgroundColor: 'var(--yuzu-surface)',
+          borderColor: 'var(--yuzu-green)',
+          color: 'var(--yuzu-text)',
+          borderRadius: 'var(--yuzu-card-radius)',
+        }}
+      >
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--yuzu-green)' }} aria-hidden="true" />
+        <span>Ready for offline use</span>
+        <button
+          type="button"
+          onClick={dismissOfflineReady}
+          aria-label="Close offline ready notice"
+          className="p-0.5 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+          style={{ color: 'var(--yuzu-text-muted)' }}
+        >
+          <X className="w-3 h-3" aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
+
+  return null;
 };

@@ -1,11 +1,12 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import type { EditorRegisteredActions } from './components/CodeEditorPane';
 import type { BottomPanelTabId } from './components/BottomPanel';
 import type { PaletteCommand } from './components/CommandPalette';
-import { OfflineIndicator } from './components/PWAInstallButton';
+import { OfflineIndicator, PWAUpdateBanner } from './components/PWAInstallButton';
 import { ConfirmDialog } from './components/ui';
 import type { IdeActionsContext, PendingAiSelectionInfo } from './components/WidgetsContent';
+import { useOnlineStatus } from './hooks/usePWAInstall';
 
 const HomeView = lazy(() => import('./components/HomeView').then((m) => ({ default: m.HomeView })));
 const IdeTopBar = lazy(() => import('./components/IdeShellChrome').then((m) => ({ default: m.IdeTopBar })));
@@ -224,6 +225,8 @@ export default function App() {
   } | null>(null);
   const [cloudSyncState, setCloudSyncState] = useState<CloudSyncState>('idle');
   const [lastCloudSyncedAt, setLastCloudSyncedAt] = useState<number | null>(null);
+  const [cloudHydrateAttempt, setCloudHydrateAttempt] = useState(0);
+  const isOnline = useOnlineStatus();
 
   const editorActionsRef = useRef<Record<string, EditorRegisteredActions>>({});
   const autosaveTimerRef = useRef<number | null>(null);
@@ -308,6 +311,12 @@ export default function App() {
       }
       projectSyncTimersRef.current.clear();
       setCloudSyncState('idle');
+      return;
+    }
+
+    if (!isOnline) {
+      cloudSyncedUidRef.current = null;
+      setCloudSyncState('offline');
       return;
     }
 
@@ -451,7 +460,7 @@ export default function App() {
       } catch (err: unknown) {
         if (!cancelled) {
           console.error('Account cloud sync hydration failed:', err);
-          setCloudSyncState('error');
+          setCloudSyncState(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
         }
       }
     })();
@@ -459,7 +468,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isLoaded, user?.uid, user?.emailVerified]);
+  }, [isLoaded, isOnline, cloudHydrateAttempt, user?.uid, user?.emailVerified]);
 
   // Debounced cloud sync for global settings (themes, custom layouts, connection templates, shortcuts)
   useEffect(() => {
@@ -469,12 +478,21 @@ export default function App() {
     const serialized = JSON.stringify(settings);
     if (serialized === lastSyncedSettingsHashRef.current) return;
 
+    if (!isOnline) {
+      setCloudSyncState('offline');
+      return;
+    }
+
     if (settingsSyncTimerRef.current) {
       window.clearTimeout(settingsSyncTimerRef.current);
     }
     setCloudSyncState('syncing');
     settingsSyncTimerRef.current = window.setTimeout(() => {
       settingsSyncTimerRef.current = null;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setCloudSyncState('offline');
+        return;
+      }
       const latest = latestSettingsRef.current;
       const latestSerialized = JSON.stringify(latest);
       if (latestSerialized === lastSyncedSettingsHashRef.current) {
@@ -489,7 +507,7 @@ export default function App() {
         })
         .catch((err) => {
           console.error('Cloud settings sync failed:', err);
-          setCloudSyncState('error');
+          setCloudSyncState(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
         });
     }, 2000);
 
@@ -499,7 +517,7 @@ export default function App() {
         settingsSyncTimerRef.current = null;
       }
     };
-  }, [settings, user?.uid, user?.emailVerified]);
+  }, [settings, isOnline, user?.uid, user?.emailVerified]);
 
   // Debounced cloud sync per modified project (widget placement, connection graph, files)
   useEffect(() => {
@@ -510,6 +528,11 @@ export default function App() {
       const serialized = JSON.stringify(proj);
       if (lastSyncedProjectHashRef.current.get(proj.id) === serialized) continue;
 
+      if (!isOnline) {
+        setCloudSyncState('offline');
+        continue;
+      }
+
       const existingTimer = projectSyncTimersRef.current.get(proj.id);
       if (existingTimer) {
         window.clearTimeout(existingTimer);
@@ -519,6 +542,10 @@ export default function App() {
       const projId = proj.id;
       const timer = window.setTimeout(() => {
         projectSyncTimersRef.current.delete(projId);
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setCloudSyncState('offline');
+          return;
+        }
         const latestProj = latestProjectsRef.current.find((p) => p.id === projId);
         if (!latestProj) return;
         const latestSerialized = JSON.stringify(latestProj);
@@ -532,17 +559,28 @@ export default function App() {
           })
           .catch((err) => {
             console.error(`Cloud project sync failed (${projId}):`, err);
-            setCloudSyncState('error');
+            setCloudSyncState(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
           });
       }, 2000);
 
       projectSyncTimersRef.current.set(projId, timer);
     }
-  }, [projects, user?.uid, user?.emailVerified]);
+  }, [projects, isOnline, user?.uid, user?.emailVerified]);
 
-  const handleSyncNow = useCallback(async () => {
+  const handleSyncNow = useCallback(async (silent = false) => {
     if (!user || !user.emailVerified) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setCloudSyncState('offline');
+      if (!silent) {
+        showNotice('err', 'You are offline. Changes are saved locally and will sync when back online.');
+      }
+      return;
+    }
     const uid = user.uid;
+    if (cloudSyncedUidRef.current !== uid) {
+      setCloudHydrateAttempt((n) => n + 1);
+      return;
+    }
     setCloudSyncState('syncing');
     try {
       if (settingsSyncTimerRef.current) {
@@ -554,11 +592,13 @@ export default function App() {
       }
       projectSyncTimersRef.current.clear();
 
+      let uploadedCount = 0;
       const currSettings = latestSettingsRef.current;
       const currSettingsJson = JSON.stringify(currSettings);
       if (currSettingsJson !== lastSyncedSettingsHashRef.current) {
         await saveUserCloudSettings(uid, currSettings);
         lastSyncedSettingsHashRef.current = currSettingsJson;
+        uploadedCount += 1;
       }
 
       for (const p of latestProjectsRef.current.slice(0, 50)) {
@@ -566,18 +606,47 @@ export default function App() {
         if (lastSyncedProjectHashRef.current.get(p.id) !== pJson) {
           await saveUserCloudProject(uid, p);
           lastSyncedProjectHashRef.current.set(p.id, pJson);
+          uploadedCount += 1;
         }
       }
 
       cloudSyncedUidRef.current = uid;
       setCloudSyncState('synced');
       setLastCloudSyncedAt(Date.now());
-      showNotice('ok', 'Workspace layouts, themes, connections, and projects synced to your account.');
+      if (!silent) {
+        showNotice('ok', 'Workspace layouts, themes, connections, and projects synced to your account.');
+      } else if (uploadedCount > 0) {
+        showNotice('ok', 'Back online — queued workspace changes synced to your account.');
+      }
     } catch (err: unknown) {
-      setCloudSyncState('error');
-      showNotice('err', `Cloud sync failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+      setCloudSyncState(offline ? 'offline' : 'error');
+      if (!silent) {
+        showNotice(
+          'err',
+          offline
+            ? 'Connection lost. Changes stay saved locally and will sync automatically.'
+            : `Cloud sync failed: ${err instanceof Error ? err.message : 'Unknown error'}`
+        );
+      }
     }
   }, [user, showNotice]);
+
+  // Automatically flush queued cloud sync changes when connectivity returns
+  const wasOnlineRef = useRef(isOnline);
+  useEffect(() => {
+    const wasOnline = wasOnlineRef.current;
+    wasOnlineRef.current = isOnline;
+    if (!isOnline) {
+      if (user && user.emailVerified) {
+        setCloudSyncState('offline');
+      }
+      return;
+    }
+    if (!wasOnline && user && user.emailVerified) {
+      void handleSyncNow(true);
+    }
+  }, [isOnline, user?.uid, user?.emailVerified, handleSyncNow]);
 
   const refreshPublishedThemes = useCallback(async (silent = false) => {
     setIsLoadingPublished(true);
@@ -3185,6 +3254,8 @@ export default function App() {
             cursorPosition={cursorPosition}
             executionPhase={executionPhase}
             saveStatus={saveStatus}
+            cloudSyncState={cloudSyncState}
+            onSyncNow={() => void handleSyncNow()}
             bottomPanelOpen={bottomPanelOpen}
             onToggleBottomPanel={() => setBottomPanelOpen((v) => !v)}
             onCycleCppStandard={(nextStd) => {
@@ -3608,7 +3679,8 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-4 right-4 z-50 px-4 py-2.5 border shadow-xl backdrop-blur-sm flex items-center gap-2 text-xs font-medium"
+          aria-live="polite"
+          className="fixed bottom-9 right-4 z-50 px-3.5 py-2 border shadow-xl backdrop-blur-sm flex items-center gap-2 text-xs font-medium max-w-md"
           style={{
             backgroundColor: toast.kind === 'err' ? 'var(--yuzu-red-soft)' : 'var(--yuzu-surface)',
             borderColor: toast.kind === 'err' ? 'var(--yuzu-red)' : 'var(--yuzu-border)',
@@ -3621,10 +3693,20 @@ export default function App() {
           ) : (
             <CheckCircle2 className="w-4 h-4 shrink-0" style={{ color: 'var(--yuzu-green)' }} aria-hidden="true" />
           )}
-          <span>{toast.text}</span>
+          <span className="leading-snug">{toast.text}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className="p-0.5 ml-1 cursor-pointer hover:bg-black/5 dark:hover:bg-white/10 rounded-[var(--yuzu-control-radius)] shrink-0"
+            style={{ color: 'var(--yuzu-text-muted)' }}
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
         </div>
       )}
 
+      <PWAUpdateBanner />
       <OfflineIndicator />
     </>
   );

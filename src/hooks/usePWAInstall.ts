@@ -31,8 +31,31 @@ let sharedIsInstalled = detectStandaloneMode();
 const listeners = new Set<() => void>();
 let listenersRegistered = false;
 
+// Shared PWA service-worker update state
+let sharedNeedsRefresh = false;
+let sharedOfflineReady = false;
+let sharedUpdateRunner: ((reloadPage?: boolean) => Promise<void>) | null = null;
+const updateListeners = new Set<() => void>();
+
 function notifyListeners() {
   listeners.forEach((cb) => cb());
+}
+
+function notifyUpdateListeners() {
+  updateListeners.forEach((cb) => cb());
+}
+
+export function setPwaUpdateNeedsRefresh(
+  updateFn: (reloadPage?: boolean) => Promise<void>
+): void {
+  sharedUpdateRunner = updateFn;
+  sharedNeedsRefresh = true;
+  notifyUpdateListeners();
+}
+
+export function markPwaOfflineReady(): void {
+  sharedOfflineReady = true;
+  notifyUpdateListeners();
 }
 
 function ensureGlobalListeners() {
@@ -112,6 +135,58 @@ export function usePWAInstall() {
     isInstalled,
     isIOS,
     install,
+  };
+}
+
+export function usePWAUpdate() {
+  const [needsRefresh, setNeedsRefresh] = useState<boolean>(() => sharedNeedsRefresh);
+  const [offlineReady, setOfflineReady] = useState<boolean>(() => sharedOfflineReady);
+  const [isUpdating, setIsUpdating] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      setNeedsRefresh(sharedNeedsRefresh);
+      setOfflineReady(sharedOfflineReady);
+    };
+    sync();
+    updateListeners.add(sync);
+    return () => {
+      updateListeners.delete(sync);
+    };
+  }, []);
+
+  const applyUpdate = useCallback(async () => {
+    if (!sharedUpdateRunner) {
+      window.location.reload();
+      return;
+    }
+    setIsUpdating(true);
+    try {
+      await sharedUpdateRunner(true);
+    } catch {
+      window.location.reload();
+    } finally {
+      setIsUpdating(false);
+    }
+  }, []);
+
+  const dismissUpdate = useCallback(() => {
+    sharedNeedsRefresh = false;
+    notifyUpdateListeners();
+  }, []);
+
+  const dismissOfflineReady = useCallback(() => {
+    sharedOfflineReady = false;
+    notifyUpdateListeners();
+  }, []);
+
+  return {
+    needsRefresh,
+    offlineReady,
+    isUpdating,
+    applyUpdate,
+    dismissUpdate,
+    dismissOfflineReady,
   };
 }
 

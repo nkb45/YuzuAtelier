@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ChevronDown, Cloud, CloudOff, LogIn, LogOut, Palette, RefreshCw, User as UserIcon } from 'lucide-react';
+import { AlertCircle, ChevronDown, Cloud, CloudOff, LogIn, LogOut, Palette, RefreshCw, User as UserIcon, WifiOff } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 
-export type CloudSyncState = 'idle' | 'syncing' | 'synced' | 'error';
+export type CloudSyncState = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
 interface AccountMenuProps {
   compact?: boolean;
@@ -87,10 +87,12 @@ export function AccountMenu({
 
   const syncSummary = unverified
     ? 'Verify email to enable cloud sync'
+    : cloudSyncState === 'offline'
+    ? 'Offline — Saved locally (queues sync)'
     : cloudSyncState === 'syncing'
     ? 'Syncing layouts, themes & projects...'
     : cloudSyncState === 'error'
-    ? 'Cloud sync issue (retrying automatically)'
+    ? 'Cloud sync issue (retry or auto-syncs online)'
     : lastSyncedAt
     ? `Cloud synced (${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`
     : 'Account cloud sync active';
@@ -102,10 +104,17 @@ export function AccountMenu({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={`Account menu (${displayName})`}
+        title={syncSummary}
         className="px-2 py-1 border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
         style={{
           backgroundColor: 'var(--yuzu-surface)',
-          borderColor: open ? 'var(--yuzu-accent)' : unverified ? 'var(--yuzu-warning)' : 'var(--yuzu-hairline)',
+          borderColor: open
+            ? 'var(--yuzu-accent)'
+            : unverified || cloudSyncState === 'offline'
+            ? 'var(--yuzu-warning)'
+            : cloudSyncState === 'error'
+            ? 'var(--yuzu-red)'
+            : 'var(--yuzu-hairline)',
           color: 'var(--yuzu-text)',
         }}
       >
@@ -122,9 +131,15 @@ export function AccountMenu({
         <span className={`${compact ? 'hidden lg:inline' : 'hidden sm:inline'} max-w-[110px] truncate`}>
           {displayName}
         </span>
-        {unverified && (
+        {unverified ? (
           <AlertCircle className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--yuzu-warning)' }} aria-hidden="true" />
-        )}
+        ) : cloudSyncState === 'offline' ? (
+          <WifiOff className="w-3 h-3 shrink-0" style={{ color: 'var(--yuzu-warning)' }} aria-hidden="true" />
+        ) : cloudSyncState === 'error' ? (
+          <CloudOff className="w-3 h-3 shrink-0" style={{ color: 'var(--yuzu-red)' }} aria-hidden="true" />
+        ) : cloudSyncState === 'syncing' ? (
+          <RefreshCw className="w-3 h-3 shrink-0 animate-spin" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+        ) : null}
         <ChevronDown className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
       </button>
 
@@ -151,13 +166,15 @@ export function AccountMenu({
                 color:
                   cloudSyncState === 'error'
                     ? 'var(--yuzu-red)'
-                    : unverified
+                    : unverified || cloudSyncState === 'offline'
                     ? 'var(--yuzu-warning)'
                     : 'var(--yuzu-text-muted)',
               }}
             >
               {unverified || cloudSyncState === 'error' ? (
                 <CloudOff className="w-3 h-3 shrink-0" aria-hidden="true" />
+              ) : cloudSyncState === 'offline' ? (
+                <WifiOff className="w-3 h-3 shrink-0" aria-hidden="true" />
               ) : (
                 <Cloud
                   className={`w-3 h-3 shrink-0 ${cloudSyncState === 'syncing' ? 'animate-pulse' : ''}`}
@@ -190,7 +207,7 @@ export function AccountMenu({
             {!unverified && onSyncNow && (
               <button
                 type="button"
-                disabled={cloudSyncState === 'syncing'}
+                disabled={cloudSyncState === 'syncing' || cloudSyncState === 'offline'}
                 onClick={() => {
                   setOpen(false);
                   onSyncNow();
@@ -199,10 +216,16 @@ export function AccountMenu({
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${cloudSyncState === 'syncing' ? 'animate-spin' : ''}`}
-                  style={{ color: 'var(--yuzu-accent)' }}
+                  style={{ color: cloudSyncState === 'error' ? 'var(--yuzu-red)' : 'var(--yuzu-accent)' }}
                   aria-hidden="true"
                 />
-                <span>Sync Account Workspace</span>
+                <span>
+                  {cloudSyncState === 'error'
+                    ? 'Retry Cloud Sync'
+                    : cloudSyncState === 'offline'
+                    ? 'Offline (Sync Queued)'
+                    : 'Sync Account Workspace'}
+                </span>
               </button>
             )}
 

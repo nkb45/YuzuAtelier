@@ -223,7 +223,7 @@ export function IdeTopBar({
             : saveStatus === 'error'
             ? 'Save Error'
             : saveStatus === 'saved'
-            ? 'Saved'
+            ? 'Saved locally'
             : ''}
         </span>
       </div>
@@ -966,6 +966,8 @@ export function IdeStatusBar({
   cursorPosition,
   executionPhase,
   saveStatus,
+  cloudSyncState = 'idle',
+  onSyncNow,
   bottomPanelOpen = false,
   onToggleBottomPanel,
   onCycleCppStandard,
@@ -980,6 +982,8 @@ export function IdeStatusBar({
   cursorPosition: { line: number; col: number };
   executionPhase: 'idle' | 'compiling' | 'running';
   saveStatus: 'idle' | 'saving' | 'saved' | 'error';
+  cloudSyncState?: CloudSyncState;
+  onSyncNow?: () => void;
   bottomPanelOpen?: boolean;
   onToggleBottomPanel?: () => void;
   onCycleCppStandard: (next: CppStandard) => void;
@@ -1086,9 +1090,50 @@ export function IdeStatusBar({
         >
           {activeTheme.name}
         </button>
-        <span className="pl-1">
-          {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'error' ? 'Save Error' : 'Synced'}
+        <span
+          className="pl-1"
+          style={{
+            color: saveStatus === 'error' ? 'var(--yuzu-red)' : undefined,
+          }}
+          title="Local browser IndexedDB persistence"
+        >
+          {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'error' ? 'Save Error' : 'Saved'}
         </span>
+        {cloudSyncState !== 'idle' && (
+          <button
+            type="button"
+            disabled={!onSyncNow || cloudSyncState === 'syncing' || cloudSyncState === 'offline'}
+            onClick={() => onSyncNow?.()}
+            className="px-1.5 py-0.5 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] disabled:cursor-default cursor-pointer"
+            style={{
+              color:
+                cloudSyncState === 'error'
+                  ? 'var(--yuzu-red)'
+                  : cloudSyncState === 'offline'
+                  ? 'var(--yuzu-warning)'
+                  : cloudSyncState === 'syncing'
+                  ? 'var(--yuzu-accent)'
+                  : 'var(--yuzu-green)',
+            }}
+            title={
+              cloudSyncState === 'error'
+                ? 'Cloud sync failed — click to retry'
+                : cloudSyncState === 'offline'
+                ? 'Offline — changes queued locally for cloud sync'
+                : cloudSyncState === 'syncing'
+                ? 'Syncing workspace with your account...'
+                : 'Workspace synced to your account (click to sync now)'
+            }
+          >
+            {cloudSyncState === 'syncing'
+              ? 'Cloud: Syncing…'
+              : cloudSyncState === 'offline'
+              ? 'Cloud: Offline'
+              : cloudSyncState === 'error'
+              ? 'Cloud: Retry'
+              : 'Cloud: Synced'}
+          </button>
+        )}
       </div>
     </footer>
   );
