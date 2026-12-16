@@ -260,6 +260,7 @@ export function CodeEditorPane({
   const viewRef = useRef<EditorView | null>(null);
   const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapDragRef = useRef(false);
+  const minimapWidthCacheRef = useRef<Map<string, number>>(new Map());
 
   const themeCompRef = useRef(new Compartment());
   const wrapCompRef = useRef(new Compartment());
@@ -401,12 +402,17 @@ export function CodeEditorPane({
 
       if (!lineText.trim()) continue;
 
-      const tokens = tokenizeMinimapLine(lineText);
+      const visibleLine = lineText.length > 220 ? lineText.slice(0, 220) : lineText;
+      const tokens = tokenizeMinimapLine(visibleLine);
+      const widthCache = minimapWidthCacheRef.current;
       let cursorX = leftPad;
       for (const token of tokens) {
         if (cursorX >= maxX) break;
         if (token.kind === 'whitespace') {
-          const expandedLen = token.text.replace(/\t/g, '  ').length;
+          let expandedLen = 0;
+          for (let k = 0; k < token.text.length; k++) {
+            expandedLen += token.text.charCodeAt(k) === 9 ? 2 : 1;
+          }
           cursorX += expandedLen * spaceAdvance;
         } else {
           ctx.fillStyle = tokenColorMap[token.kind] || colors.textMuted;
@@ -416,7 +422,13 @@ export function CodeEditorPane({
           ctx.scale(textScaleX, textScaleY);
           ctx.fillText(token.text, 0, 0);
           ctx.restore();
-          cursorX += ctx.measureText(token.text).width * textScaleX;
+          let measured = widthCache.get(token.text);
+          if (measured === undefined) {
+            measured = ctx.measureText(token.text).width;
+            if (widthCache.size >= 4000) widthCache.clear();
+            widthCache.set(token.text, measured);
+          }
+          cursorX += measured * textScaleX;
         }
       }
     }

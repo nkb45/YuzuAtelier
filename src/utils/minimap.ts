@@ -34,45 +34,106 @@ const CPP_TYPE_SET = new Set([
   'priority_queue', 'stack', 'deque', 'array', 'std', 'cin', 'cout', 'cerr', 'endl',
 ]);
 
+const MINIMAP_TOKEN_CACHE_MAX = 2000;
+const minimapTokenCache = new Map<string, MinimapToken[]>();
+
+function isAsciiDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+function isNumberBodyChar(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) || // 0-9
+    (code >= 97 && code <= 102) || // a-f
+    (code >= 65 && code <= 70) || // A-F
+    code === 120 || // x
+    code === 88 || // X
+    code === 46 || // .
+    code === 95 || // _
+    code === 117 || // u
+    code === 85 || // U
+    code === 108 || // l
+    code === 76 // L
+  );
+}
+
+function isIdentStart(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+}
+
+function isIdentBody(code: number): boolean {
+  return isIdentStart(code) || isAsciiDigit(code);
+}
+
+function isTokenBoundaryChar(code: number): boolean {
+  return (
+    code === 32 || // ' '
+    code === 9 || // '\t'
+    isIdentBody(code) ||
+    code === 34 || // '"'
+    code === 39 || // "'"
+    code === 47 || // '/'
+    code === 35 // '#'
+  );
+}
+
 export function tokenizeMinimapLine(lineText: string): MinimapToken[] {
+  const canCache = lineText.length <= 400;
+  if (canCache) {
+    const cached = minimapTokenCache.get(lineText);
+    if (cached) {
+      return cached;
+    }
+  }
+
   const tokens: MinimapToken[] = [];
   const len = lineText.length;
   let i = 0;
+  let onlyWhitespaceSoFar = true;
 
   while (i < len) {
-    const ch = lineText[i];
+    const code = lineText.charCodeAt(i);
 
-    // Whitespace run
-    if (ch === ' ' || ch === '\t') {
+    // Whitespace run (' ' or '\t')
+    if (code === 32 || code === 9) {
       let j = i + 1;
-      while (j < len && (lineText[j] === ' ' || lineText[j] === '\t')) j++;
+      while (j < len) {
+        const c = lineText.charCodeAt(j);
+        if (c !== 32 && c !== 9) break;
+        j++;
+      }
       tokens.push({ text: lineText.slice(i, j), kind: 'whitespace' });
       i = j;
       continue;
     }
 
-    // Line / block comment
-    if (ch === '/' && (lineText[i + 1] === '/' || lineText[i + 1] === '*')) {
-      tokens.push({ text: lineText.slice(i), kind: 'comment' });
-      break;
+    // Line / block comment ('//' or '/*')
+    if (code === 47 && i + 1 < len) {
+      const next = lineText.charCodeAt(i + 1);
+      if (next === 47 || next === 42) {
+        tokens.push({ text: lineText.slice(i), kind: 'comment' });
+        break;
+      }
     }
 
     // Preprocessor directive (#include, #define, etc.)
-    if (ch === '#' && tokens.every((t) => t.kind === 'whitespace')) {
+    if (code === 35 && onlyWhitespaceSoFar) {
       tokens.push({ text: lineText.slice(i), kind: 'preprocessor' });
       break;
     }
 
-    // String or char literal
-    if (ch === '"' || ch === "'") {
-      const quote = ch;
+    onlyWhitespaceSoFar = false;
+
+    // String or char literal ('"' or "'")
+    if (code === 34 || code === 39) {
       let j = i + 1;
       while (j < len) {
-        if (lineText[j] === '\\' && j + 1 < len) {
+        const c = lineText.charCodeAt(j);
+        if (c === 92 && j + 1 < len) {
           j += 2;
           continue;
         }
-        if (lineText[j] === quote) {
+        if (c === code) {
           j++;
           break;
         }
@@ -84,18 +145,18 @@ export function tokenizeMinimapLine(lineText: string): MinimapToken[] {
     }
 
     // Number literal
-    if (/[0-9]/.test(ch)) {
+    if (isAsciiDigit(code)) {
       let j = i + 1;
-      while (j < len && /[0-9a-fA-FxX._uUlLfF]/.test(lineText[j])) j++;
+      while (j < len && isNumberBodyChar(lineText.charCodeAt(j))) j++;
       tokens.push({ text: lineText.slice(i, j), kind: 'number' });
       i = j;
       continue;
     }
 
     // Identifier / Keyword / Type
-    if (/[A-Za-z_]/.test(ch)) {
+    if (isIdentStart(code)) {
       let j = i + 1;
-      while (j < len && /[A-Za-z0-9_]/.test(lineText[j])) j++;
+      while (j < len && isIdentBody(lineText.charCodeAt(j))) j++;
       const word = lineText.slice(i, j);
       const kind: MinimapTokenKind = CPP_KEYWORD_SET.has(word)
         ? 'keyword'
@@ -109,9 +170,19 @@ export function tokenizeMinimapLine(lineText: string): MinimapToken[] {
 
     // Symbol / punctuation run
     let j = i + 1;
-    while (j < len && !/[ \tA-Za-z0-9_"'/#]/.test(lineText[j])) j++;
+    while (j < len && !isTokenBoundaryChar(lineText.charCodeAt(j))) j++;
     tokens.push({ text: lineText.slice(i, j), kind: 'symbol' });
     i = j;
+  }
+
+  if (canCache) {
+    if (minimapTokenCache.size >= MINIMAP_TOKEN_CACHE_MAX) {
+      const oldestKey = minimapTokenCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        minimapTokenCache.delete(oldestKey);
+      }
+    }
+    minimapTokenCache.set(lineText, tokens);
   }
 
   return tokens;

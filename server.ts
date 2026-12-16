@@ -90,16 +90,22 @@ function resolveFirebaseProjectId(): string {
   if (process.env.FIREBASE_PROJECT_ID && process.env.FIREBASE_PROJECT_ID.trim()) {
     return process.env.FIREBASE_PROJECT_ID.trim();
   }
-  try {
-    const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
-    if (fs.existsSync(configPath)) {
-      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: unknown };
-      if (typeof parsed.projectId === 'string' && parsed.projectId.trim()) {
-        return parsed.projectId.trim();
+  const candidatePaths = [
+    path.resolve(__dirname, 'firebase-applet-config.json'),
+    path.resolve(__dirname, '..', 'firebase-applet-config.json'),
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+  ];
+  for (const configPath of candidatePaths) {
+    try {
+      if (fs.existsSync(configPath)) {
+        const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: unknown };
+        if (typeof parsed.projectId === 'string' && parsed.projectId.trim()) {
+          return parsed.projectId.trim();
+        }
       }
+    } catch {
+      // ignore invalid config read
     }
-  } catch {
-    // ignore invalid config read
   }
   return '';
 }
@@ -1673,8 +1679,13 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    const clientDir = fs.existsSync(path.join(distDir, 'index.html')) ? distDir : path.resolve(__dirname);
+    const distCandidates = [
+      path.resolve(__dirname),
+      path.resolve(__dirname, 'dist'),
+      path.resolve(process.cwd(), 'dist'),
+    ];
+    const clientDir =
+      distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || path.resolve(__dirname);
     app.use(express.static(clientDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(clientDir, 'index.html'));
