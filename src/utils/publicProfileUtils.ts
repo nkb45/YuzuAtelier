@@ -16,7 +16,7 @@ const UID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 const ATCODER_REGEX = /^[a-zA-Z0-9_]*$/;
 const CODEFORCES_REGEX = /^[a-zA-Z0-9_.-]*$/;
 const GITHUB_REGEX = /^[a-zA-Z0-9-]*$/;
-const HTTP_URL_REGEX = /^https?:\/\/.+$/i;
+const HTTPS_URL_REGEX = /^https:\/\/.+$/i;
 const COLOR_TOKEN_REGEX = /^#[0-9a-fA-F]{3,8}$|^(rgb|hsl)a?\(.+\)$/;
 
 export function normalizeProfileHandle(raw: string): string {
@@ -56,7 +56,7 @@ export function sanitizeText(value: string | undefined | null, maxLen: number): 
 export function normalizeWebsiteUrl(raw: string | undefined | null): string {
   const trimmed = (raw || '').trim().slice(0, 240);
   if (!trimmed) return '';
-  if (HTTP_URL_REGEX.test(trimmed)) return trimmed;
+  if (HTTPS_URL_REGEX.test(trimmed)) return trimmed;
   if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
     return `https://${trimmed}`.slice(0, 240);
   }
@@ -84,8 +84,8 @@ export function validatePublicProfileDraft(raw: PublicProfileDraft): PublicProfi
   const bio = (raw.bio || '').replace(/[<>]/g, '').trim().slice(0, 300);
 
   const photoURL = (raw.photoURL || '').trim().slice(0, 500);
-  if (photoURL && !HTTP_URL_REGEX.test(photoURL)) {
-    return { valid: false, error: 'Avatar URL must start with http:// or https://.' };
+  if (photoURL && !HTTPS_URL_REGEX.test(photoURL)) {
+    return { valid: false, error: 'Avatar URL must start with https://.' };
   }
 
   const bannerColorRaw = (raw.bannerColor || '').trim();
@@ -116,8 +116,8 @@ export function validatePublicProfileDraft(raw: PublicProfileDraft): PublicProfi
   }
 
   const websiteUrl = normalizeWebsiteUrl(raw.websiteUrl);
-  if (websiteUrl && !HTTP_URL_REGEX.test(websiteUrl)) {
-    return { valid: false, error: 'Website URL must use http:// or https://.' };
+  if (websiteUrl && !HTTPS_URL_REGEX.test(websiteUrl)) {
+    return { valid: false, error: 'Website URL must use https://.' };
   }
 
   return {
@@ -174,11 +174,11 @@ export function buildExternalProfileLinks(profile: Pick<
       href: `https://github.com/${encodeURIComponent(profile.githubHandle)}`,
     });
   }
-  if (profile.websiteUrl && HTTP_URL_REGEX.test(profile.websiteUrl)) {
+  if (profile.websiteUrl && HTTPS_URL_REGEX.test(profile.websiteUrl)) {
     links.push({
       id: 'website',
       label: 'Website',
-      value: profile.websiteUrl.replace(/^https?:\/\//i, ''),
+      value: profile.websiteUrl.replace(/^https:\/\//i, ''),
       href: profile.websiteUrl,
     });
   }

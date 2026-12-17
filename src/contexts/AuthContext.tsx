@@ -67,7 +67,8 @@ async function syncUserProfile(user: User): Promise<void> {
   const userRef = doc(db, 'users', user.uid);
   const displayName = (user.displayName || user.email.split('@')[0] || 'YuzuCode User').trim().slice(0, 64);
   const email = user.email.trim().slice(0, 254);
-  const photoURL = user.photoURL ? user.photoURL.trim().slice(0, 500) : '';
+  const rawPhotoUrl = user.photoURL ? user.photoURL.trim().slice(0, 500) : '';
+  const photoURL = /^https:\/\/.+$/i.test(rawPhotoUrl) ? rawPhotoUrl : '';
 
   try {
     const snap = await getDoc(userRef);

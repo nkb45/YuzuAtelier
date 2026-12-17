@@ -31,14 +31,22 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerifiedUser() && (
-        ('email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() in ['nqbcoder@gmail.com', 'nkbwindow@outlook.jp']) ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isValidColorToken(val) {
-      return val is string && val.size() >= 3 && val.size() <= 64;
+      return val is string
+        && val.size() >= 4
+        && val.size() <= 64
+        && val.matches('^(#[0-9a-fA-F]{3,8}|(rgb|rgba|hsl|hsla)\\([0-9.,\\s%]+\\))$');
+    }
+
+    function isValidHttpsUrl(val, maxLen) {
+      return val is string && val.size() <= maxLen && (val == '' || val.matches('^https://.*$'));
+    }
+
+    function isValidThemeTag(tag) {
+      return tag is string && tag.size() >= 1 && tag.size() <= 24;
     }
 
     function isValidThemeColors(colors) {
@@ -98,7 +106,7 @@ service cloud.firestore {
         && data.email is string
         && data.email.size() >= 3
         && data.email.size() <= 254
-        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('photoURL' in data) || isValidHttpsUrl(data.photoURL, 500))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -123,13 +131,13 @@ service cloud.firestore {
         && data.displayName.size() <= 48
         && data.bio is string
         && data.bio.size() <= 300
-        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500 && (data.photoURL == '' || data.photoURL.matches('^https?://.*$'))))
+        && (!('photoURL' in data) || isValidHttpsUrl(data.photoURL, 500))
         && (!('bannerColor' in data) || isValidColorToken(data.bannerColor))
         && (!('favoriteStandard' in data) || data.favoriteStandard in ['cpp17', 'cpp20', 'cpp23'])
         && (!('atcoderHandle' in data) || (data.atcoderHandle is string && data.atcoderHandle.size() <= 40 && data.atcoderHandle.matches('^[a-zA-Z0-9_]*$')))
         && (!('codeforcesHandle' in data) || (data.codeforcesHandle is string && data.codeforcesHandle.size() <= 40 && data.codeforcesHandle.matches('^[a-zA-Z0-9_.-]*$')))
         && (!('githubHandle' in data) || (data.githubHandle is string && data.githubHandle.size() <= 40 && data.githubHandle.matches('^[a-zA-Z0-9-]*$')))
-        && (!('websiteUrl' in data) || (data.websiteUrl is string && data.websiteUrl.size() <= 240 && (data.websiteUrl == '' || data.websiteUrl.matches('^https?://.*$'))))
+        && (!('websiteUrl' in data) || isValidHttpsUrl(data.websiteUrl, 240))
         && data.isPublic is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -162,15 +170,22 @@ service cloud.firestore {
         && data.author.size() <= 48
         && data.authorUid is string
         && isValidId(data.authorUid)
-        && (!('authorPhotoUrl' in data) || (data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 500))
+        && (!('authorPhotoUrl' in data) || isValidHttpsUrl(data.authorPhotoUrl, 500))
         && data.tone in ['light', 'dark', 'colorful']
-        && data.status in ['published']
+        && data.status in ['published', 'unpublished']
         && data.version is string
         && data.version.size() >= 1
         && data.version.size() <= 20
         && data.tags is list
         && data.tags.size() <= 8
-        && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 24))
+        && (data.tags.size() <= 0 || isValidThemeTag(data.tags[0]))
+        && (data.tags.size() <= 1 || isValidThemeTag(data.tags[1]))
+        && (data.tags.size() <= 2 || isValidThemeTag(data.tags[2]))
+        && (data.tags.size() <= 3 || isValidThemeTag(data.tags[3]))
+        && (data.tags.size() <= 4 || isValidThemeTag(data.tags[4]))
+        && (data.tags.size() <= 5 || isValidThemeTag(data.tags[5]))
+        && (data.tags.size() <= 6 || isValidThemeTag(data.tags[6]))
+        && (data.tags.size() <= 7 || isValidThemeTag(data.tags[7]))
         && isValidThemeColors(data.colors)
         && data.likeCount is int
         && data.likeCount >= 0
@@ -479,11 +494,16 @@ service cloud.firestore {
     }
 
     match /publishedThemes/{themeId} {
-      allow get: if isValidId(themeId) && (resource == null || existing().status == 'published');
+      allow get: if isValidId(themeId) && (
+        resource == null ||
+        existing().status == 'published' ||
+        (isVerifiedUser() && existing().authorUid == request.auth.uid)
+      );
       allow list: if existing().status == 'published';
       allow create: if isVerifiedUser()
         && isValidId(themeId)
         && isValidPublishedTheme(incoming(), themeId)
+        && incoming().status == 'published'
         && incoming().authorUid == request.auth.uid
         && incoming().likeCount == 0
         && incoming().createdAt == request.time
@@ -506,7 +526,9 @@ service cloud.firestore {
           )
           ||
           (
-            incoming().updatedAt == existing().updatedAt
+            existing().status == 'published'
+            && incoming().status == 'published'
+            && incoming().updatedAt == existing().updatedAt
             && incoming().likeCount == existing().likeCount + 1
             && incoming().diff(existing()).affectedKeys().hasOnly(['likeCount'])
             && !exists(/databases/$(database)/documents/publishedThemes/$(themeId)/likes/$(request.auth.uid))
@@ -514,7 +536,9 @@ service cloud.firestore {
           )
           ||
           (
-            incoming().updatedAt == existing().updatedAt
+            existing().status == 'published'
+            && incoming().status == 'published'
+            && incoming().updatedAt == existing().updatedAt
             && incoming().likeCount == existing().likeCount - 1
             && incoming().likeCount >= 0
             && incoming().diff(existing()).affectedKeys().hasOnly(['likeCount'])
@@ -524,7 +548,8 @@ service cloud.firestore {
         );
       allow delete: if isVerifiedUser()
         && isValidId(themeId)
-        && existing().authorUid == request.auth.uid;
+        && existing().authorUid == request.auth.uid
+        && existing().likeCount == 0;
 
       match /likes/{userId} {
         allow get: if isValidId(themeId) && isValidId(userId) && isOwner(userId);

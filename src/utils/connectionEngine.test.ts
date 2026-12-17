@@ -15,8 +15,10 @@ import {
   createTransformConnectionNode,
   createUtilityConnectionNode,
   createWidgetConnectionNode,
+  evaluatePredicate,
   executeConnectionPropagation,
   findMissingWidgetTypesForTemplate,
+  getValueByPath,
   MAX_PAYLOAD_BYTES,
   pushGraphHistory,
   redoGraphHistory,
@@ -528,4 +530,17 @@ test('16, 17 & 18: Template missing-widget detection, instantiation, JSON import
     connections: [],
   });
   assert.equal(nullNodeTpl.valid, false);
+});
+
+test('14: getValueByPath blocks prototype traversal and evaluatePredicate rejects ReDoS patterns', () => {
+  const sample = { nested: { ok: 42 } };
+  assert.equal(getValueByPath(sample, 'nested.ok'), 42);
+  assert.equal(getValueByPath(sample, '__proto__.polluted'), undefined);
+  assert.equal(getValueByPath(sample, 'nested.constructor.name'), undefined);
+  assert.equal(getValueByPath(sample, 'nested.prototype'), undefined);
+  assert.equal(getValueByPath(sample, 'toString'), undefined);
+
+  assert.equal(evaluatePredicate('abc123', 'regex', '^abc\\d+$'), true);
+  assert.equal(evaluatePredicate('aaaaaaaaaaaaaaaaaaaaaaaaaaaa!', 'regex', '(a+)+$'), false);
+  assert.equal(evaluatePredicate('abc', 'regex', 'a'.repeat(250)), false);
 });

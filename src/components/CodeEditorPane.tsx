@@ -295,6 +295,9 @@ export function CodeEditorPane({
   const activeLineCompRef = useRef(new Compartment());
   const autoIndentCompRef = useRef(new Compartment());
   const bracketMatchCompRef = useRef(new Compartment());
+  const fileStatesRef = useRef<Map<string, EditorState>>(new Map());
+  const loadedFileIdRef = useRef<string | null>(null);
+  const suppressUpdateRef = useRef(false);
 
   const [showSearch, setShowSearch] = useState(false);
   const [searchText, setSearchText] = useState('');
@@ -498,16 +501,9 @@ export function CodeEditorPane({
   const hasActiveFile = Boolean(activeFile);
   const wasEmptyRef = useRef(!hasActiveFile);
 
-  useEffect(() => {
-    if (!hasActiveFile || !hostRef.current) {
-      wasEmptyRef.current = true;
-      setHasSelection(false);
-      return;
-    }
-
-    const initialDoc = activeFileRef.current?.content ?? '';
-    const state = EditorState.create({
-      doc: initialDoc,
+  const createFileEditorState = (docText: string): EditorState =>
+    EditorState.create({
+      doc: docText,
       extensions: [
         lineNumbersCompRef.current.of(showLineNumbers ? lineNumbers() : []),
         activeLineCompRef.current.of(
@@ -541,7 +537,7 @@ export function CodeEditorPane({
           },
         ]),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged && activeFileRef.current) {
+          if (update.docChanged && !suppressUpdateRef.current && activeFileRef.current) {
             onUpdateRef.current(activeFileRef.current.id, update.state.doc.toString());
           }
           if (update.selectionSet || update.docChanged) {
@@ -559,11 +555,45 @@ export function CodeEditorPane({
       ],
     });
 
+  useEffect(() => {
+    const validIds = new Set(files.map((f) => f.id));
+    for (const cachedId of fileStatesRef.current.keys()) {
+      if (!validIds.has(cachedId)) {
+        fileStatesRef.current.delete(cachedId);
+      }
+    }
+  }, [files]);
+
+  useEffect(() => {
+    if (!hasActiveFile || !hostRef.current) {
+      wasEmptyRef.current = true;
+      loadedFileIdRef.current = null;
+      setHasSelection(false);
+      return;
+    }
+
+    const currentFile = activeFileRef.current;
+    const fileId = currentFile?.id ?? null;
+    const cachedState = fileId ? fileStatesRef.current.get(fileId) : undefined;
+    const state =
+      cachedState && cachedState.doc.toString() === (currentFile?.content ?? '')
+        ? cachedState
+        : createFileEditorState(currentFile?.content ?? '');
+
+    loadedFileIdRef.current = fileId;
+
     const view = new EditorView({
       state,
       parent: hostRef.current,
     });
     viewRef.current = view;
+
+    const sel = view.state.selection.main;
+    const initLine = view.state.doc.lineAt(sel.head);
+    const initCol = sel.head - initLine.from + 1;
+    setCursorInfo({ line: initLine.number, col: initCol });
+    setHasSelection(!sel.empty);
+    onCursorRef.current?.(initLine.number, initCol);
 
     const scroller = view.scrollDOM;
     const onScroll = () => drawMinimapRef.current(view);
@@ -587,6 +617,9 @@ export function CodeEditorPane({
     }
 
     return () => {
+      if (loadedFileIdRef.current) {
+        fileStatesRef.current.set(loadedFileIdRef.current, view.state);
+      }
       ro?.disconnect();
       scroller.removeEventListener('scroll', onScroll);
       view.destroy();
@@ -649,13 +682,78 @@ export function CodeEditorPane({
 
   useEffect(() => {
     const view = viewRef.current;
-    if (!view) return;
-    const targetText = activeFile?.content ?? '';
+    if (!view || !activeFile) return;
+
+    const prevFileId = loadedFileIdRef.current;
+    if (prevFileId !== activeFile.id) {
+      if (prevFileId) {
+        fileStatesRef.current.set(prevFileId, view.state);
+      }
+      loadedFileIdRef.current = activeFile.id;
+
+      let nextState = fileStatesRef.current.get(activeFile.id);
+      if (!nextState) {
+        nextState = createFileEditorState(activeFile.content);
+        fileStatesRef.current.set(activeFile.id, nextState);
+      }
+
+      suppressUpdateRef.current = true;
+      try {
+        view.setState(nextState);
+        // Re-apply current editor appearance/behavior settings to the restored state
+        view.dispatch({
+          effects: [
+            themeCompRef.current.reconfigure(
+              buildYuzuCodeTheme(themeDef, fontSize, fontFamily, lineHeight, accentOverride, editorBgOverride, textOverride, borderOverride)
+            ),
+            wrapCompRef.current.reconfigure(wordWrap ? EditorView.lineWrapping : []),
+            tabSizeCompRef.current.reconfigure(indentUnit.of(' '.repeat(tabSize))),
+            lineNumbersCompRef.current.reconfigure(showLineNumbers ? lineNumbers() : []),
+            activeLineCompRef.current.reconfigure(
+              highlightActiveLineEnabled ? [highlightActiveLineGutter(), highlightActiveLine()] : []
+            ),
+            autoIndentCompRef.current.reconfigure(autoIndentEnabled ? indentOnInput() : []),
+            bracketMatchCompRef.current.reconfigure(bracketMatchingEnabled ? bracketMatching() : []),
+            setSearchQuery.of(
+              new SearchQuery({
+                search: showSearch ? searchText : '',
+                replace: replaceText,
+                caseSensitive,
+              })
+            ),
+          ],
+        });
+        const currentText = view.state.doc.toString();
+        if (currentText !== activeFile.content) {
+          view.dispatch({
+            changes: { from: 0, to: currentText.length, insert: activeFile.content },
+          });
+        }
+      } finally {
+        suppressUpdateRef.current = false;
+      }
+
+      const sel = view.state.selection.main;
+      const line = view.state.doc.lineAt(sel.head);
+      const col = sel.head - line.from + 1;
+      setCursorInfo({ line: line.number, col });
+      setHasSelection(!sel.empty);
+      onCursorRef.current?.(line.number, col);
+      drawMinimapRef.current(view);
+      return;
+    }
+
+    const targetText = activeFile.content;
     const currentText = view.state.doc.toString();
     if (currentText !== targetText) {
-      view.dispatch({
-        changes: { from: 0, to: currentText.length, insert: targetText },
-      });
+      suppressUpdateRef.current = true;
+      try {
+        view.dispatch({
+          changes: { from: 0, to: currentText.length, insert: targetText },
+        });
+      } finally {
+        suppressUpdateRef.current = false;
+      }
     }
     drawMinimapRef.current(view);
     // eslint-disable-next-line react-hooks/exhaustive-deps

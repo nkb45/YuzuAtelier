@@ -174,10 +174,12 @@ interface LiveAiConfig {
 const AI_CACHE_TTL_MS = 15_000;
 let cachedLiveConfig: { fetchedAt: number; value: LiveAiConfig } | null = null;
 const cachedFirestoreAllowlistUsers = new Map<string, { fetchedAt: number; allowed: boolean }>();
+const cachedFirestoreAdminUsers = new Map<string, { fetchedAt: number; isAdmin: boolean }>();
 
 function clearAiAccessCaches(): void {
   cachedLiveConfig = null;
   cachedFirestoreAllowlistUsers.clear();
+  cachedFirestoreAdminUsers.clear();
 }
 
 function defaultLiveAiConfig(): LiveAiConfig {
@@ -206,12 +208,17 @@ function parseFirestoreScalarField(field: unknown): unknown {
   return undefined;
 }
 
+type FirestoreDocFetchResult =
+  | { ok: true; exists: true; data: Record<string, unknown> }
+  | { ok: true; exists: false; data: null }
+  | { ok: false; transientError: boolean };
+
 async function fetchFirestoreDocWithUserToken(
   collectionPath: string,
   docId: string,
   idToken: string
-): Promise<Record<string, unknown> | null> {
-  if (!FIREBASE_PROJECT_ID) return null;
+): Promise<FirestoreDocFetchResult> {
+  if (!FIREBASE_PROJECT_ID) return { ok: false, transientError: true };
   const dbId = encodeURIComponent(FIREBASE_DATABASE_ID || '(default)');
   const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     FIREBASE_PROJECT_ID
@@ -228,18 +235,23 @@ async function fetchFirestoreDocWithUserToken(
       },
       signal: controller.signal,
     });
+    if (res.status === 404) {
+      return { ok: true, exists: false, data: null };
+    }
     if (!res.ok) {
-      return null;
+      return { ok: false, transientError: res.status >= 500 || res.status === 429 };
     }
     const json = (await res.json()) as { fields?: Record<string, unknown> };
-    if (!json.fields || typeof json.fields !== 'object') return null;
+    if (!json.fields || typeof json.fields !== 'object') {
+      return { ok: true, exists: true, data: {} };
+    }
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(json.fields)) {
       out[k] = parseFirestoreScalarField(v);
     }
-    return out;
+    return { ok: true, exists: true, data: out };
   } catch {
-    return null;
+    return { ok: false, transientError: true };
   } finally {
     clearTimeout(timer);
   }
@@ -250,11 +262,19 @@ async function getLiveAiConfig(idToken: string, bypassCache = false): Promise<Li
     return cachedLiveConfig.value;
   }
   const defaults = defaultLiveAiConfig();
-  const docData = await fetchFirestoreDocWithUserToken('aiAccessConfig', 'global', idToken);
-  if (!docData) {
+  const docRes = await fetchFirestoreDocWithUserToken('aiAccessConfig', 'global', idToken);
+  if (!docRes.ok) {
+    // Do NOT cache defaults on transient error/timeout so an admin kill-switch cannot be bypassed.
+    if (cachedLiveConfig) {
+      return cachedLiveConfig.value;
+    }
+    return { ...defaults, aiEnabled: false };
+  }
+  if (!docRes.exists) {
     cachedLiveConfig = { fetchedAt: Date.now(), value: defaults };
     return defaults;
   }
+  const docData = docRes.data;
   const resolved: LiveAiConfig = {
     aiEnabled: docData.aiEnabled !== false,
     flashliteDailyLimit:
@@ -282,6 +302,25 @@ async function getLiveAiConfig(idToken: string, bypassCache = false): Promise<Li
   return resolved;
 }
 
+async function checkFirestoreAdminEntry(
+  uid: string,
+  idToken: string,
+  bypassCache = false
+): Promise<boolean> {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) return false;
+  const cached = cachedFirestoreAdminUsers.get(uid);
+  if (!bypassCache && cached && Date.now() - cached.fetchedAt < AI_CACHE_TTL_MS) {
+    return cached.isAdmin;
+  }
+  const res = await fetchFirestoreDocWithUserToken('admins', uid, idToken);
+  if (!res.ok) {
+    return cached?.isAdmin ?? false;
+  }
+  const isAdmin = res.exists;
+  cachedFirestoreAdminUsers.set(uid, { fetchedAt: Date.now(), isAdmin });
+  return isAdmin;
+}
+
 async function checkFirestoreAllowlistEntry(
   uid: string,
   email: string | undefined,
@@ -297,8 +336,8 @@ async function checkFirestoreAllowlistEntry(
 
   if (email && email.trim()) {
     const emailHash = crypto.createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
-    const emailDoc = await fetchFirestoreDocWithUserToken('aiAllowedUsers', `email_${emailHash}`, idToken);
-    if (emailDoc && emailDoc.enabled === true) {
+    const emailRes = await fetchFirestoreDocWithUserToken('aiAllowedUsers', `email_${emailHash}`, idToken);
+    if (emailRes.ok && emailRes.exists && emailRes.data.enabled === true) {
       allowed = true;
     }
   }
@@ -306,8 +345,8 @@ async function checkFirestoreAllowlistEntry(
   if (!allowed) {
     try {
       const uidDocId = buildUidAllowlistDocId(uid);
-      const uidDoc = await fetchFirestoreDocWithUserToken('aiAllowedUsers', uidDocId, idToken);
-      if (uidDoc && uidDoc.enabled === true) {
+      const uidRes = await fetchFirestoreDocWithUserToken('aiAllowedUsers', uidDocId, idToken);
+      if (uidRes.ok && uidRes.exists && uidRes.data.enabled === true) {
         allowed = true;
       }
     } catch {
@@ -384,8 +423,13 @@ function loadAiQuotaStore(): void {
   }
 }
 
-function persistAiQuotaStore(): void {
-  try {
+let persistTimer: NodeJS.Timeout | null = null;
+let persistChain: Promise<void> = Promise.resolve();
+
+function schedulePersistAiQuotaStore(): void {
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
     const today = getUtcDateKey();
     const out: Record<string, UserAiQuotaBucket> = {};
     for (const [uid, bucket] of aiQuotaStore.entries()) {
@@ -393,10 +437,13 @@ function persistAiQuotaStore(): void {
         out[uid] = bucket;
       }
     }
-    fs.writeFileSync(AI_QUOTA_STORE_PATH, JSON.stringify(out), 'utf8');
-  } catch {
-    // ignore non-fatal /tmp write errors
-  }
+    const payload = JSON.stringify(out);
+    persistChain = persistChain
+      .then(() => fs.promises.writeFile(AI_QUOTA_STORE_PATH, payload, 'utf8'))
+      .catch(() => {
+        // ignore non-fatal /tmp write errors
+      });
+  }, 150);
 }
 
 function getOrResetUserQuotaBucket(uid: string): UserAiQuotaBucket {
@@ -433,7 +480,11 @@ function getQuotaSnapshot(uid: string, config?: LiveAiConfig): AiQuotaSnapshot {
   };
 }
 
-function checkAiRpdPreFlight(
+/**
+ * Atomically checks and reserves one request slot synchronously BEFORE any `await`
+ * so concurrent Promise.all bursts cannot bypass daily RPD limits.
+ */
+function reserveAiRpdUsage(
   uid: string,
   modelId: string,
   config?: LiveAiConfig
@@ -458,8 +509,8 @@ function checkAiRpdPreFlight(
     tier === 'gemma'
       ? config?.globalGemmaDailyLimit ?? AI_GLOBAL_GEMMA_RPD_LIMIT
       : config?.globalFlashliteDailyLimit ?? AI_GLOBAL_FLASHLITE_RPD_LIMIT;
+  const globalBucket = getOrResetUserQuotaBucket(GLOBAL_QUOTA_BUCKET_KEY);
   if (globalLimit !== null && globalLimit > 0) {
-    const globalBucket = getOrResetUserQuotaBucket(GLOBAL_QUOTA_BUCKET_KEY);
     const globalUsed = tier === 'gemma' ? globalBucket.gemmaUsed : globalBucket.flashliteUsed;
     if (globalUsed >= globalLimit) {
       return {
@@ -471,13 +522,6 @@ function checkAiRpdPreFlight(
     }
   }
 
-  return { allowed: true, quota: snapshot };
-}
-
-function recordAiRpdUsage(uid: string, modelId: string, config?: LiveAiConfig): AiQuotaSnapshot {
-  const bucket = getOrResetUserQuotaBucket(uid);
-  const globalBucket = getOrResetUserQuotaBucket(GLOBAL_QUOTA_BUCKET_KEY);
-  const tier = resolveAiModelTier(modelId);
   if (tier === 'gemma') {
     bucket.gemmaUsed += 1;
     globalBucket.gemmaUsed += 1;
@@ -485,11 +529,76 @@ function recordAiRpdUsage(uid: string, modelId: string, config?: LiveAiConfig): 
     bucket.flashliteUsed += 1;
     globalBucket.flashliteUsed += 1;
   }
-  persistAiQuotaStore();
-  return getQuotaSnapshot(uid, config);
+  schedulePersistAiQuotaStore();
+  return { allowed: true, quota: getQuotaSnapshot(uid, config) };
 }
 
 loadAiQuotaStore();
+
+interface VerifiedAuthRequest extends Request {
+  authUser?: {
+    uid: string;
+    email?: string;
+    token: string;
+  };
+}
+
+async function requireVerifiedFirebaseUser(
+  req: VerifiedAuthRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  if (!firebaseAdminAuth) {
+    res.status(503).json({
+      errorType: 'auth_not_configured',
+      message: 'Firebase Authentication verification is not configured on the server.',
+    });
+    return;
+  }
+
+  const authHeader = req.headers.authorization;
+  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) {
+    res.status(401).json({
+      errorType: 'auth_required',
+      message: 'Sign in with a verified account to access this workspace feature.',
+    });
+    return;
+  }
+
+  try {
+    const decoded = await firebaseAdminAuth.verifyIdToken(token);
+    const signInProvider = decoded.firebase?.sign_in_provider;
+    const isVerifiedNonAnonymous = Boolean(decoded.email_verified) && signInProvider !== 'anonymous';
+    if (!isVerifiedNonAnonymous) {
+      res.status(403).json({
+        errorType: 'email_not_verified',
+        message: 'Please verify your email address before using this feature.',
+      });
+      return;
+    }
+
+    req.authUser = {
+      uid: decoded.uid,
+      email: typeof decoded.email === 'string' ? decoded.email : undefined,
+      token,
+    };
+    next();
+  } catch {
+    res.status(401).json({
+      errorType: 'invalid_auth_token',
+      message: 'Your sign-in session expired or is invalid. Please sign in again.',
+    });
+  }
+}
+
+async function isVerifiedUserAdmin(uid: string, email: string | undefined, token: string, bypassCache = false): Promise<boolean> {
+  const allowlist = getConfiguredAiAllowlist();
+  if (isBootstrappedAdminEmail(email, allowlist.adminEmails)) {
+    return true;
+  }
+  return checkFirestoreAdminEntry(uid, token, bypassCache);
+}
 
 async function requireVerifiedAiUser(req: AuthenticatedAiRequest, res: Response, next: NextFunction): Promise<void> {
   if (!firebaseAdminAuth) {
@@ -533,7 +642,7 @@ async function requireVerifiedAiUser(req: AuthenticatedAiRequest, res: Response,
     const userEmail = typeof decoded.email === 'string' ? decoded.email : undefined;
     const bypassCache = req.query.refresh === '1';
     const allowlist = getConfiguredAiAllowlist();
-    const isAdmin = isBootstrappedAdminEmail(userEmail, allowlist.adminEmails);
+    const isAdmin = await isVerifiedUserAdmin(decoded.uid, userEmail, token, bypassCache);
 
     const liveConfig = await getLiveAiConfig(token, bypassCache);
 
@@ -592,8 +701,8 @@ async function requireAiAdmin(req: AuthenticatedAiRequest, res: Response, next: 
     const signInProvider = decoded.firebase?.sign_in_provider;
     const isVerifiedNonAnonymous = Boolean(decoded.email_verified) && signInProvider !== 'anonymous';
     const userEmail = typeof decoded.email === 'string' ? decoded.email : undefined;
-    const allowlist = getConfiguredAiAllowlist();
-    if (!isVerifiedNonAnonymous || !isBootstrappedAdminEmail(userEmail, allowlist.adminEmails)) {
+    const isAdmin = isVerifiedNonAnonymous && (await isVerifiedUserAdmin(decoded.uid, userEmail, token, true));
+    if (!isAdmin) {
       res.status(403).json({ errorType: 'admin_only', message: 'Administrator privileges required.' });
       return;
     }
@@ -1027,12 +1136,25 @@ async function submitToOnlineCompiler(params: {
 /* Git Sandbox Security Helpers                                       */
 /* ------------------------------------------------------------------ */
 
-function resolveProjectRepoDir(rawProjectId: unknown): string | null {
-  if (typeof rawProjectId !== 'string') return null;
+const MAX_GIT_REPOS_PER_USER = 30;
+const MAX_GIT_REPO_BYTES = 10 * 1024 * 1024; // 10 MB
+
+function resolveUserGitSandboxDir(uid: string): string | null {
+  if (typeof uid !== 'string') return null;
+  const cleanUid = uid.trim();
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(cleanUid)) return null;
+  const resolved = path.resolve(GIT_SANDBOX_ROOT, cleanUid);
+  if (!resolved.startsWith(GIT_SANDBOX_ROOT + path.sep)) return null;
+  return resolved;
+}
+
+function resolveProjectRepoDir(uid: string, rawProjectId: unknown): string | null {
+  const userDir = resolveUserGitSandboxDir(uid);
+  if (!userDir || typeof rawProjectId !== 'string') return null;
   const trimmed = rawProjectId.trim();
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(trimmed)) return null;
-  const resolved = path.resolve(GIT_SANDBOX_ROOT, trimmed);
-  if (!resolved.startsWith(GIT_SANDBOX_ROOT + path.sep)) return null;
+  const resolved = path.resolve(userDir, trimmed);
+  if (!resolved.startsWith(userDir + path.sep)) return null;
   return resolved;
 }
 
@@ -1063,32 +1185,74 @@ async function execGit(repoDir: string, args: string[]): Promise<{ stdout: strin
   });
 }
 
+function collectRepoFilesRecursive(repoDir: string, relBase = ''): string[] {
+  const targetDir = relBase ? path.join(repoDir, relBase) : repoDir;
+  if (!fs.existsSync(targetDir)) return [];
+  const entries = fs.readdirSync(targetDir, { withFileTypes: true });
+  const results: string[] = [];
+  for (const ent of entries) {
+    if (ent.name === '.git' || ent.isSymbolicLink()) continue;
+    const relPath = relBase ? `${relBase}/${ent.name}` : ent.name;
+    if (ent.isDirectory()) {
+      results.push(...collectRepoFilesRecursive(repoDir, relPath));
+    } else if (ent.isFile()) {
+      results.push(relPath);
+    }
+  }
+  return results;
+}
+
+function pruneEmptyRepoDirs(dirPath: string, rootDir: string): void {
+  if (!fs.existsSync(dirPath)) return;
+  for (const ent of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    if (ent.name === '.git') continue;
+    if (ent.isDirectory()) {
+      pruneEmptyRepoDirs(path.join(dirPath, ent.name), rootDir);
+    }
+  }
+  if (dirPath !== rootDir) {
+    const remaining = fs.readdirSync(dirPath);
+    if (remaining.length === 0) {
+      fs.rmdirSync(dirPath);
+    }
+  }
+}
+
 async function syncProjectFilesToRepo(
   repoDir: string,
   files: Array<{ name: string; content: string }>
 ): Promise<void> {
+  let totalBytes = 0;
   const validRelPaths = new Set<string>();
+  const prepared: Array<{ rel: string; abs: string; content: string }> = [];
+
   for (const f of files) {
     if (!f || typeof f.name !== 'string' || typeof f.content !== 'string') continue;
     const rel = sanitizeRepoRelativePath(f.name, repoDir);
-    if (!rel || rel.startsWith('.git')) continue;
-    const abs = path.resolve(repoDir, rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const existing = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
-    if (existing !== f.content) {
-      fs.writeFileSync(abs, f.content, 'utf8');
+    if (!rel || rel === '.git' || rel.startsWith('.git/')) continue;
+    totalBytes += Buffer.byteLength(f.content, 'utf8');
+    if (totalBytes > MAX_GIT_REPO_BYTES) {
+      throw new Error('Project files exceed the 10 MB Git sandbox size limit.');
     }
+    prepared.push({ rel, abs: path.resolve(repoDir, rel), content: f.content });
     validRelPaths.add(rel);
   }
 
-  // Remove stale tracked/working files that were deleted in IDE (never touch .git)
-  const entries = fs.readdirSync(repoDir, { withFileTypes: true });
-  for (const ent of entries) {
-    if (ent.name === '.git') continue;
-    if (ent.isFile() && !validRelPaths.has(ent.name)) {
-      fs.rmSync(path.join(repoDir, ent.name), { force: true });
+  for (const item of prepared) {
+    fs.mkdirSync(path.dirname(item.abs), { recursive: true });
+    const existing = fs.existsSync(item.abs) ? fs.readFileSync(item.abs, 'utf8') : null;
+    if (existing !== item.content) {
+      fs.writeFileSync(item.abs, item.content, 'utf8');
     }
   }
+
+  // Recursively remove stale working files that were deleted in IDE (never touch .git)
+  for (const relPath of collectRepoFilesRecursive(repoDir)) {
+    if (!validRelPaths.has(relPath)) {
+      fs.rmSync(path.resolve(repoDir, relPath), { force: true });
+    }
+  }
+  pruneEmptyRepoDirs(repoDir, repoDir);
 }
 
 async function collectGitStatusPayload(repoDir: string) {
@@ -1174,15 +1338,98 @@ async function collectGitStatusPayload(repoDir: string) {
   return { initialized: true, branch, branches, files, commits };
 }
 
+function createRateLimiter(opts: {
+  windowMs: number;
+  maxRequests: number;
+  keyPrefix: string;
+  keyFn?: (req: Request) => string;
+  message: string;
+}) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  return (req: Request, res: Response, next: NextFunction) => {
+    const now = Date.now();
+    if (buckets.size > 5000) {
+      for (const [k, v] of buckets.entries()) {
+        if (v.resetAt <= now) buckets.delete(k);
+      }
+    }
+    const rawKey = opts.keyFn ? opts.keyFn(req) : req.ip || req.socket.remoteAddress || 'unknown';
+    const key = `${opts.keyPrefix}:${rawKey}`;
+    const existing = buckets.get(key);
+    if (!existing || existing.resetAt <= now) {
+      buckets.set(key, { count: 1, resetAt: now + opts.windowMs });
+      next();
+      return;
+    }
+    if (existing.count >= opts.maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        errorType: 'rate_limit_exceeded',
+        message: opts.message,
+      });
+      return;
+    }
+    existing.count += 1;
+    next();
+  };
+}
+
+const compilerRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 20,
+  keyPrefix: 'compiler',
+  message: 'Too many compiler requests. Please wait a moment before running again.',
+});
+
+const samplesRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 10,
+  keyPrefix: 'samples',
+  message: 'Too many sample fetch requests. Please wait a moment or paste samples directly.',
+});
+
+const gitRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 60,
+  keyPrefix: 'git',
+  keyFn: (req) => (req as VerifiedAuthRequest).authUser?.uid || req.ip || 'unknown',
+  message: 'Too many Git requests. Please wait a moment.',
+});
+
+const sampleFetchCache = new Map<string, { expiresAt: number; payload: unknown }>();
+const SAMPLE_CACHE_TTL_MS = 10 * 60 * 1000;
+
 async function createServer() {
   const app = express();
   const httpServer = http.createServer(app);
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1.5mb' }));
 
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader(
+        'Content-Security-Policy',
+        [
+          "default-src 'self'",
+          "script-src 'self' https://apis.google.com https://www.gstatic.com",
+          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+          "font-src 'self' https://fonts.gstatic.com data:",
+          "img-src 'self' data: blob: https:",
+          "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://firebaseinstallations.googleapis.com",
+          "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
+          "object-src 'none'",
+          "base-uri 'self'",
+        ].join('; ')
+      );
+    }
     next();
   });
 
@@ -1215,6 +1462,16 @@ async function createServer() {
         gemma: AI_GEMMA_RPD_LIMIT,
       },
     });
+  });
+
+  app.get('/api/ai/me', (req, res, next) => void requireVerifiedFirebaseUser(req, res, next), async (req: VerifiedAuthRequest, res: Response) => {
+    const authUser = req.authUser;
+    if (!authUser) {
+      res.status(401).json({ errorType: 'auth_required', message: 'Authentication required.' });
+      return;
+    }
+    const isAdmin = await isVerifiedUserAdmin(authUser.uid, authUser.email, authUser.token);
+    res.json({ uid: authUser.uid, isAdmin });
   });
 
   app.get('/api/ai/quota', (req, res, next) => void requireVerifiedAiUser(req, res, next), (req: AuthenticatedAiRequest, res: Response) => {
@@ -1334,19 +1591,18 @@ async function createServer() {
       .filter(Boolean)
       .join('\n\n');
 
-    const preFlight = checkAiRpdPreFlight(uid, selectedModel, liveConfig);
-    if (!preFlight.allowed) {
+    const reservation = reserveAiRpdUsage(uid, selectedModel, liveConfig);
+    if (!reservation.allowed) {
       res.status(429).json({
-        errorType: preFlight.errorType,
-        message: preFlight.message,
-        quota: preFlight.quota,
+        errorType: reservation.errorType,
+        message: reservation.message,
+        quota: reservation.quota,
       });
       return;
     }
 
     try {
       const { text, modelUsed } = await generateStructuredJson(ai, selectedModel, fullPrompt);
-      const quota = recordAiRpdUsage(uid, selectedModel, liveConfig);
       const parsed = extractJsonObject(text);
       if (parsed) {
         res.json({
@@ -1354,10 +1610,10 @@ async function createServer() {
           proposedCode: typeof parsed.proposedCode === 'string' ? parsed.proposedCode : undefined,
           reviewIssues: Array.isArray(parsed.reviewIssues) ? parsed.reviewIssues : undefined,
           model: modelUsed,
-          quota,
+          quota: reservation.quota,
         });
       } else {
-        res.json({ reply: text, model: modelUsed, quota });
+        res.json({ reply: text, model: modelUsed, quota: reservation.quota });
       }
     } catch (err: unknown) {
       res.status(502).json({
@@ -1428,19 +1684,18 @@ Return strictly JSON:
 }
 Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non-overlapping tight panels.`;
 
-    const preFlight = checkAiRpdPreFlight(uid, selectedModel, liveConfig);
-    if (!preFlight.allowed) {
+    const reservation = reserveAiRpdUsage(uid, selectedModel, liveConfig);
+    if (!reservation.allowed) {
       res.status(429).json({
-        errorType: preFlight.errorType,
-        message: preFlight.message,
-        quota: preFlight.quota,
+        errorType: reservation.errorType,
+        message: reservation.message,
+        quota: reservation.quota,
       });
       return;
     }
 
     try {
       const { text, modelUsed } = await generateStructuredJson(ai, selectedModel, prompt);
-      const quota = recordAiRpdUsage(uid, selectedModel, liveConfig);
       const parsed = extractJsonObject(text) || {};
       const rawPanels = Array.isArray(parsed.panels) ? parsed.panels : [];
       const validatedPanels = rawPanels
@@ -1463,7 +1718,7 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
         res.status(422).json({
           errorType: 'ai_invalid_layout',
           message: 'AI could not produce a valid layout from registered catalog widgets.',
-          quota,
+          quota: reservation.quota,
         });
         return;
       }
@@ -1473,7 +1728,7 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
         explanation: typeof parsed.explanation === 'string' ? parsed.explanation.slice(0, 300) : '',
         panels: validatedPanels,
         model: modelUsed,
-        quota,
+        quota: reservation.quota,
       });
     } catch (err: unknown) {
       res.status(502).json({
@@ -1484,12 +1739,16 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
   });
 
   /* ---------------------------------------------------------------- */
-  /* Real Sandboxed Git Endpoints                                     */
+  /* Real Sandboxed Git Endpoints (Authenticated & UID-Isolated)      */
   /* ---------------------------------------------------------------- */
 
-  app.post('/api/git/sync-status', async (req: Request, res: Response) => {
+  const gitAuthGuard = (req: Request, res: Response, next: NextFunction) =>
+    void requireVerifiedFirebaseUser(req as VerifiedAuthRequest, res, next);
+
+  app.post('/api/git/sync-status', gitAuthGuard, gitRateLimiter, async (req: VerifiedAuthRequest, res: Response) => {
+    const uid = req.authUser?.uid;
     const body = (req.body || {}) as Record<string, unknown>;
-    const repoDir = resolveProjectRepoDir(body.projectId);
+    const repoDir = uid ? resolveProjectRepoDir(uid, body.projectId) : null;
     if (!repoDir) {
       res.status(400).json({ errorType: 'invalid_request', message: 'Invalid projectId.' });
       return;
@@ -1509,14 +1768,29 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     }
   });
 
-  app.post('/api/git/init', async (req: Request, res: Response) => {
+  app.post('/api/git/init', gitAuthGuard, gitRateLimiter, async (req: VerifiedAuthRequest, res: Response) => {
+    const uid = req.authUser?.uid;
     const body = (req.body || {}) as Record<string, unknown>;
-    const repoDir = resolveProjectRepoDir(body.projectId);
-    if (!repoDir) {
+    const userDir = uid ? resolveUserGitSandboxDir(uid) : null;
+    const repoDir = uid ? resolveProjectRepoDir(uid, body.projectId) : null;
+    if (!userDir || !repoDir) {
       res.status(400).json({ errorType: 'invalid_request', message: 'Invalid projectId.' });
       return;
     }
     try {
+      fs.mkdirSync(userDir, { recursive: true });
+      if (!fs.existsSync(repoDir)) {
+        const existingRepos = fs
+          .readdirSync(userDir, { withFileTypes: true })
+          .filter((ent) => ent.isDirectory()).length;
+        if (existingRepos >= MAX_GIT_REPOS_PER_USER) {
+          res.status(403).json({
+            errorType: 'repo_limit_exceeded',
+            message: `Maximum of ${MAX_GIT_REPOS_PER_USER} sandboxed Git repositories per account reached.`,
+          });
+          return;
+        }
+      }
       fs.mkdirSync(repoDir, { recursive: true });
       if (!fs.existsSync(path.join(repoDir, '.git'))) {
         try {
@@ -1540,9 +1814,10 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     }
   });
 
-  app.post('/api/git/stage', async (req: Request, res: Response) => {
+  app.post('/api/git/stage', gitAuthGuard, gitRateLimiter, async (req: VerifiedAuthRequest, res: Response) => {
+    const uid = req.authUser?.uid;
     const body = (req.body || {}) as Record<string, unknown>;
-    const repoDir = resolveProjectRepoDir(body.projectId);
+    const repoDir = uid ? resolveProjectRepoDir(uid, body.projectId) : null;
     if (!repoDir || !fs.existsSync(path.join(repoDir, '.git'))) {
       res.status(400).json({ errorType: 'invalid_request', message: 'Git repository is not initialized.' });
       return;
@@ -1569,9 +1844,10 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     }
   });
 
-  app.post('/api/git/unstage', async (req: Request, res: Response) => {
+  app.post('/api/git/unstage', gitAuthGuard, gitRateLimiter, async (req: VerifiedAuthRequest, res: Response) => {
+    const uid = req.authUser?.uid;
     const body = (req.body || {}) as Record<string, unknown>;
-    const repoDir = resolveProjectRepoDir(body.projectId);
+    const repoDir = uid ? resolveProjectRepoDir(uid, body.projectId) : null;
     if (!repoDir || !fs.existsSync(path.join(repoDir, '.git'))) {
       res.status(400).json({ errorType: 'invalid_request', message: 'Git repository is not initialized.' });
       return;
@@ -1613,9 +1889,10 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     }
   });
 
-  app.post('/api/git/commit', async (req: Request, res: Response) => {
+  app.post('/api/git/commit', gitAuthGuard, gitRateLimiter, async (req: VerifiedAuthRequest, res: Response) => {
+    const uid = req.authUser?.uid;
     const body = (req.body || {}) as Record<string, unknown>;
-    const repoDir = resolveProjectRepoDir(body.projectId);
+    const repoDir = uid ? resolveProjectRepoDir(uid, body.projectId) : null;
     const message = typeof body.message === 'string' ? body.message.trim().slice(0, 500) : '';
     if (!repoDir || !fs.existsSync(path.join(repoDir, '.git'))) {
       res.status(400).json({ errorType: 'invalid_request', message: 'Git repository is not initialized.' });
@@ -1637,9 +1914,10 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     }
   });
 
-  app.post('/api/git/diff', async (req: Request, res: Response) => {
+  app.post('/api/git/diff', gitAuthGuard, gitRateLimiter, async (req: VerifiedAuthRequest, res: Response) => {
+    const uid = req.authUser?.uid;
     const body = (req.body || {}) as Record<string, unknown>;
-    const repoDir = resolveProjectRepoDir(body.projectId);
+    const repoDir = uid ? resolveProjectRepoDir(uid, body.projectId) : null;
     if (!repoDir || !fs.existsSync(path.join(repoDir, '.git'))) {
       res.status(400).json({ errorType: 'invalid_request', message: 'Git repository is not initialized.' });
       return;
@@ -1677,9 +1955,10 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     }
   });
 
-  app.post('/api/git/branch', async (req: Request, res: Response) => {
+  app.post('/api/git/branch', gitAuthGuard, gitRateLimiter, async (req: VerifiedAuthRequest, res: Response) => {
+    const uid = req.authUser?.uid;
     const body = (req.body || {}) as Record<string, unknown>;
-    const repoDir = resolveProjectRepoDir(body.projectId);
+    const repoDir = uid ? resolveProjectRepoDir(uid, body.projectId) : null;
     const branchName = sanitizeBranchName(body.name);
     if (!repoDir || !fs.existsSync(path.join(repoDir, '.git'))) {
       res.status(400).json({ errorType: 'invalid_request', message: 'Git repository is not initialized.' });
@@ -1702,9 +1981,10 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     }
   });
 
-  app.post('/api/git/checkout', async (req: Request, res: Response) => {
+  app.post('/api/git/checkout', gitAuthGuard, gitRateLimiter, async (req: VerifiedAuthRequest, res: Response) => {
+    const uid = req.authUser?.uid;
     const body = (req.body || {}) as Record<string, unknown>;
-    const repoDir = resolveProjectRepoDir(body.projectId);
+    const repoDir = uid ? resolveProjectRepoDir(uid, body.projectId) : null;
     const branchName = sanitizeBranchName(body.branch);
     if (!repoDir || !fs.existsSync(path.join(repoDir, '.git'))) {
       res.status(400).json({ errorType: 'invalid_request', message: 'Git repository is not initialized.' });
@@ -1718,13 +1998,11 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
       await execGit(repoDir, ['checkout', branchName]);
       const status = await collectGitStatusPayload(repoDir);
       const branchFiles: Array<{ name: string; content: string }> = [];
-      for (const ent of fs.readdirSync(repoDir, { withFileTypes: true })) {
-        if (ent.name !== '.git' && ent.isFile()) {
-          branchFiles.push({
-            name: ent.name,
-            content: fs.readFileSync(path.join(repoDir, ent.name), 'utf8'),
-          });
-        }
+      for (const relPath of collectRepoFilesRecursive(repoDir)) {
+        branchFiles.push({
+          name: relPath,
+          content: fs.readFileSync(path.resolve(repoDir, relPath), 'utf8'),
+        });
       }
       res.json({ ...status, branchFiles });
     } catch (err: unknown) {
@@ -1816,19 +2094,19 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     res.json(outcome.result);
   };
 
-  app.post('/api/compiler/compile', (req, res) => {
+  app.post('/api/compiler/compile', compilerRateLimiter, (req, res) => {
     void handleCompilerRequest(req, res, true);
   });
 
-  app.post('/api/compiler/run', (req, res) => {
+  app.post('/api/compiler/run', compilerRateLimiter, (req, res) => {
     void handleCompilerRequest(req, res, false);
   });
 
-  app.post('/api/judge0/compile', (req, res) => {
+  app.post('/api/judge0/compile', compilerRateLimiter, (req, res) => {
     void handleCompilerRequest(req, res, true);
   });
 
-  app.post('/api/judge0/run', (req, res) => {
+  app.post('/api/judge0/run', compilerRateLimiter, (req, res) => {
     void handleCompilerRequest(req, res, false);
   });
 
@@ -1906,7 +2184,7 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
     }
   }
 
-  app.post('/api/samples/fetch', async (req: Request, res: Response) => {
+  app.post('/api/samples/fetch', samplesRateLimiter, async (req: Request, res: Response) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const rawUrl = typeof body.url === 'string' ? body.url : '';
     const lang = body.lang === 'ja' ? 'ja' : 'en';
@@ -1917,6 +2195,25 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
       res.status(400).json({ errorType: 'invalid_url', message: urlCheck.error });
       return;
     }
+
+    const cacheKey = `${urlCheck.url.toString()}::${lang}`;
+    const cachedSample = sampleFetchCache.get(cacheKey);
+    if (cachedSample && cachedSample.expiresAt > Date.now()) {
+      res.json(cachedSample.payload);
+      return;
+    }
+
+    const cacheAndRespond = (payload: unknown) => {
+      if (sampleFetchCache.size >= 100) {
+        const firstKey = sampleFetchCache.keys().next().value;
+        if (firstKey) sampleFetchCache.delete(firstKey);
+      }
+      sampleFetchCache.set(cacheKey, {
+        expiresAt: Date.now() + SAMPLE_CACHE_TTL_MS,
+        payload,
+      });
+      res.json(payload);
+    };
 
     if (urlCheck.provider === 'aoj') {
       const problemId = extractAojProblemId(urlCheck.url);
@@ -1964,7 +2261,7 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
           });
           return;
         }
-        res.json({ provider: 'aoj', title: `AOJ ${problemId}`, cases });
+        cacheAndRespond({ provider: 'aoj', title: `AOJ ${problemId}`, cases });
         return;
       } catch {
         res.status(502).json({ errorType: 'parse_failed', message: 'Invalid JSON response from AOJ API.' });
@@ -2016,7 +2313,7 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
       return;
     }
 
-    res.json({
+    cacheAndRespond({
       provider: urlCheck.provider,
       title: extracted.title,
       cases: extracted.cases,

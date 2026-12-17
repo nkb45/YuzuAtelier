@@ -1,7 +1,6 @@
 import { User } from 'firebase/auth';
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -101,7 +100,8 @@ function sanitizePublishedPayload(
     )
   ).slice(0, 8);
 
-  const authorPhotoUrl = user.photoURL ? user.photoURL.trim().slice(0, 500) : '';
+  const rawPhoto = user.photoURL ? user.photoURL.trim().slice(0, 500) : '';
+  const authorPhotoUrl = /^https:\/\/.+$/i.test(rawPhoto) ? rawPhoto : '';
 
   return {
     id: targetId,
@@ -135,13 +135,16 @@ function mapDocToThemeDefinition(data: Record<string, unknown>, docId: string): 
   });
   if (!res.valid) return null;
 
+  const rawAuthorPhoto =
+    typeof data.authorPhotoUrl === 'string' ? data.authorPhotoUrl.trim().slice(0, 500) : '';
+
   return {
     ...res.theme,
     id: docId,
     origin: 'community',
     updatedAt: updatedAtStr,
     authorUid: typeof data.authorUid === 'string' ? data.authorUid : undefined,
-    authorPhotoUrl: typeof data.authorPhotoUrl === 'string' ? data.authorPhotoUrl : undefined,
+    authorPhotoUrl: /^https:\/\/.+$/i.test(rawAuthorPhoto) ? rawAuthorPhoto : undefined,
     likeCount: typeof data.likeCount === 'number' && Number.isFinite(data.likeCount) ? data.likeCount : 0,
   };
 }
@@ -246,9 +249,12 @@ export async function unpublishThemeFromStore(themeId: string): Promise<void> {
   const safeId = sanitizeDocId(themeId);
   const path = `publishedThemes/${safeId}`;
   try {
-    await deleteDoc(doc(db, 'publishedThemes', safeId));
+    await updateDoc(doc(db, 'publishedThemes', safeId), {
+      status: 'unpublished',
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 

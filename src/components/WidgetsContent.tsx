@@ -114,6 +114,7 @@ export interface IdeActionsContext {
     minVal: number;
     maxVal: number;
   }) => Promise<{ status: string; counterexample?: string; mainOut?: string; bruteOut?: string }>;
+  stopExecution: () => void;
   switchProject: (projectId: string) => void;
   openInNewEditorWidget: (fileId: string) => void;
   jumpToFileLine: (fileId: string, lineNumber: number) => void;
@@ -1503,6 +1504,9 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
               className="w-full px-2.5 py-1.5 border font-mono outline-none"
               style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-border)' }}
             />
+            <p className="mt-1 text-[10px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+              Local <code>#include &quot;...&quot;</code> project files and <code>-DMACRO</code> definitions are bundled automatically; remote execution uses preset flags for your chosen C++ standard.
+            </p>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -2092,27 +2096,42 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
             style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-border)' }}
           />
 
-          <button
-            type="button"
-            disabled={stressRunning || !bruteCode.trim()}
-            onClick={async () => {
-              setStressRunning(true);
-              const res = await ctx.runStressTest({
-                bruteCode,
-                trials: stressTrials,
-                kind: randCfg.kind,
-                count: randCfg.count,
-                minVal: randCfg.minVal,
-                maxVal: randCfg.maxVal,
-              });
-              setStressReport(res);
-              setStressRunning(false);
-            }}
-            className="py-1.5 font-semibold cursor-pointer disabled:opacity-40"
-            style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
-          >
-            {stressRunning ? 'Running Stress Test...' : 'Run Stress Test'}
-          </button>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              disabled={stressRunning || ctx.isExecuting || !bruteCode.trim()}
+              onClick={async () => {
+                setStressRunning(true);
+                try {
+                  const res = await ctx.runStressTest({
+                    bruteCode,
+                    trials: stressTrials,
+                    kind: randCfg.kind,
+                    count: randCfg.count,
+                    minVal: randCfg.minVal,
+                    maxVal: randCfg.maxVal,
+                  });
+                  setStressReport(res);
+                } finally {
+                  setStressRunning(false);
+                }
+              }}
+              className="flex-1 py-1.5 font-semibold cursor-pointer disabled:opacity-40"
+              style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+            >
+              {stressRunning ? 'Running Stress Test...' : 'Run Stress Test'}
+            </button>
+            {stressRunning && ctx.isExecuting && (
+              <button
+                type="button"
+                onClick={() => ctx.stopExecution()}
+                className="px-3 py-1.5 font-semibold cursor-pointer"
+                style={{ backgroundColor: 'var(--yuzu-red)', color: '#fff' }}
+              >
+                Stop
+              </button>
+            )}
+          </div>
 
           {stressReport && (
             <div className="p-2.5 border space-y-1.5" style={{ borderColor: 'var(--yuzu-border)', backgroundColor: 'var(--yuzu-bg)' }}>

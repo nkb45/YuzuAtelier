@@ -980,11 +980,28 @@ export function ActivityBarAndSidePanel({
 /* 3. IDE Bottom Status Bar                                           */
 /* ------------------------------------------------------------------ */
 
+function CursorPositionBadge({
+  subscribe,
+}: {
+  subscribe?: (listener: (pos: { line: number; col: number }) => void) => () => void;
+}) {
+  const [pos, setPos] = React.useState({ line: 1, col: 1 });
+  React.useEffect(() => {
+    if (!subscribe) return;
+    return subscribe(setPos);
+  }, [subscribe]);
+  return (
+    <span className="px-1">
+      Ln {pos.line}, Col {pos.col}
+    </span>
+  );
+}
+
 export function IdeStatusBar({
   project,
   settings,
   activeTheme,
-  cursorPosition,
+  subscribeCursorPosition,
   executionPhase,
   saveStatus,
   cloudSyncState = 'idle',
@@ -1000,7 +1017,7 @@ export function IdeStatusBar({
   project: ProjectData;
   settings: GlobalSettings;
   activeTheme: ThemeDefinition;
-  cursorPosition: { line: number; col: number };
+  subscribeCursorPosition?: (listener: (pos: { line: number; col: number }) => void) => () => void;
   executionPhase: 'idle' | 'compiling' | 'running';
   saveStatus: 'idle' | 'saving' | 'saved' | 'error';
   cloudSyncState?: CloudSyncState;
@@ -1074,9 +1091,7 @@ export function IdeStatusBar({
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
-        <span className="px-1">
-          Ln {cursorPosition.line}, Col {cursorPosition.col}
-        </span>
+        <CursorPositionBadge subscribe={subscribeCursorPosition} />
         <button
           type="button"
           onClick={() => onCycleTabSize(settings.editorTabSize === 4 ? 2 : 4)}

@@ -35,7 +35,7 @@ test('validatePublicProfileDraft accepts valid public profile payload', () => {
   }
 });
 
-test('validatePublicProfileDraft rejects unsafe javascript URLs and invalid handles', () => {
+test('validatePublicProfileDraft rejects unsafe javascript or plain http URLs and invalid handles', () => {
   const badUrl = validatePublicProfileDraft({
     handle: 'valid_user',
     displayName: 'Valid User',
@@ -44,6 +44,15 @@ test('validatePublicProfileDraft rejects unsafe javascript URLs and invalid hand
     isPublic: true,
   });
   assert.equal(badUrl.valid, false);
+
+  const plainHttpUrl = validatePublicProfileDraft({
+    handle: 'valid_user',
+    displayName: 'Valid User',
+    bio: '',
+    websiteUrl: 'http://example.com',
+    isPublic: true,
+  });
+  assert.equal(plainHttpUrl.valid, false);
 
   const badHandle = validatePublicProfileDraft({
     handle: '_invalid',

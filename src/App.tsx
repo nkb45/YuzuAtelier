@@ -111,6 +111,7 @@ import {
 } from './utils/connectionEngine';
 import {
   addPanelTiled,
+  bundleCppSourceForExecution,
   dockNewWidgetIntoTarget,
   DockZone,
   evaluateTestCaseVerdict,
@@ -231,11 +232,35 @@ export default function App() {
 
   const [executionPhase, setExecutionPhase] = useState<'idle' | 'compiling' | 'running'>('idle');
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
-  const [cursorPosition, setCursorPosition] = useState<{ line: number; col: number }>({ line: 1, col: 1 });
+  const cursorPositionRef = useRef<{ line: number; col: number }>({ line: 1, col: 1 });
+  const cursorListenersRef = useRef<Set<(pos: { line: number; col: number }) => void>>(new Set());
+  const handleCursorPositionChange = useCallback((line: number, col: number) => {
+    const next = { line, col };
+    cursorPositionRef.current = next;
+    for (const listener of cursorListenersRef.current) {
+      listener(next);
+    }
+  }, []);
+  const subscribeCursorPosition = useCallback(
+    (listener: (pos: { line: number; col: number }) => void) => {
+      listener(cursorPositionRef.current);
+      cursorListenersRef.current.add(listener);
+      return () => {
+        cursorListenersRef.current.delete(listener);
+      };
+    },
+    []
+  );
   const [pendingAiSelection, setPendingAiSelection] = useState<PendingAiSelectionInfo | null>(null);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [pendingImportBackup, setPendingImportBackup] = useState<BackupPayload | null>(null);
   const [importError, setImportError] = useState('');
+  const [pendingAccountSwitch, setPendingAccountSwitch] = useState<{
+    uid: string;
+    localProjectCount: number;
+    cloudProjectCount: number;
+  } | null>(null);
+  const accountSwitchDecisionRef = useRef<{ uid: string; action: 'merge' | 'discard' } | null>(null);
 
   // Connection System runtime state
   const [connectionNodeInputs, setConnectionNodeInputs] = useState<Record<string, Record<string, unknown>>>({});
@@ -271,8 +296,11 @@ export default function App() {
   const cloudSyncedUidRef = useRef<string | null>(null);
   const lastSyncedSettingsHashRef = useRef<string>('');
   const lastSyncedProjectHashRef = useRef<Map<string, string>>(new Map());
+  const lastCheckedProjectObjRef = useRef<Map<string, ProjectData>>(new Map());
   const settingsSyncTimerRef = useRef<number | null>(null);
   const projectSyncTimersRef = useRef<Map<string, number>>(new Map());
+  const flushProjectSaveRef = useRef<(() => Promise<void>) | null>(null);
+  const formatFileByIdRef = useRef<((fileId: string) => void) | null>(null);
   const latestSettingsRef = useRef<GlobalSettings>(settings);
   latestSettingsRef.current = settings;
   const latestProjectsRef = useRef<ProjectData[]>(projects);
@@ -405,6 +433,8 @@ export default function App() {
       cloudSyncedUidRef.current = null;
       lastSyncedSettingsHashRef.current = '';
       lastSyncedProjectHashRef.current.clear();
+      lastCheckedProjectObjRef.current.clear();
+      setPendingAccountSwitch(null);
       if (settingsSyncTimerRef.current) {
         window.clearTimeout(settingsSyncTimerRef.current);
         settingsSyncTimerRef.current = null;
@@ -447,6 +477,23 @@ export default function App() {
         const localSettings = latestSettingsRef.current;
         const localProjects = latestProjectsRef.current;
 
+        const switchDecision =
+          accountSwitchDecisionRef.current?.uid === uid ? accountSwitchDecisionRef.current.action : null;
+
+        if (!isSameOrGuestAccount && localProjects.length > 0 && !switchDecision) {
+          setPendingAccountSwitch({
+            uid,
+            localProjectCount: localProjects.length,
+            cloudProjectCount: cloudProjects.length,
+          });
+          setCloudSyncState('idle');
+          return;
+        }
+        accountSwitchDecisionRef.current = null;
+        setPendingAccountSwitch(null);
+
+        const shouldMergeLocal = isSameOrGuestAccount || switchDecision === 'merge';
+
         const mergeById = <T extends { id: string }>(primary: T[], secondary: T[]): T[] => {
           const map = new Map<string, T>();
           for (const item of primary) map.set(item.id, item);
@@ -458,7 +505,7 @@ export default function App() {
 
         let nextSettings: GlobalSettings;
         let shouldUploadSettings = false;
-        if (!isSameOrGuestAccount) {
+        if (!shouldMergeLocal) {
           nextSettings = cloudSettings || DEFAULT_GLOBAL_SETTINGS;
           shouldUploadSettings = !cloudSettings;
         } else if (!cloudSettings) {
@@ -492,7 +539,8 @@ export default function App() {
 
         let nextProjects: ProjectData[];
         const projectsToUpload: ProjectData[] = [];
-        if (!isSameOrGuestAccount) {
+        let truncatedBeyondCap = false;
+        if (!shouldMergeLocal) {
           nextProjects = cloudProjects;
         } else {
           const cloudMap = new Map(cloudProjects.map((p) => [p.id, p]));
@@ -507,9 +555,13 @@ export default function App() {
               projectsToUpload.push(lp);
             }
           }
-          nextProjects = Array.from(mergedMap.values())
-            .sort((a, b) => (b.lastOpenedAt || b.updatedAt || 0) - (a.lastOpenedAt || a.updatedAt || 0))
-            .slice(0, 50);
+          const sortedMerged = Array.from(mergedMap.values()).sort(
+            (a, b) => (b.lastOpenedAt || b.updatedAt || 0) - (a.lastOpenedAt || a.updatedAt || 0)
+          );
+          if (sortedMerged.length > 50) {
+            truncatedBeyondCap = true;
+          }
+          nextProjects = sortedMerged.slice(0, 50);
         }
 
         await replaceAllBackupData({
@@ -540,17 +592,23 @@ export default function App() {
         if (shouldUploadSettings) {
           await saveUserCloudSettings(uid, nextSettings);
         }
+        const nextIds = new Set(nextProjects.map((p) => p.id));
         for (const proj of projectsToUpload) {
-          await saveUserCloudProject(uid, proj);
+          if (nextIds.has(proj.id)) {
+            await saveUserCloudProject(uid, proj);
+          }
         }
         if (cancelled) return;
 
         lastSyncedSettingsHashRef.current = JSON.stringify(nextSettings);
         const projHashes = new Map<string, string>();
+        const projObjs = new Map<string, ProjectData>();
         for (const p of nextProjects) {
           projHashes.set(p.id, JSON.stringify(p));
+          projObjs.set(p.id, p);
         }
         lastSyncedProjectHashRef.current = projHashes;
+        lastCheckedProjectObjRef.current = projObjs;
 
         try {
           window.localStorage.setItem(LAST_CLOUD_UID_KEY, uid);
@@ -560,6 +618,9 @@ export default function App() {
         cloudSyncedUidRef.current = uid;
         setCloudSyncState('synced');
         setLastCloudSyncedAt(Date.now());
+        if (truncatedBeyondCap) {
+          showNotice('err', 'Account sync keeps up to 50 recent projects. Export older projects as JSON backups.');
+        }
       } catch (err: unknown) {
         if (!cancelled) {
           console.error('Account cloud sync hydration failed:', err);
@@ -571,7 +632,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isLoaded, isOnline, cloudHydrateAttempt, user?.uid, user?.emailVerified]);
+  }, [isLoaded, isOnline, cloudHydrateAttempt, user?.uid, user?.emailVerified, showNotice]);
 
   // Debounced cloud sync for global settings (themes, custom layouts, connection templates, shortcuts)
   useEffect(() => {
@@ -622,14 +683,18 @@ export default function App() {
     };
   }, [settings, isOnline, user?.uid, user?.emailVerified]);
 
-  // Debounced cloud sync per modified project (widget placement, connection graph, files)
+  // Debounced cloud sync per modified project (uses O(1) object-ref check on keystrokes; JSON diff runs inside debounce)
   useEffect(() => {
     const uid = user && user.emailVerified ? user.uid : null;
     if (!uid || cloudSyncedUidRef.current !== uid) return;
 
+    if (projects.length > 50) {
+      // Only top 50 recent projects are synced to Firestore per account
+    }
+
     for (const proj of projects.slice(0, 50)) {
-      const serialized = JSON.stringify(proj);
-      if (lastSyncedProjectHashRef.current.get(proj.id) === serialized) continue;
+      if (lastCheckedProjectObjRef.current.get(proj.id) === proj) continue;
+      lastCheckedProjectObjRef.current.set(proj.id, proj);
 
       if (!isOnline) {
         setCloudSyncState('offline');
@@ -652,11 +717,17 @@ export default function App() {
         const latestProj = latestProjectsRef.current.find((p) => p.id === projId);
         if (!latestProj) return;
         const latestSerialized = JSON.stringify(latestProj);
-        if (lastSyncedProjectHashRef.current.get(projId) === latestSerialized) return;
+        if (lastSyncedProjectHashRef.current.get(projId) === latestSerialized) {
+          if (projectSyncTimersRef.current.size === 0) {
+            setCloudSyncState('synced');
+          }
+          return;
+        }
 
         void saveUserCloudProject(uid, latestProj)
           .then(() => {
             lastSyncedProjectHashRef.current.set(projId, latestSerialized);
+            lastCheckedProjectObjRef.current.set(projId, latestProj);
             setCloudSyncState('synced');
             setLastCloudSyncedAt(Date.now());
           })
@@ -949,6 +1020,9 @@ export default function App() {
         await saveProjectToDb(target);
         dirtyProjectRef.current = null;
         setSaveStatus('saved');
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('yuzu-project-saved', { detail: { projectId: target.id } }));
+        }
         if (!explicitProject) {
           showNotice('ok', 'Project saved to IndexedDB.');
           const activeFile = target.files.find((f) => f.id === target.activeFileId) || target.files[0];
@@ -1546,32 +1620,21 @@ export default function App() {
   );
 
   const handleMoveToTrash = async (projectId: string) => {
-    let updated: ProjectData | null = null;
-    setProjects((prev) =>
-      prev.map((p) => {
-        if (p.id !== projectId) return p;
-        updated = { ...p, trashedAt: Date.now() };
-        return updated;
-      })
-    );
+    const target = latestProjectsRef.current.find((p) => p.id === projectId);
+    if (!target) return;
+    const now = Date.now();
+    const updated: ProjectData = { ...target, trashedAt: now, updatedAt: now };
+    setProjects((prev) => prev.map((p) => (p.id === projectId ? updated : p)));
     if (activeProjectId === projectId) setActiveProjectId(null);
-    if (updated) {
-      await saveProjectToDb(updated).catch(() => showNotice('err', 'Failed to update Trash in IndexedDB.'));
-    }
+    await saveProjectToDb(updated).catch(() => showNotice('err', 'Failed to update Trash in IndexedDB.'));
   };
 
   const handleRestoreProject = async (projectId: string) => {
-    let updated: ProjectData | null = null;
-    setProjects((prev) =>
-      prev.map((p) => {
-        if (p.id !== projectId) return p;
-        updated = { ...p, trashedAt: null };
-        return updated;
-      })
-    );
-    if (updated) {
-      await saveProjectToDb(updated).catch(() => showNotice('err', 'Failed to restore project.'));
-    }
+    const target = latestProjectsRef.current.find((p) => p.id === projectId);
+    if (!target) return;
+    const updated: ProjectData = { ...target, trashedAt: null, updatedAt: Date.now() };
+    setProjects((prev) => prev.map((p) => (p.id === projectId ? updated : p)));
+    await saveProjectToDb(updated).catch(() => showNotice('err', 'Failed to restore project.'));
   };
 
   const handleDeletePermanently = async (projectId: string) => {
@@ -2323,8 +2386,13 @@ export default function App() {
 
       try {
         const stdinToUse = customStdin !== undefined ? customStdin : activeProject.stdin;
+        const bundled = bundleCppSourceForExecution(
+          activeFile,
+          activeProject.files,
+          activeProject.compiler.options
+        );
         const record = await callCompilerEndpoint(
-          activeFile.content,
+          bundled.code,
           stdinToUse,
           compileOnly,
           activeProject,
@@ -2415,10 +2483,15 @@ export default function App() {
       const timeLimitMs = activeProject.compiler.cpuTimeLimitSec * 1000;
 
       try {
+        const bundled = bundleCppSourceForExecution(
+          activeFile,
+          activeProject.files,
+          activeProject.compiler.options
+        );
         for (const tc of cases) {
           if (controller.signal.aborted) break;
           const rec = await callCompilerEndpoint(
-            activeFile.content,
+            bundled.code,
             tc.input,
             false,
             activeProject,
@@ -2521,35 +2594,71 @@ export default function App() {
         return { status: 'Active C++ file is empty.' };
       }
 
-      for (let t = 1; t <= params.trials; t++) {
-        const input = generateRandomTestInput({
-          kind: params.kind,
-          count: params.count,
-          minVal: params.minVal,
-          maxVal: params.maxVal,
-        });
-        const [mainRec, bruteRec] = await Promise.all([
-          callCompilerEndpoint(activeFile.content, input, false, activeProject),
-          callCompilerEndpoint(params.bruteCode, input, false, activeProject),
-        ]);
-        if (mainRec.errorType !== 'none' || bruteRec.errorType !== 'none') {
-          return {
-            status: `Stopped on trial #${t}: ${mainRec.errorType !== 'none' ? mainRec.statusDescription : bruteRec.statusDescription}`,
-            counterexample: input,
-            mainOut: mainRec.stdout,
-            bruteOut: bruteRec.stdout,
-          };
+      activeExecAbortRef.current?.abort();
+      const controller = new AbortController();
+      activeExecAbortRef.current = controller;
+      setExecutionPhase('running');
+
+      const bundledMain = bundleCppSourceForExecution(
+        activeFile,
+        activeProject.files,
+        activeProject.compiler.options
+      );
+      const bundledBrute = bundleCppSourceForExecution(
+        { name: '__brute.cpp', content: params.bruteCode },
+        activeProject.files,
+        activeProject.compiler.options
+      );
+
+      try {
+        for (let t = 1; t <= params.trials; t++) {
+          if (controller.signal.aborted) {
+            return { status: 'Stress test stopped by user.' };
+          }
+          const input = generateRandomTestInput({
+            kind: params.kind,
+            count: params.count,
+            minVal: params.minVal,
+            maxVal: params.maxVal,
+          });
+          const [mainRec, bruteRec] = await Promise.all([
+            callCompilerEndpoint(bundledMain.code, input, false, activeProject, controller.signal),
+            callCompilerEndpoint(bundledBrute.code, input, false, activeProject, controller.signal),
+          ]);
+          if (controller.signal.aborted) {
+            return { status: 'Stress test stopped by user.' };
+          }
+          if (mainRec.errorType !== 'none' || bruteRec.errorType !== 'none') {
+            return {
+              status: `Stopped on trial #${t}: ${mainRec.errorType !== 'none' ? mainRec.statusDescription : bruteRec.statusDescription}`,
+              counterexample: input,
+              mainOut: mainRec.stdout,
+              bruteOut: bruteRec.stdout,
+            };
+          }
+          if (normalizeJudgeOutput(mainRec.stdout) !== normalizeJudgeOutput(bruteRec.stdout)) {
+            return {
+              status: `Mismatch found on trial #${t}!`,
+              counterexample: input,
+              mainOut: mainRec.stdout,
+              bruteOut: bruteRec.stdout,
+            };
+          }
         }
-        if (normalizeJudgeOutput(mainRec.stdout) !== normalizeJudgeOutput(bruteRec.stdout)) {
-          return {
-            status: `Mismatch found on trial #${t}!`,
-            counterexample: input,
-            mainOut: mainRec.stdout,
-            bruteOut: bruteRec.stdout,
-          };
+        return { status: `All ${params.trials} stress test trials matched!` };
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return { status: 'Stress test stopped by user.' };
         }
+        return {
+          status: `Stress test error: ${err instanceof Error ? err.message : 'Execution failed'}`,
+        };
+      } finally {
+        if (activeExecAbortRef.current === controller) {
+          activeExecAbortRef.current = null;
+        }
+        setExecutionPhase('idle');
       }
-      return { status: `All ${params.trials} stress test trials matched!` };
     },
     [activeProject, callCompilerEndpoint]
   );
@@ -3003,28 +3112,32 @@ export default function App() {
     showNotice,
   ]);
 
-  // Dynamic global keyboard shortcuts
+  flushProjectSaveRef.current = flushProjectSave;
+  formatFileByIdRef.current = formatFileById;
+
+  // Dynamic global keyboard shortcuts (stable single listener reading latest refs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const sc = settings.shortcuts;
+      const sc = latestSettingsRef.current.shortcuts;
+      const currProj = activeProjectRef.current;
       if (matchesShortcut(e, sc['command-palette'])) {
         e.preventDefault();
         setShowCommandPalette((v) => !v);
       } else if (matchesShortcut(e, sc['save-project'])) {
         e.preventDefault();
-        if (activeProject) void flushProjectSave();
+        if (currProj) void flushProjectSaveRef.current?.();
       } else if (matchesShortcut(e, sc['run-active'])) {
-        if (activeProject) {
+        if (currProj) {
           e.preventDefault();
-          void runActiveCode(undefined, false);
+          void runActiveCodeRef.current?.(undefined, false);
         }
       } else if (matchesShortcut(e, sc['compile-active'])) {
-        if (activeProject) {
+        if (currProj) {
           e.preventDefault();
-          void runActiveCode('', true);
+          void runActiveCodeRef.current?.('', true);
         }
       } else if (matchesShortcut(e, sc['open-widget-store'])) {
-        if (activeProject) {
+        if (currProj) {
           e.preventDefault();
           setShowStore((v) => !v);
         }
@@ -3035,13 +3148,13 @@ export default function App() {
         e.preventDefault();
         setShowGlobalSettings((v) => !v);
       } else if (matchesShortcut(e, sc['format-file'])) {
-        const fid = activeProject?.activeFileId || activeProject?.files[0]?.id;
+        const fid = currProj?.activeFileId || currProj?.files[0]?.id;
         if (fid) {
           e.preventDefault();
-          formatFileById(fid);
+          formatFileByIdRef.current?.(fid);
         }
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j') {
-        if (activeProject) {
+        if (currProj) {
           e.preventDefault();
           setBottomPanelOpen((v) => !v);
         }
@@ -3049,7 +3162,110 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeProject, settings.shortcuts, flushProjectSave, runActiveCode, formatFileById]);
+  }, []);
+
+  const ideContext: IdeActionsContext | null = useMemo(
+    () =>
+      activeProject
+        ? {
+            project: activeProject,
+            allProjects: projects,
+            settings,
+            isExecuting: executionPhase !== 'idle',
+            executionPhase,
+            pendingAiSelection,
+            setPendingAiSelection,
+            updateProject: updateActiveProject,
+            updateWidgetState,
+            updateGlobalSettings,
+            runActiveCode,
+            runAllTestCases,
+            runStressTest,
+            stopExecution: handleStopExecution,
+            switchProject: openProjectById,
+            openInNewEditorWidget,
+            jumpToFileLine,
+            applySavedLayout,
+            createNewFile,
+            renameFile,
+            deleteFile,
+            moveFileOrder,
+            formatFileById,
+            insertTextIntoActiveEditor,
+            registerEditorActions,
+            onCursorPositionChange: handleCursorPositionChange,
+            onSendSelectionToAi: handleSendSelectionToAi,
+            openWidgetSettings: (wId) => {
+              setSettingsPanelWidgetId(wId);
+              setShowWidgetSettingsPanel(true);
+            },
+            duplicateWidget,
+            closeWidget: requestCloseWidget,
+            activeThemeDef: effectiveThemeDef,
+            openThemeStore: () => setShowThemeStore(true),
+            openGlobalSettings: () => setShowGlobalSettings(true),
+            openSampleImport: () => setShowSampleImport(true),
+            connectionNodeInputs,
+            connectionNodeOutputs,
+            connectionLogs,
+            connectionErrors,
+            emitWidgetSignal,
+            openConnectionEditor: () => setShowConnectionEditor(true),
+            onUpdateConnectionGraph: (nextGraph: ProjectConnectionGraph) =>
+              updateActiveProject((p) => ({ ...p, connectionGraph: nextGraph })),
+            onTestConnectionNodeOutput: (nodeId, portId, samplePayload) => {
+              propagateConnectionNodeOutput(nodeId, portId, samplePayload, undefined, true);
+              showNotice('ok', 'Triggered connection test signal downstream.');
+            },
+            onApplyConnectionTemplate: handleApplyConnectionTemplate,
+            onClearConnectionLogsAndErrors: () => {
+              setConnectionLogs([]);
+              setConnectionErrors([]);
+            },
+            onSaveProjectNow: () => void flushProjectSave(),
+            onNotice: showNotice,
+          }
+        : null,
+    [
+      activeProject,
+      projects,
+      settings,
+      executionPhase,
+      pendingAiSelection,
+      updateActiveProject,
+      updateWidgetState,
+      updateGlobalSettings,
+      runActiveCode,
+      runAllTestCases,
+      runStressTest,
+      handleStopExecution,
+      openProjectById,
+      openInNewEditorWidget,
+      jumpToFileLine,
+      applySavedLayout,
+      createNewFile,
+      renameFile,
+      deleteFile,
+      moveFileOrder,
+      formatFileById,
+      insertTextIntoActiveEditor,
+      registerEditorActions,
+      handleCursorPositionChange,
+      handleSendSelectionToAi,
+      duplicateWidget,
+      requestCloseWidget,
+      effectiveThemeDef,
+      connectionNodeInputs,
+      connectionNodeOutputs,
+      connectionLogs,
+      connectionErrors,
+      emitWidgetSignal,
+      propagateConnectionNodeOutput,
+      handleApplyConnectionTemplate,
+      flushProjectSave,
+      showNotice,
+    ]
+  );
 
   if (!isLoaded) {
     return (
@@ -3061,66 +3277,6 @@ export default function App() {
       </div>
     );
   }
-
-  const ideContext: IdeActionsContext | null = activeProject
-    ? {
-        project: activeProject,
-        allProjects: projects,
-        settings,
-        isExecuting: executionPhase !== 'idle',
-        executionPhase,
-        pendingAiSelection,
-        setPendingAiSelection,
-        updateProject: updateActiveProject,
-        updateWidgetState,
-        updateGlobalSettings,
-        runActiveCode,
-        runAllTestCases,
-        runStressTest,
-        switchProject: openProjectById,
-        openInNewEditorWidget,
-        jumpToFileLine,
-        applySavedLayout,
-        createNewFile,
-        renameFile,
-        deleteFile,
-        moveFileOrder,
-        formatFileById,
-        insertTextIntoActiveEditor,
-        registerEditorActions,
-        onCursorPositionChange: (line, col) => setCursorPosition({ line, col }),
-        onSendSelectionToAi: handleSendSelectionToAi,
-        openWidgetSettings: (wId) => {
-          setSettingsPanelWidgetId(wId);
-          setShowWidgetSettingsPanel(true);
-        },
-        duplicateWidget,
-        closeWidget: requestCloseWidget,
-        activeThemeDef: effectiveThemeDef,
-        openThemeStore: () => setShowThemeStore(true),
-        openGlobalSettings: () => setShowGlobalSettings(true),
-        openSampleImport: () => setShowSampleImport(true),
-        connectionNodeInputs,
-        connectionNodeOutputs,
-        connectionLogs,
-        connectionErrors,
-        emitWidgetSignal,
-        openConnectionEditor: () => setShowConnectionEditor(true),
-        onUpdateConnectionGraph: (nextGraph: ProjectConnectionGraph) =>
-          updateActiveProject((p) => ({ ...p, connectionGraph: nextGraph })),
-        onTestConnectionNodeOutput: (nodeId, portId, samplePayload) => {
-          propagateConnectionNodeOutput(nodeId, portId, samplePayload, undefined, true);
-          showNotice('ok', 'Triggered connection test signal downstream.');
-        },
-        onApplyConnectionTemplate: handleApplyConnectionTemplate,
-        onClearConnectionLogsAndErrors: () => {
-          setConnectionLogs([]);
-          setConnectionErrors([]);
-        },
-        onSaveProjectNow: () => void flushProjectSave(),
-        onNotice: showNotice,
-      }
-    : null;
 
   const handleClearExecutionHistoryAll = async () => {
     const cleared = projects.map((p) => ({
@@ -3141,6 +3297,7 @@ export default function App() {
       clearUserSyncCache();
       lastSyncedSettingsHashRef.current = '';
       lastSyncedProjectHashRef.current.clear();
+      lastCheckedProjectObjRef.current.clear();
       setProjects([]);
       setSettings(DEFAULT_GLOBAL_SETTINGS);
       setActiveProjectId(null);
@@ -3360,7 +3517,7 @@ export default function App() {
             project={activeProject}
             settings={settings}
             activeTheme={effectiveThemeDef}
-            cursorPosition={cursorPosition}
+            subscribeCursorPosition={subscribeCursorPosition}
             executionPhase={executionPhase}
             saveStatus={saveStatus}
             cloudSyncState={cloudSyncState}
@@ -3793,6 +3950,67 @@ export default function App() {
             onUpdated={() => window.dispatchEvent(new Event('yuzu-ai-access-updated'))}
           />
         </Suspense>
+      )}
+
+      {/* Account Switch Local Data Confirmation Modal */}
+      {pendingAccountSwitch && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="account-switch-title"
+        >
+          <div
+            className="yuzu-modal w-full max-w-md border p-5 flex flex-col gap-3.5 text-xs"
+            style={{
+              backgroundColor: 'var(--yuzu-surface)',
+              borderColor: 'var(--yuzu-border)',
+              color: 'var(--yuzu-text)',
+            }}
+          >
+            <h2 id="account-switch-title" className="font-display font-bold text-base">
+              Keep Local Projects Before Switching Accounts?
+            </h2>
+            <p style={{ color: 'var(--yuzu-text-muted)' }}>
+              You currently have <strong>{pendingAccountSwitch.localProjectCount}</strong> local project(s) on this device, and your signed-in account has{' '}
+              <strong>{pendingAccountSwitch.cloudProjectCount}</strong> cloud project(s). Choose whether to merge your local projects into this account or replace local data with the account&apos;s cloud workspace.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleExportBackup}
+                className="px-3 py-1.5 border cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors mr-auto"
+                style={{ borderColor: 'var(--yuzu-border)' }}
+              >
+                Export Local Backup
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  accountSwitchDecisionRef.current = { uid: pendingAccountSwitch.uid, action: 'discard' };
+                  setPendingAccountSwitch(null);
+                  setCloudHydrateAttempt((n) => n + 1);
+                }}
+                className="px-3 py-1.5 border font-semibold cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                style={{ borderColor: 'var(--yuzu-red)', color: 'var(--yuzu-red)' }}
+              >
+                Discard Local
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  accountSwitchDecisionRef.current = { uid: pendingAccountSwitch.uid, action: 'merge' };
+                  setPendingAccountSwitch(null);
+                  setCloudHydrateAttempt((n) => n + 1);
+                }}
+                className="px-3.5 py-1.5 font-semibold cursor-pointer transition-opacity hover:opacity-90"
+                style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+              >
+                Merge into Account
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Backup Import Overwrite Confirmation Modal */}

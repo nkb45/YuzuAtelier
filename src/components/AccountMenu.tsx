@@ -3,7 +3,6 @@ import { AlertCircle, ChevronDown, Cloud, CloudOff, Globe, LogIn, LogOut, Palett
 import { useAuth } from '../contexts/AuthContext';
 import { fetchPublicProfileByUid } from '../services/publicProfileService';
 import type { PublicProfile } from '../types';
-import { isBootstrappedAdminEmail } from '../utils/aiAccessUtils';
 
 export type CloudSyncState = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
@@ -37,7 +36,41 @@ export function AccountMenu({
     photoURL?: string;
   } | null>(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [isAiAdmin, setIsAiAdmin] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!user?.uid || !user.emailVerified) {
+      setIsAiAdmin(false);
+      return;
+    }
+    let cancelled = false;
+    const checkAdminStatus = async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch('/api/ai/me', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) {
+          if (!cancelled) setIsAiAdmin(false);
+          return;
+        }
+        const data = (await res.json()) as { isAdmin?: boolean };
+        if (!cancelled) setIsAiAdmin(Boolean(data?.isAdmin));
+      } catch {
+        if (!cancelled) setIsAiAdmin(false);
+      }
+    };
+    void checkAdminStatus();
+    const onAccessUpdated = () => {
+      void checkAdminStatus();
+    };
+    window.addEventListener('yuzu-ai-access-updated', onAccessUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('yuzu-ai-access-updated', onAccessUpdated);
+    };
+  }, [user]);
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -143,7 +176,6 @@ export function AccountMenu({
   const showAvatarImg = Boolean(avatarUrl && !avatarFailed);
   const initials = displayName.trim().slice(0, 2).toUpperCase() || 'YZ';
   const unverified = !user.emailVerified;
-  const isAiAdmin = Boolean(user.emailVerified && isBootstrappedAdminEmail(user.email));
 
   const syncSummary = unverified
     ? 'Verify email to enable cloud sync'

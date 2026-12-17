@@ -71,6 +71,14 @@ function timestampToIso(val: unknown): string | undefined {
   return undefined;
 }
 
+const HTTPS_URL_RE = /^https:\/\/.+$/i;
+
+function safeHttpsUrl(val: unknown, maxLen: number): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim().slice(0, maxLen);
+  return HTTPS_URL_RE.test(trimmed) ? trimmed : undefined;
+}
+
 function mapDocToPublicProfile(data: Record<string, unknown>, docId: string): PublicProfile | null {
   if (typeof data.handle !== 'string' || typeof data.displayName !== 'string') {
     return null;
@@ -87,14 +95,14 @@ function mapDocToPublicProfile(data: Record<string, unknown>, docId: string): Pu
     handle: data.handle,
     displayName: data.displayName,
     bio: typeof data.bio === 'string' ? data.bio : '',
-    photoURL: typeof data.photoURL === 'string' && data.photoURL ? data.photoURL : undefined,
+    photoURL: safeHttpsUrl(data.photoURL, 500),
     bannerColor: typeof data.bannerColor === 'string' && data.bannerColor ? data.bannerColor : undefined,
     favoriteStandard: favStd,
     atcoderHandle: typeof data.atcoderHandle === 'string' && data.atcoderHandle ? data.atcoderHandle : undefined,
     codeforcesHandle:
       typeof data.codeforcesHandle === 'string' && data.codeforcesHandle ? data.codeforcesHandle : undefined,
     githubHandle: typeof data.githubHandle === 'string' && data.githubHandle ? data.githubHandle : undefined,
-    websiteUrl: typeof data.websiteUrl === 'string' && data.websiteUrl ? data.websiteUrl : undefined,
+    websiteUrl: safeHttpsUrl(data.websiteUrl, 240),
     isPublic: data.isPublic !== false,
     createdAt: timestampToIso(data.createdAt),
     updatedAt: timestampToIso(data.updatedAt),
@@ -246,7 +254,8 @@ export async function saveMyPublicProfile(
       docExists = existingSnap.exists();
     }
 
-    const photoValue = (clean.photoURL ?? (user.photoURL ? user.photoURL.trim() : '')).slice(0, 500);
+    const fallbackPhoto = safeHttpsUrl(user.photoURL, 500) || '';
+    const photoValue = (clean.photoURL ?? fallbackPhoto).slice(0, 500);
 
     if (docExists) {
       await updateDoc(docRef, {

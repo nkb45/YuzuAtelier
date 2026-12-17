@@ -4,8 +4,6 @@ import crypto from 'node:crypto';
 import {
   buildEmailAllowlistDocIdBrowser,
   buildUidAllowlistDocId,
-  DEFAULT_BOOTSTRAP_ADMIN_EMAIL,
-  DEFAULT_BOOTSTRAP_ADMIN_EMAILS,
   evaluateAiAllowlistAccess,
   isBootstrappedAdminEmail,
   parseAdminEmails,
@@ -27,14 +25,14 @@ test('parseAllowlistUids parses valid Firebase UIDs and ignores empty/invalid to
   assert.deepEqual(Array.from(parsed).sort(), ['uid_123', 'user-ABC']);
 });
 
-test('parseAdminEmails always includes all bootstrap admin emails', () => {
-  const admins = parseAdminEmails('coowner@example.com');
-  assert.equal(isBootstrappedAdminEmail(DEFAULT_BOOTSTRAP_ADMIN_EMAIL.toUpperCase(), admins), true);
-  for (const adminEmail of DEFAULT_BOOTSTRAP_ADMIN_EMAILS) {
-    assert.equal(isBootstrappedAdminEmail(adminEmail.toUpperCase(), admins), true);
-    assert.equal(isBootstrappedAdminEmail(adminEmail, admins), true);
-  }
-  assert.equal(isBootstrappedAdminEmail('nkbwindow@outlook.jp', admins), true);
+test('parseAdminEmails parses configured admin emails only and fails closed when empty', () => {
+  const emptyAdmins = parseAdminEmails('');
+  assert.equal(emptyAdmins.size, 0);
+  assert.equal(isBootstrappedAdminEmail('owner@example.com', emptyAdmins), false);
+  assert.equal(isBootstrappedAdminEmail('owner@example.com'), false);
+
+  const admins = parseAdminEmails('Owner@Example.com, coowner@example.com');
+  assert.equal(isBootstrappedAdminEmail('OWNER@example.com', admins), true);
   assert.equal(isBootstrappedAdminEmail('coowner@example.com', admins), true);
   assert.equal(isBootstrappedAdminEmail('random@example.com', admins), false);
 });

@@ -1,9 +1,3 @@
-export const DEFAULT_BOOTSTRAP_ADMIN_EMAILS = [
-  'nqbcoder@gmail.com',
-  'nkbwindow@outlook.jp',
-] as const;
-export const DEFAULT_BOOTSTRAP_ADMIN_EMAIL = DEFAULT_BOOTSTRAP_ADMIN_EMAILS[0];
-
 export type AiAccessCheckReason =
   | 'ok'
   | 'email_not_verified'
@@ -34,11 +28,7 @@ export function parseAllowlistUids(raw: string | undefined | null): Set<string> 
 }
 
 export function parseAdminEmails(raw?: string | null): Set<string> {
-  const admins = parseAllowlistEmails(raw);
-  for (const email of DEFAULT_BOOTSTRAP_ADMIN_EMAILS) {
-    admins.add(email.toLowerCase());
-  }
-  return admins;
+  return parseAllowlistEmails(raw);
 }
 
 export function isBootstrappedAdminEmail(
@@ -46,9 +36,8 @@ export function isBootstrappedAdminEmail(
   adminEmails?: Set<string>
 ): boolean {
   if (typeof email !== 'string' || !email.trim()) return false;
-  const normalized = email.trim().toLowerCase();
-  const set = adminEmails ?? parseAdminEmails();
-  return set.has(normalized);
+  if (!adminEmails || adminEmails.size === 0) return false;
+  return adminEmails.has(email.trim().toLowerCase());
 }
 
 export function buildUidAllowlistDocId(uid: string): string {

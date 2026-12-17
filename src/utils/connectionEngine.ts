@@ -806,16 +806,22 @@ export function validateEntireGraph(
 /* Safe Field Access, Comparison, Transform & Logic Evaluation        */
 /* ------------------------------------------------------------------ */
 
+const BLOCKED_PATH_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
+
 export function getValueByPath(input: unknown, path: string): unknown {
   const clean = path.trim();
   if (!clean) return input;
   const parts = clean.split('.');
   let curr: unknown = input;
   for (const part of parts) {
+    if (!part || BLOCKED_PATH_SEGMENTS.has(part)) return undefined;
     if (curr === null || curr === undefined) return undefined;
     if (Array.isArray(curr) && /^\d+$/.test(part)) {
       curr = curr[Number(part)];
     } else if (typeof curr === 'object') {
+      if (!Object.prototype.hasOwnProperty.call(curr, part)) {
+        return undefined;
+      }
       curr = (curr as Record<string, unknown>)[part];
     } else {
       return undefined;
@@ -886,9 +892,18 @@ export function evaluatePredicate(
     return leftStr.endsWith(rightStr);
   }
   if (op === 'regex') {
+    if (rightStr.length > 200) return false;
+    // Reject catastrophic nested quantifier patterns (ReDoS protection)
+    if (
+      /(\+|\*|\{[^}]*\})\s*\)?\s*(\+|\*|\?|\{)/.test(rightStr) ||
+      /\([^)]*(?:[+*]|\{\d+,\d*\})[^)]*\)\s*(?:[+*]|\{\d+)/.test(rightStr)
+    ) {
+      return false;
+    }
     try {
       const rx = new RegExp(rightStr);
-      return rx.test(leftStr);
+      const boundedInput = leftStr.length > 20000 ? leftStr.slice(0, 20000) : leftStr;
+      return rx.test(boundedInput);
     } catch {
       return false;
     }

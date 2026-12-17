@@ -22,9 +22,49 @@ export function formatCppCode(source: string, tabSize = 4): string {
   const out: string[] = [];
   let indentLevel = 0;
   let inBlockComment = false;
+  let rawStringDelimiter: string | null = null;
 
   for (let i = 0; i < rawLines.length; i++) {
     const line = rawLines[i];
+
+    // Inside a multi-line C++ raw string literal: preserve exact raw content & indentation
+    if (rawStringDelimiter !== null) {
+      out.push(line);
+      const closeSeq = `)${rawStringDelimiter}"`;
+      const closeIdx = line.indexOf(closeSeq);
+      if (closeIdx !== -1) {
+        const afterRaw = line.slice(closeIdx + closeSeq.length);
+        rawStringDelimiter = null;
+        // Count any trailing braces on the line after the raw string ends
+        let afterCode = '';
+        for (let j = 0; j < afterRaw.length; j++) {
+          const ch = afterRaw[j];
+          if (ch === '/' && afterRaw[j + 1] === '/') break;
+          if (ch === '/' && afterRaw[j + 1] === '*') {
+            inBlockComment = true;
+            j++;
+            continue;
+          }
+          if (inBlockComment) {
+            if (ch === '*' && afterRaw[j + 1] === '/') {
+              inBlockComment = false;
+              j++;
+            }
+            continue;
+          }
+          afterCode += ch;
+        }
+        let opens = 0;
+        let closes = 0;
+        for (const ch of afterCode) {
+          if (ch === '{') opens++;
+          else if (ch === '}') closes++;
+        }
+        indentLevel = Math.max(0, indentLevel + opens - closes);
+      }
+      continue;
+    }
+
     const trimmed = line.trim();
 
     if (trimmed === '') {
@@ -36,15 +76,20 @@ export function formatCppCode(source: string, tabSize = 4): string {
 
     if (inBlockComment) {
       out.push(`${indentUnit.repeat(indentLevel)}${trimmed}`);
-      if (trimmed.includes('*/')) {
+      const endIdx = trimmed.indexOf('*/');
+      if (endIdx !== -1) {
         inBlockComment = false;
+        const remainder = trimmed.slice(endIdx + 2);
+        let opens = 0;
+        let closes = 0;
+        for (let j = 0; j < remainder.length; j++) {
+          const ch = remainder[j];
+          if (ch === '/' && remainder[j + 1] === '/') break;
+          if (ch === '{') opens++;
+          else if (ch === '}') closes++;
+        }
+        indentLevel = Math.max(0, indentLevel + opens - closes);
       }
-      continue;
-    }
-
-    if (trimmed.startsWith('/*') && !trimmed.includes('*/')) {
-      out.push(`${indentUnit.repeat(indentLevel)}${trimmed}`);
-      inBlockComment = true;
       continue;
     }
 
@@ -54,11 +99,74 @@ export function formatCppCode(source: string, tabSize = 4): string {
       continue;
     }
 
-    // Strip string literals & line comments before counting braces
-    const codeOnly = trimmed
-      .replace(/\/\/.*$/, '')
-      .replace(/"(?:\\.|[^"\\])*"/g, '""')
-      .replace(/'(?:\\.|[^'\\])*'/g, "''");
+    // Scan line to strip strings, raw strings, line comments, and block comments for brace counting
+    let codeOnly = '';
+    let nextRawDelimiter: string | null = null;
+    let j = 0;
+    while (j < trimmed.length) {
+      const ch = trimmed[j];
+
+      if (inBlockComment) {
+        if (ch === '*' && trimmed[j + 1] === '/') {
+          inBlockComment = false;
+          j += 2;
+        } else {
+          j++;
+        }
+        continue;
+      }
+
+      if (ch === '/' && trimmed[j + 1] === '/') {
+        break;
+      }
+
+      if (ch === '/' && trimmed[j + 1] === '*') {
+        inBlockComment = true;
+        j += 2;
+        continue;
+      }
+
+      // C++ raw string literal: R"delim(...)delim"
+      if (ch === 'R' && trimmed[j + 1] === '"') {
+        const openParenIdx = trimmed.indexOf('(', j + 2);
+        if (openParenIdx !== -1) {
+          const delim = trimmed.slice(j + 2, openParenIdx);
+          if (!/[\s()\\]/.test(delim) && delim.length <= 16) {
+            const closeSeq = `)${delim}"`;
+            const closeIdx = trimmed.indexOf(closeSeq, openParenIdx + 1);
+            codeOnly += '""';
+            if (closeIdx !== -1) {
+              j = closeIdx + closeSeq.length;
+              continue;
+            } else {
+              nextRawDelimiter = delim;
+              break;
+            }
+          }
+        }
+      }
+
+      if (ch === '"' || ch === "'") {
+        const quote = ch;
+        codeOnly += quote + quote;
+        j++;
+        while (j < trimmed.length) {
+          if (trimmed[j] === '\\') {
+            j += 2;
+            continue;
+          }
+          if (trimmed[j] === quote) {
+            j++;
+            break;
+          }
+          j++;
+        }
+        continue;
+      }
+
+      codeOnly += ch;
+      j++;
+    }
 
     let leadingClosers = 0;
     for (let k = 0; k < codeOnly.length; k++) {
@@ -69,7 +177,7 @@ export function formatCppCode(source: string, tabSize = 4): string {
     const lineIndent = Math.max(0, indentLevel - leadingClosers);
 
     // Public/private/protected labels indent one level less than class body
-    const isAccessSpecifier = /^(public|private|protected)\s*:/.test(trimmed);
+    const isAccessSpecifier = /^(public|private|protected)\s*:/.test(codeOnly.trim());
     const effectiveIndent = isAccessSpecifier ? Math.max(0, lineIndent - 1) : lineIndent;
 
     out.push(`${indentUnit.repeat(effectiveIndent)}${trimmed}`);
@@ -81,12 +189,115 @@ export function formatCppCode(source: string, tabSize = 4): string {
       else if (ch === '}') closes++;
     }
     indentLevel = Math.max(0, indentLevel + opens - closes);
+
+    if (nextRawDelimiter !== null) {
+      rawStringDelimiter = nextRawDelimiter;
+    }
   }
 
   while (out.length > 0 && out[out.length - 1] === '') {
     out.pop();
   }
   return out.length > 0 ? out.join('\n') + '\n' : '';
+}
+
+function normalizeHeaderPath(baseFileName: string, includeTarget: string): string {
+  const cleanTarget = includeTarget.trim().replace(/\\/g, '/');
+  if (!cleanTarget) return '';
+  const baseParts = baseFileName.replace(/\\/g, '/').split('/').slice(0, -1);
+  const targetParts = cleanTarget.split('/');
+  const resolved = cleanTarget.startsWith('/') ? [] : [...baseParts];
+  for (const part of targetParts) {
+    if (!part || part === '.') continue;
+    if (part === '..') resolved.pop();
+    else resolved.push(part);
+  }
+  return resolved.join('/');
+}
+
+/**
+ * Resolves local #include "header.h" directives from project files and safe -D macros
+ * so multi-file C++ projects compile cleanly on single-unit OnlineCompiler.io endpoints.
+ */
+export function bundleCppSourceForExecution(
+  entryFile: { name: string; content: string },
+  files: ReadonlyArray<{ name: string; content: string }>,
+  compilerOptions?: string
+): { code: string; includedFiles: string[] } {
+  const fileMap = new Map<string, { name: string; content: string }>();
+  for (const f of files) {
+    const norm = f.name.replace(/\\/g, '/').replace(/^\/+/, '');
+    fileMap.set(norm, f);
+  }
+
+  const includedSet = new Set<string>();
+  const activeStack = new Set<string>();
+  const MAX_DEPTH = 16;
+  const MAX_TOTAL_CHARS = 512 * 1024;
+  let totalChars = 0;
+
+  const expandFile = (fileName: string, rawContent: string, depth: number): string => {
+    if (depth > MAX_DEPTH || totalChars > MAX_TOTAL_CHARS) {
+      return rawContent;
+    }
+    const normSelf = fileName.replace(/\\/g, '/').replace(/^\/+/, '');
+    activeStack.add(normSelf);
+
+    const lines = rawContent.replace(/\r\n/g, '\n').split('\n');
+    const outLines: string[] = [];
+
+    for (const line of lines) {
+      if (depth > 0 && /^\s*#\s*pragma\s+once\b/.test(line)) {
+        continue;
+      }
+      const incMatch = /^\s*#\s*include\s+"([^"\n]+)"\s*(?:\/\/.*)?$/.exec(line);
+      if (incMatch) {
+        const relResolved = normalizeHeaderPath(normSelf, incMatch[1]);
+        const fallbackNorm = incMatch[1].trim().replace(/\\/g, '/').replace(/^\/+/, '');
+        const target = fileMap.get(relResolved) || fileMap.get(fallbackNorm);
+        if (target) {
+          const targetKey = target.name.replace(/\\/g, '/').replace(/^\/+/, '');
+          if (activeStack.has(targetKey) || includedSet.has(targetKey)) {
+            continue;
+          }
+          includedSet.add(targetKey);
+          totalChars += target.content.length;
+          outLines.push(`// --- begin ${targetKey} ---`);
+          outLines.push(expandFile(targetKey, target.content, depth + 1));
+          outLines.push(`// --- end ${targetKey} ---`);
+          continue;
+        }
+      }
+      outLines.push(line);
+    }
+
+    activeStack.delete(normSelf);
+    return outLines.join('\n');
+  };
+
+  let bundled = expandFile(entryFile.name, entryFile.content, 0);
+
+  if (typeof compilerOptions === 'string' && compilerOptions.trim()) {
+    const defines: string[] = [];
+    const tokens = compilerOptions.trim().split(/\s+/);
+    for (const tok of tokens) {
+      const m = /^-D([A-Za-z_][A-Za-z0-9_]*)(?:=(.*))?$/.exec(tok);
+      if (!m) continue;
+      const macroName = m[1];
+      const macroVal = m[2];
+      defines.push(
+        macroVal !== undefined ? `#define ${macroName} ${macroVal}` : `#define ${macroName} 1`
+      );
+    }
+    if (defines.length > 0) {
+      bundled = `${defines.join('\n')}\n${bundled}`;
+    }
+  }
+
+  return {
+    code: bundled,
+    includedFiles: Array.from(includedSet),
+  };
 }
 
 export type ParsedTerminalCommand =
@@ -1130,7 +1341,7 @@ export function resizePanelEdge(
 }
 
 /**
- * Safe recursive-descent math expression evaluator (supports +, -, *, /, %, ^, parentheses, bitwise & | ^).
+ * Safe recursive-descent math expression evaluator (supports +, -, *, /, %, ^ power, bitwise & |, parentheses).
  */
 export function evaluateMathExpression(expr: string): { ok: true; value: number } | { ok: false; error: string } {
   const cleaned = expr.trim();
@@ -1147,13 +1358,30 @@ export function evaluateMathExpression(expr: string): { ok: true; value: number 
     if (/[0-9.]/.test(ch)) {
       let num = ch;
       i++;
-      while (i < cleaned.length && /[0-9.eE]/.test(cleaned[i])) {
+      while (i < cleaned.length && /[0-9.]/.test(cleaned[i])) {
         num += cleaned[i++];
+      }
+      if (
+        i < cleaned.length &&
+        (cleaned[i] === 'e' || cleaned[i] === 'E') &&
+        /[0-9]/.test(num)
+      ) {
+        num += cleaned[i++];
+        if (
+          i + 1 < cleaned.length &&
+          (cleaned[i] === '+' || cleaned[i] === '-') &&
+          /[0-9]/.test(cleaned[i + 1])
+        ) {
+          num += cleaned[i++];
+        }
+        while (i < cleaned.length && /[0-9]/.test(cleaned[i])) {
+          num += cleaned[i++];
+        }
       }
       tokens.push(num);
       continue;
     }
-    if ('+-*/%^()'.includes(ch)) {
+    if ('+-*/%^&|()'.includes(ch)) {
       tokens.push(ch);
       i++;
       continue;
@@ -1162,6 +1390,26 @@ export function evaluateMathExpression(expr: string): { ok: true; value: number 
   }
 
   let pos = 0;
+
+  const parseBitwiseOr = (): number => {
+    let val = parseBitwiseAnd();
+    while (pos < tokens.length && tokens[pos] === '|') {
+      pos++;
+      const rhs = parseBitwiseAnd();
+      val = Math.trunc(val) | Math.trunc(rhs);
+    }
+    return val;
+  };
+
+  const parseBitwiseAnd = (): number => {
+    let val = parseExpr();
+    while (pos < tokens.length && tokens[pos] === '&') {
+      pos++;
+      const rhs = parseExpr();
+      val = Math.trunc(val) & Math.trunc(rhs);
+    }
+    return val;
+  };
 
   const parseExpr = (): number => {
     let val = parseTerm();
@@ -1215,7 +1463,7 @@ export function evaluateMathExpression(expr: string): { ok: true; value: number 
     if (!tok) throw new Error('Unexpected end of expression');
     if (tok === '(') {
       pos++;
-      const val = parseExpr();
+      const val = parseBitwiseOr();
       if (tokens[pos] !== ')') throw new Error('Missing closing parenthesis');
       pos++;
       return val;
@@ -1227,7 +1475,7 @@ export function evaluateMathExpression(expr: string): { ok: true; value: number 
   };
 
   try {
-    const value = parseExpr();
+    const value = parseBitwiseOr();
     if (pos < tokens.length) {
       return { ok: false, error: `Unexpected token "${tokens[pos]}"` };
     }

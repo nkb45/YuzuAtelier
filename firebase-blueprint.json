@@ -24,7 +24,8 @@
         },
         "photoURL": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 500,
+          "pattern": "^https://.*$"
         },
         "createdAt": {
           "type": "string",
@@ -71,7 +72,8 @@
         },
         "authorPhotoUrl": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 500,
+          "pattern": "^https://.*$"
         },
         "tone": {
           "type": "string",
@@ -79,7 +81,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["published"]
+          "enum": ["published", "unpublished"]
         },
         "version": {
           "type": "string",
@@ -244,7 +246,7 @@
         "photoURL": {
           "type": "string",
           "maxLength": 500,
-          "pattern": "^https?://.*$"
+          "pattern": "^https://.*$"
         },
         "bannerColor": {
           "type": "string",
@@ -277,7 +279,7 @@
           "type": "string",
           "minLength": 0,
           "maxLength": 240,
-          "pattern": "^https?://.*$"
+          "pattern": "^https://.*$"
         },
         "isPublic": {
           "type": "boolean"

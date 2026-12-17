@@ -114,7 +114,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
 };
 
 export function mergeGlobalSettings(raw?: Partial<GlobalSettings> | null): GlobalSettings {
-  const src = raw && typeof raw === 'object' ? raw : {};
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const officialIds = ['yuzu-light', 'yuzu-dark', 'yuzu-citrus'];
   const installedSet = new Set<string>([
     ...officialIds,
@@ -163,47 +163,166 @@ export function mergeGlobalSettings(raw?: Partial<GlobalSettings> | null): Globa
       ? (src.aiModel as AiModelId)
       : DEFAULT_GLOBAL_SETTINGS.aiModel;
 
+  const rawAppearance =
+    src.appearance && typeof src.appearance === 'object' && !Array.isArray(src.appearance)
+      ? src.appearance
+      : {};
+  const safeAppearance = { ...DEFAULT_APPEARANCE_OVERRIDES };
+  for (const key of Object.keys(DEFAULT_APPEARANCE_OVERRIDES) as Array<keyof typeof DEFAULT_APPEARANCE_OVERRIDES>) {
+    const val = (rawAppearance as Record<string, unknown>)[key];
+    if (typeof val === typeof DEFAULT_APPEARANCE_OVERRIDES[key]) {
+      (safeAppearance as Record<string, unknown>)[key] = val;
+    }
+  }
+
+  const rawShortcuts =
+    src.shortcuts && typeof src.shortcuts === 'object' && !Array.isArray(src.shortcuts)
+      ? src.shortcuts
+      : {};
+  const safeShortcuts = { ...DEFAULT_SHORTCUTS };
+  for (const key of Object.keys(DEFAULT_SHORTCUTS) as Array<keyof typeof DEFAULT_SHORTCUTS>) {
+    const val = (rawShortcuts as Record<string, unknown>)[key];
+    if (typeof val === 'string' && val.trim()) {
+      safeShortcuts[key] = val.trim().slice(0, 32);
+    }
+  }
+
+  const safeUsageCounts: Record<string, number> = {};
+  if (src.widgetUsageCounts && typeof src.widgetUsageCounts === 'object' && !Array.isArray(src.widgetUsageCounts)) {
+    for (const [k, v] of Object.entries(src.widgetUsageCounts)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        safeUsageCounts[k] = v;
+      }
+    }
+  }
+
+  const num = (val: unknown, fallback: number, min: number, max: number) =>
+    typeof val === 'number' && Number.isFinite(val) ? Math.max(min, Math.min(max, val)) : fallback;
+  const bool = (val: unknown, fallback: boolean) => (typeof val === 'boolean' ? val : fallback);
+  const str = (val: unknown, fallback: string, maxLen = 200) =>
+    typeof val === 'string' && val.trim() ? val.slice(0, maxLen) : fallback;
+
   return {
-    ...DEFAULT_GLOBAL_SETTINGS,
-    ...src,
-    aiModel,
-    widgetHeadersVisible:
-      typeof src.widgetHeadersVisible === 'boolean'
-        ? src.widgetHeadersVisible
-        : DEFAULT_GLOBAL_SETTINGS.widgetHeadersVisible,
-    collapsibleWidgetHeaders:
-      typeof src.collapsibleWidgetHeaders === 'boolean'
-        ? src.collapsibleWidgetHeaders
-        : DEFAULT_GLOBAL_SETTINGS.collapsibleWidgetHeaders,
-    activeActivitySection,
+    theme: str(src.theme, DEFAULT_GLOBAL_SETTINGS.theme, 100),
     installedThemeIds: Array.from(installedSet),
     favoriteThemeIds: Array.isArray(src.favoriteThemeIds)
       ? src.favoriteThemeIds.filter((id): id is string => typeof id === 'string')
       : [...DEFAULT_GLOBAL_SETTINGS.favoriteThemeIds],
     customThemes,
     communityThemes,
-    appearance: {
-      ...DEFAULT_APPEARANCE_OVERRIDES,
-      ...(src.appearance && typeof src.appearance === 'object' ? src.appearance : {}),
-    },
-    shortcuts: {
-      ...DEFAULT_SHORTCUTS,
-      ...(src.shortcuts && typeof src.shortcuts === 'object' ? src.shortcuts : {}),
-    },
+    appearance: safeAppearance,
+    fileExplorerMode:
+      src.fileExplorerMode === 'fixed' || src.fileExplorerMode === 'widget'
+        ? src.fileExplorerMode
+        : DEFAULT_GLOBAL_SETTINGS.fileExplorerMode,
+    editorFontFamily: str(src.editorFontFamily, DEFAULT_GLOBAL_SETTINGS.editorFontFamily, 160),
+    editorFontSize: num(src.editorFontSize, DEFAULT_GLOBAL_SETTINGS.editorFontSize, 10, 32),
+    editorLineHeight: num(src.editorLineHeight, DEFAULT_GLOBAL_SETTINGS.editorLineHeight, 1.0, 2.5),
+    editorMinimap: bool(src.editorMinimap, DEFAULT_GLOBAL_SETTINGS.editorMinimap),
+    editorWordWrap: bool(src.editorWordWrap, DEFAULT_GLOBAL_SETTINGS.editorWordWrap),
+    editorTabSize: num(src.editorTabSize, DEFAULT_GLOBAL_SETTINGS.editorTabSize, 2, 8),
+    editorLineNumbers: bool(src.editorLineNumbers, DEFAULT_GLOBAL_SETTINGS.editorLineNumbers),
+    editorHighlightActiveLine: bool(
+      src.editorHighlightActiveLine,
+      DEFAULT_GLOBAL_SETTINGS.editorHighlightActiveLine
+    ),
+    editorAutoIndent: bool(src.editorAutoIndent, DEFAULT_GLOBAL_SETTINGS.editorAutoIndent),
+    editorBracketMatching: bool(
+      src.editorBracketMatching,
+      DEFAULT_GLOBAL_SETTINGS.editorBracketMatching
+    ),
+    defaultLayoutPreset:
+      src.defaultLayoutPreset === 'blank' ||
+      src.defaultLayoutPreset === 'standard-cpp' ||
+      src.defaultLayoutPreset === 'competitive'
+        ? src.defaultLayoutPreset
+        : DEFAULT_GLOBAL_SETTINGS.defaultLayoutPreset,
+    defaultLayoutId: str(
+      src.defaultLayoutId,
+      DEFAULT_GLOBAL_SETTINGS.defaultLayoutId ?? 'layout-blank',
+      100
+    ),
+    defaultWidgetRowHeight: num(
+      src.defaultWidgetRowHeight,
+      DEFAULT_GLOBAL_SETTINGS.defaultWidgetRowHeight,
+      36,
+      160
+    ),
+    sidebarDefaultExpanded: bool(
+      src.sidebarDefaultExpanded,
+      DEFAULT_GLOBAL_SETTINGS.sidebarDefaultExpanded
+    ),
+    activityBarVisible: bool(src.activityBarVisible, DEFAULT_GLOBAL_SETTINGS.activityBarVisible),
+    statusBarVisible: bool(src.statusBarVisible, DEFAULT_GLOBAL_SETTINGS.statusBarVisible),
+    sidePanelOpen: bool(src.sidePanelOpen, DEFAULT_GLOBAL_SETTINGS.sidePanelOpen),
+    sidePanelPinned: bool(src.sidePanelPinned, DEFAULT_GLOBAL_SETTINGS.sidePanelPinned),
+    sidePanelAutoHide: bool(src.sidePanelAutoHide, DEFAULT_GLOBAL_SETTINGS.sidePanelAutoHide),
+    sidePanelWidth: num(src.sidePanelWidth, DEFAULT_GLOBAL_SETTINGS.sidePanelWidth, 180, 600),
+    activeActivitySection,
+    defaultPanelHeaderMode:
+      src.defaultPanelHeaderMode === 'standard' ||
+      src.defaultPanelHeaderMode === 'compact' ||
+      src.defaultPanelHeaderMode === 'minimal'
+        ? src.defaultPanelHeaderMode
+        : DEFAULT_GLOBAL_SETTINGS.defaultPanelHeaderMode,
+    widgetHeadersVisible: bool(src.widgetHeadersVisible, DEFAULT_GLOBAL_SETTINGS.widgetHeadersVisible),
+    collapsibleWidgetHeaders: bool(
+      src.collapsibleWidgetHeaders,
+      DEFAULT_GLOBAL_SETTINGS.collapsibleWidgetHeaders
+    ),
+    workspaceEditMode: bool(src.workspaceEditMode, DEFAULT_GLOBAL_SETTINGS.workspaceEditMode),
+    customLayouts: Array.isArray(src.customLayouts) ? src.customLayouts : [],
+    favoriteLayoutIds: Array.isArray(src.favoriteLayoutIds)
+      ? src.favoriteLayoutIds.filter((id): id is string => typeof id === 'string')
+      : [...DEFAULT_GLOBAL_SETTINGS.favoriteLayoutIds],
+    recentLayoutIds: Array.isArray(src.recentLayoutIds)
+      ? src.recentLayoutIds.filter((id): id is string => typeof id === 'string')
+      : [...DEFAULT_GLOBAL_SETTINGS.recentLayoutIds],
+    widgetUsageCounts: safeUsageCounts,
+    customWidgetDefs: Array.isArray(src.customWidgetDefs) ? src.customWidgetDefs : [],
+    aiModel,
+    aiIncludeSurroundingContext: bool(
+      src.aiIncludeSurroundingContext,
+      DEFAULT_GLOBAL_SETTINGS.aiIncludeSurroundingContext
+    ),
+    aiRequireReviewConfirm: bool(
+      src.aiRequireReviewConfirm,
+      DEFAULT_GLOBAL_SETTINGS.aiRequireReviewConfirm
+    ),
+    startupScreen:
+      src.startupScreen === 'home' || src.startupScreen === 'last-project'
+        ? src.startupScreen
+        : DEFAULT_GLOBAL_SETTINGS.startupScreen,
+    lastActiveProjectId:
+      typeof src.lastActiveProjectId === 'string' ? src.lastActiveProjectId.slice(0, 128) : null,
+    autoSaveLayout: bool(src.autoSaveLayout, DEFAULT_GLOBAL_SETTINGS.autoSaveLayout),
+    defaultCppStandard:
+      src.defaultCppStandard === 'cpp17' ||
+      src.defaultCppStandard === 'cpp20' ||
+      src.defaultCppStandard === 'cpp23'
+        ? src.defaultCppStandard
+        : DEFAULT_GLOBAL_SETTINGS.defaultCppStandard,
+    defaultCompilerOptions:
+      typeof src.defaultCompilerOptions === 'string'
+        ? src.defaultCompilerOptions.slice(0, 200)
+        : DEFAULT_GLOBAL_SETTINGS.defaultCompilerOptions,
+    defaultExecutionTimeoutSec: num(
+      src.defaultExecutionTimeoutSec,
+      DEFAULT_GLOBAL_SETTINGS.defaultExecutionTimeoutSec,
+      0.5,
+      10
+    ),
+    defaultStdin: typeof src.defaultStdin === 'string' ? src.defaultStdin.slice(0, 10000) : '',
+    autoSaveEnabled: bool(src.autoSaveEnabled, DEFAULT_GLOBAL_SETTINGS.autoSaveEnabled),
+    autoSaveIntervalSec: num(src.autoSaveIntervalSec, DEFAULT_GLOBAL_SETTINGS.autoSaveIntervalSec, 1, 120),
+    shortcuts: safeShortcuts,
     favoriteWidgetIds: Array.isArray(src.favoriteWidgetIds)
       ? src.favoriteWidgetIds
       : [...DEFAULT_GLOBAL_SETTINGS.favoriteWidgetIds],
-    customLayouts: Array.isArray(src.customLayouts) ? src.customLayouts : [],
-    favoriteLayoutIds: Array.isArray(src.favoriteLayoutIds)
-      ? src.favoriteLayoutIds
-      : [...DEFAULT_GLOBAL_SETTINGS.favoriteLayoutIds],
-    recentLayoutIds: Array.isArray(src.recentLayoutIds)
-      ? src.recentLayoutIds
-      : [...DEFAULT_GLOBAL_SETTINGS.recentLayoutIds],
-    widgetUsageCounts:
-      src.widgetUsageCounts && typeof src.widgetUsageCounts === 'object' ? src.widgetUsageCounts : {},
-    customWidgetDefs: Array.isArray(src.customWidgetDefs) ? src.customWidgetDefs : [],
-    recentCommands: Array.isArray(src.recentCommands) ? src.recentCommands : [],
+    recentCommands: Array.isArray(src.recentCommands)
+      ? src.recentCommands.filter((id): id is string => typeof id === 'string')
+      : [],
     widgetAddOrder: Array.isArray(src.widgetAddOrder) ? src.widgetAddOrder : [],
     connectionTemplates: mergeConnectionTemplates(src.connectionTemplates),
   };
@@ -350,9 +469,15 @@ export function createEmptyProject(params: {
   };
 }
 
+let cachedDbPromise: Promise<IDBDatabase> | null = null;
+
 function openDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (cachedDbPromise) {
+    return cachedDbPromise;
+  }
+  const promise = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
+      cachedDbPromise = null;
       reject(new Error('IndexedDB is not supported in this browser.'));
       return;
     }
@@ -366,9 +491,28 @@ function openDatabase(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_SETTINGS, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB.'));
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        if (cachedDbPromise === promise) cachedDbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        if (cachedDbPromise === promise) cachedDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      if (cachedDbPromise === promise) cachedDbPromise = null;
+      reject(req.error || new Error('Failed to open IndexedDB.'));
+    };
+    req.onblocked = () => {
+      if (cachedDbPromise === promise) cachedDbPromise = null;
+      reject(new Error('IndexedDB open request was blocked.'));
+    };
   });
+  cachedDbPromise = promise;
+  return promise;
 }
 
 export async function loadAllProjects(): Promise<ProjectData[]> {
@@ -378,7 +522,6 @@ export async function loadAllProjects(): Promise<ProjectData[]> {
     const store = tx.objectStore(STORE_PROJECTS);
     const req = store.getAll();
     req.onsuccess = () => {
-      db.close();
       const rows = Array.isArray(req.result) ? (req.result as ProjectData[]) : [];
       const migrated = rows.map((p) => {
         const sanitizedGraph = p.connectionGraph
@@ -393,7 +536,6 @@ export async function loadAllProjects(): Promise<ProjectData[]> {
       resolve(migrated);
     };
     req.onerror = () => {
-      db.close();
       reject(req.error || new Error('Failed to read projects from IndexedDB.'));
     };
   });
@@ -405,18 +547,9 @@ export async function saveProjectToDb(project: ProjectData): Promise<void> {
     const tx = db.transaction(STORE_PROJECTS, 'readwrite');
     const store = tx.objectStore(STORE_PROJECTS);
     store.put(project);
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error || new Error('Failed to save project to IndexedDB.'));
-    };
-    tx.onabort = () => {
-      db.close();
-      reject(tx.error || new Error('IndexedDB transaction aborted.'));
-    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Failed to save project to IndexedDB.'));
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted.'));
   });
 }
 
@@ -425,14 +558,8 @@ export async function deleteProjectFromDb(projectId: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_PROJECTS, 'readwrite');
     tx.objectStore(STORE_PROJECTS).delete(projectId);
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error || new Error('Failed to delete project from IndexedDB.'));
-    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Failed to delete project from IndexedDB.'));
   });
 }
 
@@ -442,14 +569,10 @@ export async function loadGlobalSettings(): Promise<GlobalSettings> {
     const tx = db.transaction(STORE_SETTINGS, 'readonly');
     const req = tx.objectStore(STORE_SETTINGS).get(SETTINGS_KEY);
     req.onsuccess = () => {
-      db.close();
       const raw = req.result as { id: string; value?: Partial<GlobalSettings> } | undefined;
       resolve(mergeGlobalSettings(raw?.value));
     };
-    req.onerror = () => {
-      db.close();
-      reject(req.error || new Error('Failed to load settings from IndexedDB.'));
-    };
+    req.onerror = () => reject(req.error || new Error('Failed to load settings from IndexedDB.'));
   });
 }
 
@@ -458,14 +581,8 @@ export async function saveGlobalSettings(settings: GlobalSettings): Promise<void
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_SETTINGS, 'readwrite');
     tx.objectStore(STORE_SETTINGS).put({ id: SETTINGS_KEY, value: settings });
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error || new Error('Failed to save settings to IndexedDB.'));
-    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Failed to save settings to IndexedDB.'));
   });
 }
 
@@ -482,14 +599,8 @@ export async function replaceAllBackupData(payload: BackupPayload): Promise<void
       id: SETTINGS_KEY,
       value: mergeGlobalSettings(payload.settings),
     });
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error || new Error('Failed to import backup into IndexedDB.'));
-    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Failed to import backup into IndexedDB.'));
   });
 }
 
@@ -499,14 +610,8 @@ export async function clearAllIndexedDbData(): Promise<void> {
     const tx = db.transaction([STORE_PROJECTS, STORE_SETTINGS], 'readwrite');
     tx.objectStore(STORE_PROJECTS).clear();
     tx.objectStore(STORE_SETTINGS).put({ id: SETTINGS_KEY, value: DEFAULT_GLOBAL_SETTINGS });
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error || new Error('Failed to reset IndexedDB storage.'));
-    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Failed to reset IndexedDB storage.'));
   });
 }
 
@@ -530,19 +635,66 @@ export async function estimateStorageFootprint(
 }
 
 export function validateBackupPayload(raw: unknown): { valid: true; data: BackupPayload } | { valid: false; error: string } {
-  if (!raw || typeof raw !== 'object') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { valid: false, error: 'Backup file must be a valid JSON object.' };
   }
   const obj = raw as Record<string, unknown>;
   if (obj.app !== 'YuzuCode' || !Array.isArray(obj.projects)) {
     return { valid: false, error: 'Invalid YuzuCode backup format: missing app identifier or projects array.' };
   }
+  if (obj.projects.length > 200) {
+    return { valid: false, error: 'Backup contains too many projects (maximum 200).' };
+  }
   for (const p of obj.projects) {
-    if (!p || typeof p !== 'object' || typeof (p as ProjectData).id !== 'string' || typeof (p as ProjectData).name !== 'string') {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) {
       return { valid: false, error: 'Backup contains malformed project entries.' };
     }
+    const proj = p as Record<string, unknown>;
+    if (
+      typeof proj.id !== 'string' ||
+      !proj.id.trim() ||
+      typeof proj.name !== 'string' ||
+      !Array.isArray(proj.files)
+    ) {
+      return { valid: false, error: 'Backup project entries must include valid id, name, and files array.' };
+    }
+    for (const f of proj.files) {
+      if (
+        !f ||
+        typeof f !== 'object' ||
+        Array.isArray(f) ||
+        typeof (f as Record<string, unknown>).id !== 'string' ||
+        typeof (f as Record<string, unknown>).name !== 'string' ||
+        typeof (f as Record<string, unknown>).content !== 'string'
+      ) {
+        return { valid: false, error: `Project "${proj.name}" contains malformed file entries.` };
+      }
+    }
+    if (
+      proj.workspace !== undefined &&
+      (!proj.workspace ||
+        typeof proj.workspace !== 'object' ||
+        Array.isArray(proj.workspace) ||
+        !Array.isArray((proj.workspace as Record<string, unknown>).panels) ||
+        typeof (proj.workspace as Record<string, unknown>).widgets !== 'object' ||
+        (proj.workspace as Record<string, unknown>).widgets === null)
+    ) {
+      return { valid: false, error: `Project "${proj.name}" contains an invalid workspace layout.` };
+    }
+    if (
+      proj.compiler !== undefined &&
+      (!proj.compiler || typeof proj.compiler !== 'object' || Array.isArray(proj.compiler))
+    ) {
+      return { valid: false, error: `Project "${proj.name}" contains invalid compiler settings.` };
+    }
+    if (proj.testCases !== undefined && !Array.isArray(proj.testCases)) {
+      return { valid: false, error: `Project "${proj.name}" contains invalid testCases.` };
+    }
   }
-  const settingsObj = obj.settings && typeof obj.settings === 'object' ? (obj.settings as Partial<GlobalSettings>) : {};
+  const settingsObj =
+    obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings)
+      ? (obj.settings as Partial<GlobalSettings>)
+      : {};
   const sanitizedProjects = (obj.projects as ProjectData[]).map((p) => ({
     ...p,
     workspace: migrateWorkspaceToFineGrid(p.workspace),

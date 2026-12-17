@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addPanelTiled,
+  bundleCppSourceForExecution,
   computeOutputDiff,
   dockNewWidgetIntoTarget,
   dockWidgetsIntoTarget,
@@ -150,10 +151,15 @@ test('findNextGridPosition and resolveGridCollisions avoid overlaps', () => {
   assert.equal(p2.row, 4);
 });
 
-test('evaluateMathExpression evaluates arithmetic and precedence safely', () => {
+test('evaluateMathExpression evaluates arithmetic, scientific notation, bitwise &|, and precedence safely', () => {
   assert.deepEqual(evaluateMathExpression('2 + 3 * 4^2'), { ok: true, value: 50 });
+  assert.deepEqual(evaluateMathExpression('1e-5 * 100000'), { ok: true, value: 1 });
+  assert.deepEqual(evaluateMathExpression('2.5E+3 + 1'), { ok: true, value: 2501 });
+  assert.deepEqual(evaluateMathExpression('(6 & 3) | 4'), { ok: true, value: 6 });
   const divZero = evaluateMathExpression('10 / 0');
   assert.equal(divZero.ok, false);
+  const badExp = evaluateMathExpression('1e-');
+  assert.equal(badExp.ok, false);
 });
 
 test('fuzzyMatchScore ranks exact prefix higher than subsequence', () => {
@@ -375,4 +381,55 @@ test('24-column fine grid supports wide widget resize range down to 1x1 and up t
   assert.equal(tall.find((p) => p.id === 'p1')!.rowSpan, 40);
 });
 
+test('formatCppCode preserves raw string literals and ignores braces in inline block comments', () => {
+  const src = `class Outer {
+class Inner {
+public:
+int run() { /* { fake brace */
+std::string s = R"raw(
+  { preserved raw }
+)raw";
+return 0;
+}
+};
+};`;
+  const formatted = formatCppCode(src, 4);
+  assert.equal(
+    formatted,
+    `class Outer {
+    class Inner {
+    public:
+        int run() { /* { fake brace */
+            std::string s = R"raw(
+  { preserved raw }
+)raw";
+            return 0;
+        }
+    };
+};
+`
+  );
+});
 
+test('bundleCppSourceForExecution expands local headers once, prevents cycles, and injects -D macros', () => {
+  const files = [
+    {
+      name: 'main.cpp',
+      content: `#include "include/math.h"\n#include "include/math.h"\nint main() { return add(1, 2); }`,
+    },
+    {
+      name: 'include/math.h',
+      content: `#pragma once\n#include "cycle.h"\nint add(int a, int b) { return a + b; }`,
+    },
+    {
+      name: 'include/cycle.h',
+      content: `#include "math.h"\n// cycle guard`,
+    },
+  ];
+  const bundled = bundleCppSourceForExecution(files[0], files, '-O2 -DLOCAL -DMAX_N=100');
+  assert.deepEqual(bundled.includedFiles, ['include/math.h', 'include/cycle.h']);
+  assert.ok(bundled.code.startsWith('#define LOCAL 1\n#define MAX_N 100\n'));
+  assert.ok(bundled.code.includes('int add(int a, int b)'));
+  assert.equal(bundled.code.match(/int add\(int a, int b\)/g)?.length, 1);
+  assert.ok(!bundled.code.includes('#pragma once'));
+});

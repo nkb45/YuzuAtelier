@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Bot,
@@ -1360,6 +1360,7 @@ interface GitStatusPayload {
 }
 
 export function GitClientWidget({ ctx }: { ctx: IdeActionsContext }) {
+  const { user, openAuthModal } = useAuth();
   const [status, setStatus] = useState<GitStatusPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [commitMsg, setCommitMsg] = useState('');
@@ -1367,22 +1368,47 @@ export function GitClientWidget({ ctx }: { ctx: IdeActionsContext }) {
   const [selectedDiff, setSelectedDiff] = useState<{ path: string; diff: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const syncPayload = useCallback(
-    () => ({
-      projectId: ctx.project.id,
-      files: ctx.project.files.map((f) => ({ name: f.name, content: f.content })),
-    }),
-    [ctx.project.id, ctx.project.files]
-  );
+  const latestSnapshotRef = useRef({
+    projectId: ctx.project.id,
+    files: ctx.project.files,
+  });
+  latestSnapshotRef.current = {
+    projectId: ctx.project.id,
+    files: ctx.project.files,
+  };
+
+  const getSyncPayload = useCallback(() => {
+    const snap = latestSnapshotRef.current;
+    return {
+      projectId: snap.projectId,
+      files: snap.files.map((f) => ({ name: f.name, content: f.content })),
+    };
+  }, []);
+
+  const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    if (!user || !user.emailVerified) {
+      throw new Error('Sign in with a verified email account to use the Git sandbox.');
+    }
+    const token = await user.getIdToken();
+    return {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    };
+  }, [user]);
 
   const refreshGit = useCallback(async () => {
+    if (!user || !user.emailVerified) {
+      setStatus(null);
+      return;
+    }
     setLoading(true);
     setErrorMsg('');
     try {
+      const headers = await getAuthHeaders();
       const res = await fetch('/api/git/sync-status', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(syncPayload()),
+        headers,
+        body: JSON.stringify(getSyncPayload()),
       });
       const data = (await res.json()) as GitStatusPayload & { message?: string };
       if (!res.ok) throw new Error(data.message || 'Git sync failed');
@@ -1392,20 +1418,33 @@ export function GitClientWidget({ ctx }: { ctx: IdeActionsContext }) {
     } finally {
       setLoading(false);
     }
-  }, [syncPayload]);
+  }, [getAuthHeaders, getSyncPayload, user]);
 
   useEffect(() => {
+    setStatus(null);
+    setSelectedDiff(null);
+    if (!user?.uid || !user.emailVerified) return;
     void refreshGit();
-  }, [ctx.project.id, ctx.project.files.length, refreshGit]);
+  }, [ctx.project.id, ctx.project.files.length, user?.uid, user?.emailVerified, refreshGit]);
+
+  useEffect(() => {
+    if (!user?.uid || !user.emailVerified) return;
+    const onSaved = () => {
+      void refreshGit();
+    };
+    window.addEventListener('yuzu-project-saved', onSaved);
+    return () => window.removeEventListener('yuzu-project-saved', onSaved);
+  }, [refreshGit, user?.uid, user?.emailVerified]);
 
   const callGitAction = async (endpoint: string, extra: Record<string, unknown> = {}) => {
     setLoading(true);
     setErrorMsg('');
     try {
+      const headers = await getAuthHeaders();
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...syncPayload(), ...extra }),
+        headers,
+        body: JSON.stringify({ ...getSyncPayload(), ...extra }),
       });
       const data = (await res.json()) as GitStatusPayload & {
         message?: string;
@@ -1443,10 +1482,11 @@ export function GitClientWidget({ ctx }: { ctx: IdeActionsContext }) {
 
   const inspectFileDiff = async (filePath: string, staged: boolean) => {
     try {
+      const headers = await getAuthHeaders();
       const res = await fetch('/api/git/diff', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: ctx.project.id, filePath, staged }),
+        headers,
+        body: JSON.stringify({ projectId: latestSnapshotRef.current.projectId, filePath, staged }),
       });
       const data = (await res.json()) as { filePath?: string; diff?: string; message?: string };
       if (!res.ok) throw new Error(data.message || 'Diff failed');
@@ -1455,6 +1495,22 @@ export function GitClientWidget({ ctx }: { ctx: IdeActionsContext }) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to inspect diff.');
     }
   };
+
+  if (!user || !user.emailVerified) {
+    return (
+      <EmptyState
+        icon={<Lock className="w-5 h-5" />}
+        title={user ? 'Email Verification Required' : 'Sign In Required'}
+        description="Per-project Git sandboxes are isolated per verified account."
+        action={
+          <Button variant="primary" onClick={() => openAuthModal(user ? 'verify' : 'signin')}>
+            <LogIn className="w-3.5 h-3.5" />
+            {user ? 'Verify Email' : 'Sign In'}
+          </Button>
+        }
+      />
+    );
+  }
 
   if (!status && loading) {
     return <LoadingIndicator label="Checking Git repository..." />;
