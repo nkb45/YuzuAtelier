@@ -92,6 +92,7 @@ export interface IdeTopBarProps {
   onOpenThemeStore: () => void;
   onOpenProfile?: () => void;
   onOpenCreators?: () => void;
+  onOpenAiAdmin?: () => void;
   onOpenCommandPalette: () => void;
   onExportProjectJson: () => void;
   onExportBackupJson: () => void;
@@ -126,6 +127,7 @@ export function IdeTopBar({
   onOpenThemeStore,
   onOpenProfile,
   onOpenCreators,
+  onOpenAiAdmin,
   onOpenCommandPalette,
   onExportProjectJson,
   onExportBackupJson,
@@ -377,6 +379,7 @@ export function IdeTopBar({
           onOpenProfile={onOpenProfile}
           onOpenCreators={onOpenCreators}
           onOpenThemeStore={onOpenThemeStore}
+          onOpenAiAdmin={onOpenAiAdmin}
           onNotice={onNotice}
         />
 

@@ -42,6 +42,9 @@ const ThemeStoreView = lazy(() =>
 const PublicProfileModal = lazy(() =>
   import('./components/PublicProfileModal').then((m) => ({ default: m.PublicProfileModal }))
 );
+const AiAdminModal = lazy(() =>
+  import('./components/AiAdminModal').then((m) => ({ default: m.AiAdminModal }))
+);
 
 function FullScreenFallback() {
   return (
@@ -176,7 +179,14 @@ export default function App() {
   const [showGlobalSettings, setShowGlobalSettings] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showSampleImport, setShowSampleImport] = useState(false);
+  const [showAiAdminModal, setShowAiAdminModal] = useState(false);
   const [previewTheme, setPreviewTheme] = useState<ThemeDefinition | null>(null);
+
+  useEffect(() => {
+    const onOpenAiAdmin = () => setShowAiAdminModal(true);
+    window.addEventListener('yuzu-open-ai-admin', onOpenAiAdmin);
+    return () => window.removeEventListener('yuzu-open-ai-admin', onOpenAiAdmin);
+  }, []);
 
   const [settingsPanelWidgetId, setSettingsPanelWidgetId] = useState<string | null>(null);
   const [showWidgetSettingsPanel, setShowWidgetSettingsPanel] = useState(false);
@@ -3163,6 +3173,7 @@ export default function App() {
             onOpenSettings={() => setShowGlobalSettings(true)}
             onOpenProfile={openMyProfile}
             onOpenCreators={openCreatorsDirectory}
+            onOpenAiAdmin={() => setShowAiAdminModal(true)}
             onNotice={showNotice}
             cloudSyncState={cloudSyncState}
             lastCloudSyncedAt={lastCloudSyncedAt}
@@ -3205,6 +3216,7 @@ export default function App() {
             onOpenThemeStore={() => setShowThemeStore(true)}
             onOpenProfile={openMyProfile}
             onOpenCreators={openCreatorsDirectory}
+            onOpenAiAdmin={() => setShowAiAdminModal(true)}
             onOpenCommandPalette={() => setShowCommandPalette(true)}
             onExportProjectJson={() => handleExportProjectJson(activeProject.id)}
             onExportBackupJson={handleExportBackup}
@@ -3768,6 +3780,17 @@ export default function App() {
             }}
             onOpenThemeStore={() => setShowThemeStore(true)}
             onNotice={showNotice}
+          />
+        </Suspense>
+      )}
+
+      {showAiAdminModal && (
+        <Suspense fallback={null}>
+          <AiAdminModal
+            open={showAiAdminModal}
+            onClose={() => setShowAiAdminModal(false)}
+            onNotice={showNotice}
+            onUpdated={() => window.dispatchEvent(new Event('yuzu-ai-access-updated'))}
           />
         </Suspense>
       )}

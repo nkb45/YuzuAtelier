@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ChevronDown, Cloud, CloudOff, Globe, LogIn, LogOut, Palette, RefreshCw, User as UserIcon, Users, WifiOff } from 'lucide-react';
+import { AlertCircle, ChevronDown, Cloud, CloudOff, Globe, LogIn, LogOut, Palette, RefreshCw, ShieldCheck, Users, WifiOff } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { fetchPublicProfileByUid } from '../services/publicProfileService';
+import type { PublicProfile } from '../types';
+import { isBootstrappedAdminEmail } from '../utils/aiAccessUtils';
 
 export type CloudSyncState = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
@@ -12,6 +15,7 @@ interface AccountMenuProps {
   onOpenProfile?: () => void;
   onOpenCreators?: () => void;
   onOpenThemeStore?: () => void;
+  onOpenAiAdmin?: () => void;
   onNotice?: (kind: 'ok' | 'err', text: string) => void;
 }
 
@@ -23,11 +27,52 @@ export function AccountMenu({
   onOpenProfile,
   onOpenCreators,
   onOpenThemeStore,
+  onOpenAiAdmin,
   onNotice,
 }: AccountMenuProps) {
   const { user, authReady, openAuthModal, signOut } = useAuth();
   const [open, setOpen] = useState(false);
+  const [profileOverride, setProfileOverride] = useState<{
+    displayName?: string;
+    photoURL?: string;
+  } | null>(null);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+    if (!user?.uid) {
+      setProfileOverride(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchPublicProfileByUid(user.uid)
+      .then((profile) => {
+        if (cancelled || !profile) return;
+        setProfileOverride({
+          displayName: profile.displayName,
+          photoURL: profile.photoURL,
+        });
+      })
+      .catch(() => {
+        // Fallback silently to Firebase Auth user photo/name
+      });
+
+    const onProfileUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<PublicProfile>).detail;
+      if (!detail || detail.uid !== user.uid) return;
+      setAvatarFailed(false);
+      setProfileOverride({
+        displayName: detail.displayName,
+        photoURL: detail.photoURL || '',
+      });
+    };
+    window.addEventListener('yuzu-public-profile-updated', onProfileUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('yuzu-public-profile-updated', onProfileUpdated);
+    };
+  }, [user?.uid]);
 
   useEffect(() => {
     if (!open) return;
@@ -86,8 +131,19 @@ export function AccountMenu({
     );
   }
 
-  const displayName = user.displayName || user.email?.split('@')[0] || 'Creator';
+  const displayName =
+    profileOverride?.displayName ||
+    user.displayName ||
+    user.email?.split('@')[0] ||
+    'Creator';
+  const avatarUrl =
+    profileOverride && profileOverride.photoURL !== undefined
+      ? profileOverride.photoURL || undefined
+      : user.photoURL || undefined;
+  const showAvatarImg = Boolean(avatarUrl && !avatarFailed);
+  const initials = displayName.trim().slice(0, 2).toUpperCase() || 'YZ';
   const unverified = !user.emailVerified;
+  const isAiAdmin = Boolean(user.emailVerified && isBootstrappedAdminEmail(user.email));
 
   const syncSummary = unverified
     ? 'Verify email to enable cloud sync'
@@ -109,7 +165,7 @@ export function AccountMenu({
         aria-expanded={open}
         aria-label={`Account menu (${displayName})`}
         title={syncSummary}
-        className="px-2 py-1 border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+        className="pl-1.5 pr-2 py-1 border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
         style={{
           backgroundColor: 'var(--yuzu-surface)',
           borderColor: open
@@ -122,15 +178,26 @@ export function AccountMenu({
           color: 'var(--yuzu-text)',
         }}
       >
-        {user.photoURL ? (
+        {showAvatarImg ? (
           <img
-            src={user.photoURL}
+            src={avatarUrl}
             alt={displayName}
             referrerPolicy="no-referrer"
-            className="w-4 h-4 rounded-full object-cover shrink-0"
+            onError={() => setAvatarFailed(true)}
+            className="w-5 h-5 object-cover shrink-0 border rounded-full"
+            style={{ borderColor: 'var(--yuzu-hairline)' }}
           />
         ) : (
-          <UserIcon className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+          <span
+            className="w-5 h-5 shrink-0 flex items-center justify-center text-[10px] font-display font-bold rounded-full"
+            style={{
+              backgroundColor: 'var(--yuzu-accent-soft)',
+              color: 'var(--yuzu-accent)',
+            }}
+            aria-hidden="true"
+          >
+            {initials}
+          </span>
         )}
         <span className={`${compact ? 'hidden lg:inline' : 'hidden sm:inline'} max-w-[110px] truncate`}>
           {displayName}
@@ -158,12 +225,37 @@ export function AccountMenu({
           }}
         >
           <div className="px-3 py-2.5 border-b" style={{ borderColor: 'var(--yuzu-hairline)' }}>
-            <div className="font-semibold truncate">{displayName}</div>
-            {user.email && (
-              <div className="text-[11px] truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
-                {user.email}
+            <div className="flex items-center gap-2.5">
+              {showAvatarImg ? (
+                <img
+                  src={avatarUrl}
+                  alt={displayName}
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarFailed(true)}
+                  className="w-8 h-8 object-cover shrink-0 border rounded-full"
+                  style={{ borderColor: 'var(--yuzu-hairline)' }}
+                />
+              ) : (
+                <span
+                  className="w-8 h-8 shrink-0 flex items-center justify-center text-xs font-display font-bold rounded-full"
+                  style={{
+                    backgroundColor: 'var(--yuzu-accent-soft)',
+                    color: 'var(--yuzu-accent)',
+                  }}
+                  aria-hidden="true"
+                >
+                  {initials}
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold truncate">{displayName}</div>
+                {user.email && (
+                  <div className="text-[11px] truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
+                    {user.email}
+                  </div>
+                )}
               </div>
-            )}
+            </div>
             <div
               className="mt-1.5 flex items-center gap-1.5 text-[11px]"
               style={{
@@ -272,6 +364,24 @@ export function AccountMenu({
               >
                 <Palette className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
                 <span>Theme Store & Publish</span>
+              </button>
+            )}
+
+            {isAiAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  if (onOpenAiAdmin) {
+                    onOpenAiAdmin();
+                  } else {
+                    window.dispatchEvent(new Event('yuzu-open-ai-admin'));
+                  }
+                }}
+                className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                <span>AI Access Admin</span>
               </button>
             )}
 

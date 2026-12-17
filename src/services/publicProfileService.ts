@@ -3,7 +3,10 @@ import {
   collection,
   deleteField,
   doc,
+  DocumentReference,
+  DocumentSnapshot,
   getDoc,
+  getDocFromCache,
   getDocs,
   limit,
   query,
@@ -13,13 +16,50 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  db,
+  handleFirestoreError,
+  OperationType,
+} from '../firebase';
 import { CppStandard, PublicProfile, PublicProfileDraft } from '../types';
 import {
   isValidUidFormat,
   normalizeProfileHandle,
   validatePublicProfileDraft,
 } from '../utils/publicProfileUtils';
+
+const profileCache = new Map<string, PublicProfile | null>();
+const inFlightProfileReads = new Map<string, Promise<PublicProfile | null>>();
+
+function isOfflineOrUnavailableError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = 'code' in err ? String((err as { code?: unknown }).code) : '';
+  const message =
+    err instanceof Error ? err.message : 'message' in err ? String((err as { message?: unknown }).message) : '';
+  const lower = message.toLowerCase();
+  return (
+    code === 'unavailable' ||
+    code === 'firestore/unavailable' ||
+    lower.includes('client is offline') ||
+    lower.includes('failed to get document') ||
+    lower.includes('network error')
+  );
+}
+
+async function getDocWithCacheFallback(docRef: DocumentReference): Promise<DocumentSnapshot> {
+  try {
+    return await getDoc(docRef);
+  } catch (err) {
+    if (isOfflineOrUnavailableError(err)) {
+      try {
+        return await getDocFromCache(docRef);
+      } catch {
+        throw err;
+      }
+    }
+    throw err;
+  }
+}
 
 function timestampToIso(val: unknown): string | undefined {
   if (val instanceof Timestamp) {
@@ -61,17 +101,40 @@ function mapDocToPublicProfile(data: Record<string, unknown>, docId: string): Pu
   };
 }
 
-export async function fetchPublicProfileByUid(uid: string): Promise<PublicProfile | null> {
+export async function fetchPublicProfileByUid(
+  uid: string,
+  options?: { forceRefresh?: boolean }
+): Promise<PublicProfile | null> {
   const cleanUid = uid.trim();
   if (!isValidUidFormat(cleanUid)) return null;
-  const path = `publicProfiles/${cleanUid}`;
-  try {
-    const snap = await getDoc(doc(db, 'publicProfiles', cleanUid));
-    if (!snap.exists()) return null;
-    return mapDocToPublicProfile(snap.data() as Record<string, unknown>, snap.id);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+
+  if (!options?.forceRefresh && profileCache.has(cleanUid)) {
+    return profileCache.get(cleanUid) ?? null;
   }
+
+  const existingInFlight = inFlightProfileReads.get(cleanUid);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
+
+  const path = `publicProfiles/${cleanUid}`;
+  const promise = (async () => {
+    try {
+      const snap = await getDocWithCacheFallback(doc(db, 'publicProfiles', cleanUid));
+      const mapped = snap.exists()
+        ? mapDocToPublicProfile(snap.data() as Record<string, unknown>, snap.id)
+        : null;
+      profileCache.set(cleanUid, mapped);
+      return mapped;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, path);
+    } finally {
+      inFlightProfileReads.delete(cleanUid);
+    }
+  })();
+
+  inFlightProfileReads.set(cleanUid, promise);
+  return promise;
 }
 
 export async function fetchPublicProfileByQuery(handleOrUid: string): Promise<PublicProfile | null> {
@@ -92,7 +155,10 @@ export async function fetchPublicProfileByQuery(handleOrUid: string): Promise<Pu
       if (!snap.empty) {
         const first = snap.docs[0];
         const mapped = mapDocToPublicProfile(first.data() as Record<string, unknown>, first.id);
-        if (mapped) return mapped;
+        if (mapped) {
+          profileCache.set(mapped.uid, mapped);
+          return mapped;
+        }
       }
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, path);
@@ -100,7 +166,7 @@ export async function fetchPublicProfileByQuery(handleOrUid: string): Promise<Pu
   }
 
   if (isValidUidFormat(trimmed.replace(/^@+/, ''))) {
-    return fetchPublicProfileByUid(trimmed.replace(/^@+/, ''));
+    return fetchPublicProfileByUid(trimmed.replace(/^@+/, ''), { forceRefresh: true });
   }
 
   return null;
@@ -119,6 +185,7 @@ export async function fetchPublicProfilesDirectory(): Promise<PublicProfile[]> {
     snap.forEach((docSnap) => {
       const mapped = mapDocToPublicProfile(docSnap.data() as Record<string, unknown>, docSnap.id);
       if (mapped && mapped.isPublic) {
+        profileCache.set(mapped.uid, mapped);
         list.push(mapped);
       }
     });
@@ -131,10 +198,15 @@ export async function fetchPublicProfilesDirectory(): Promise<PublicProfile[]> {
 
 export async function saveMyPublicProfile(
   user: User,
-  rawDraft: PublicProfileDraft
+  rawDraft: PublicProfileDraft,
+  knownExists?: boolean
 ): Promise<PublicProfile> {
   if (!user.emailVerified) {
     throw new Error('Please verify your email address before saving a public profile.');
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('You appear to be offline. Please check your internet connection and try again.');
   }
 
   const validation = validatePublicProfileDraft(rawDraft);
@@ -168,10 +240,15 @@ export async function saveMyPublicProfile(
   const docRef = doc(db, 'publicProfiles', user.uid);
 
   try {
-    const existingSnap = await getDoc(docRef);
-    const photoValue = clean.photoURL ?? (user.photoURL ? user.photoURL.trim().slice(0, 500) : '');
+    let docExists = knownExists;
+    if (typeof docExists !== 'boolean') {
+      const existingSnap = await getDocWithCacheFallback(docRef);
+      docExists = existingSnap.exists();
+    }
 
-    if (existingSnap.exists()) {
+    const photoValue = (clean.photoURL ?? (user.photoURL ? user.photoURL.trim() : '')).slice(0, 500);
+
+    if (docExists) {
       await updateDoc(docRef, {
         handle: clean.handle,
         displayName: clean.displayName,
@@ -205,20 +282,34 @@ export async function saveMyPublicProfile(
       });
     }
 
-    if (clean.displayName && clean.displayName !== (user.displayName || '').trim()) {
-      await updateProfile(user, { displayName: clean.displayName }).catch(() => undefined);
+    const nextAuthName = clean.displayName;
+    const currentAuthName = (user.displayName || '').trim();
+    const currentAuthPhoto = (user.photoURL || '').trim();
+    if (nextAuthName !== currentAuthName || photoValue !== currentAuthPhoto) {
+      await updateProfile(user, {
+        displayName: nextAuthName,
+        photoURL: photoValue || '',
+      }).catch(() => undefined);
     }
 
-    const refreshed = await getDoc(docRef);
+    const todayIso = new Date().toISOString().slice(0, 10);
     const mapped = mapDocToPublicProfile(
-      (refreshed.data() || {
+      {
         uid: user.uid,
         ...clean,
-      }) as Record<string, unknown>,
+        ...(photoValue ? { photoURL: photoValue } : {}),
+        updatedAt: todayIso,
+      } as Record<string, unknown>,
       user.uid
     );
+
     if (!mapped) {
-      throw new Error('Saved profile could not be read back.');
+      throw new Error('Saved profile could not be constructed.');
+    }
+
+    profileCache.set(user.uid, mapped);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('yuzu-public-profile-updated', { detail: mapped }));
     }
     return mapped;
   } catch (error) {

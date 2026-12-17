@@ -20,5 +20,7 @@
 8. **Non-Atomic Like Inflation**: Updating `likeCount: 999` on `/publishedThemes/theme_1` without a matching batch write to `likes/{uid}`.
 9. **Double-Like Bypass**: Creating `/publishedThemes/theme_1/likes/victim_uid` as `attacker_uid` or incrementing `likeCount` when like doc already exists.
 10. **Timestamp Forgery**: Creating `/publicProfiles/attacker_uid`, `/publishedThemes/theme_4`, or `/users/uid/projects/p1` with backdated `createdAt` (`!= request.time`).
-11. **Resource Exhaustion / ID Poisoning**: Creating `/publicProfiles/` with a 500-char ID or 10KB `bio` string, or writing `/users/uid/sync/arbitrary_doc`.
-12. **Unscoped List Scraping**: Listing `/publicProfiles` without filtering `isPublic == true`, or deleting `/publicProfiles/victim_uid` / `/publishedThemes/theme_1` while signed in as a different user.
+11. **Unscoped List Scraping**: Listing `/publicProfiles` without filtering `isPublic == true`, or deleting `/publicProfiles/victim_uid` / `/publishedThemes/theme_1` while signed in as a different user.
+12. **Admin-Only AI Governance**: `/aiAccessConfig/global`, `/aiAllowedUsers/{entryId}`, and `/aiAccessRequests/{userId}` can only be modified by verified bootstrapped admins (`nqbcoder@gmail.com`, `nkbwindow@outlook.jp` with `email_verified == true`), except verified users may create/update their own `pending` request under `/aiAccessRequests/{request.auth.uid}` with their verified email. Non-admins cannot list `/aiAllowedUsers` or `/aiAccessRequests`, nor read other users' allowlist entries or access requests.
+13. **AI Admin Escalation Rejection**: Any attempt by a non-admin or unverified-email account to write `/aiAccessConfig/global`, approve `/aiAccessRequests/{uid}`, or insert themselves into `/aiAllowedUsers/{entryId}` must return `PERMISSION_DENIED`.
+

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Code2,
@@ -97,15 +97,20 @@ function makeInitialDraft(user: User | null, existing: PublicProfile | null): Pu
 
 function formatErrorMessage(err: unknown, fallback: string): string {
   if (!(err instanceof Error) || !err.message) return fallback;
-  if (err.message.startsWith('{')) {
+  let msg = err.message;
+  if (msg.startsWith('{')) {
     try {
-      const parsed = JSON.parse(err.message) as { error?: string };
-      if (parsed.error) return parsed.error;
+      const parsed = JSON.parse(msg) as { error?: string };
+      if (parsed.error) msg = parsed.error;
     } catch {
       // fall through
     }
   }
-  return err.message;
+  const lower = msg.toLowerCase();
+  if (lower.includes('client is offline') || lower.includes('failed to get document')) {
+    return 'Firestoreへ接続できませんでした（オフライン、またはプロキシ等で通信が遮断されている可能性があります）。ページを再読み込みして再試行してください。';
+  }
+  return msg;
 }
 
 export function PublicProfileModal({
@@ -161,7 +166,16 @@ export function PublicProfileModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  // Load requested creator profile
+  const loadedQueryRef = useRef<string | null>(null);
+
+  // Reset loaded cache when modal closes or target changes explicitly
+  useEffect(() => {
+    if (!open) {
+      loadedQueryRef.current = null;
+    }
+  }, [open]);
+
+  // Load requested creator profile (skip redundant fetches when toggling between profile and edit tabs)
   useEffect(() => {
     if (!open) return;
     if (tab === 'directory') return;
@@ -173,18 +187,23 @@ export function PublicProfileModal({
       return;
     }
 
+    if (loadedQueryRef.current === queryToLoad) {
+      return;
+    }
+
     let cancelled = false;
     setLoadingProfile(true);
     setProfileError('');
 
     const loader =
       user && queryToLoad === user.uid
-        ? fetchPublicProfileByUid(user.uid)
+        ? fetchPublicProfileByUid(user.uid, { forceRefresh: true })
         : fetchPublicProfileByQuery(queryToLoad);
 
     void loader
       .then((found) => {
         if (cancelled) return;
+        loadedQueryRef.current = queryToLoad;
         setViewedProfile(found);
         if (user && (found?.uid === user.uid || queryToLoad === user.uid)) {
           setDraft(makeInitialDraft(user, found));
@@ -302,7 +321,14 @@ export function PublicProfileModal({
     setSaving(true);
     setSaveError('');
     try {
-      const saved = await saveMyPublicProfile(actor, validation.draft);
+      const knownExists =
+        viewedProfile?.uid === actor.uid
+          ? true
+          : loadedQueryRef.current === actor.uid
+          ? false
+          : undefined;
+      const saved = await saveMyPublicProfile(actor, validation.draft, knownExists);
+      loadedQueryRef.current = saved.uid;
       setViewedProfile(saved);
       setDraft(makeInitialDraft(actor, saved));
       setActiveQuery(saved.uid);

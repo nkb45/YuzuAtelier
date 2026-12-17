@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import dotenv from 'dotenv';
 import express, { NextFunction, Request, Response } from 'express';
@@ -9,6 +10,14 @@ import fs from 'fs';
 import http from 'node:http';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import {
+  buildUidAllowlistDocId,
+  evaluateAiAllowlistAccess,
+  isBootstrappedAdminEmail,
+  parseAdminEmails,
+  parseAllowlistEmails,
+  parseAllowlistUids,
+} from './src/utils/aiAccessUtils';
 import {
   extractAojProblemId,
   extractSamplesFromHtml,
@@ -74,7 +83,33 @@ const AI_GEMMA_RPD_LIMIT = (() => {
   const raw = Number(process.env.AI_GEMMA_RPD_LIMIT);
   return Number.isFinite(raw) && raw >= 1 ? Math.min(100000, Math.floor(raw)) : 500;
 })();
+const AI_GLOBAL_FLASHLITE_RPD_LIMIT = (() => {
+  const raw = Number(process.env.AI_GLOBAL_FLASHLITE_RPD_LIMIT);
+  return Number.isFinite(raw) && raw >= 1 ? Math.min(1000000, Math.floor(raw)) : null;
+})();
+const AI_GLOBAL_GEMMA_RPD_LIMIT = (() => {
+  const raw = Number(process.env.AI_GLOBAL_GEMMA_RPD_LIMIT);
+  return Number.isFinite(raw) && raw >= 1 ? Math.min(1000000, Math.floor(raw)) : null;
+})();
+const GLOBAL_QUOTA_BUCKET_KEY = '__global__';
 const AI_QUOTA_STORE_PATH = path.resolve('/tmp', 'yuzucode-ai-quota.json');
+
+function getConfiguredAiAllowlist(): {
+  emails: Set<string>;
+  uids: Set<string>;
+  adminEmails: Set<string>;
+  configured: boolean;
+} {
+  const emails = parseAllowlistEmails(process.env.AI_ALLOWED_EMAILS);
+  const uids = parseAllowlistUids(process.env.AI_ALLOWED_UIDS);
+  const adminEmails = parseAdminEmails(process.env.AI_ADMIN_EMAILS);
+  return {
+    emails,
+    uids,
+    adminEmails,
+    configured: emails.size > 0 || uids.size > 0 || adminEmails.size > 0,
+  };
+}
 
 type AiModelTier = 'flashlite' | 'gemma';
 
@@ -86,10 +121,9 @@ function getTierDailyLimit(tier: AiModelTier): number {
   return tier === 'gemma' ? AI_GEMMA_RPD_LIMIT : AI_FLASHLITE_RPD_LIMIT;
 }
 
-function resolveFirebaseProjectId(): string {
-  if (process.env.FIREBASE_PROJECT_ID && process.env.FIREBASE_PROJECT_ID.trim()) {
-    return process.env.FIREBASE_PROJECT_ID.trim();
-  }
+function resolveFirebaseConfig(): { projectId: string; databaseId: string } {
+  const envProjectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
+  const envDatabaseId = (process.env.FIREBASE_DATABASE_ID || '').trim();
   const candidatePaths = [
     path.resolve(__dirname, 'firebase-applet-config.json'),
     path.resolve(__dirname, '..', 'firebase-applet-config.json'),
@@ -98,19 +132,29 @@ function resolveFirebaseProjectId(): string {
   for (const configPath of candidatePaths) {
     try {
       if (fs.existsSync(configPath)) {
-        const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: unknown };
-        if (typeof parsed.projectId === 'string' && parsed.projectId.trim()) {
-          return parsed.projectId.trim();
+        const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as {
+          projectId?: unknown;
+          firestoreDatabaseId?: unknown;
+        };
+        const projectId =
+          envProjectId || (typeof parsed.projectId === 'string' ? parsed.projectId.trim() : '');
+        const databaseId =
+          envDatabaseId ||
+          (typeof parsed.firestoreDatabaseId === 'string' && parsed.firestoreDatabaseId.trim()
+            ? parsed.firestoreDatabaseId.trim()
+            : '(default)');
+        if (projectId) {
+          return { projectId, databaseId };
         }
       }
     } catch {
       // ignore invalid config read
     }
   }
-  return '';
+  return { projectId: envProjectId, databaseId: envDatabaseId || '(default)' };
 }
 
-const FIREBASE_PROJECT_ID = resolveFirebaseProjectId();
+const { projectId: FIREBASE_PROJECT_ID, databaseId: FIREBASE_DATABASE_ID } = resolveFirebaseConfig();
 const firebaseAdminAuth = (() => {
   if (!FIREBASE_PROJECT_ID) return null;
   const app = getAdminApps().length
@@ -118,6 +162,162 @@ const firebaseAdminAuth = (() => {
     : initializeAdminApp({ projectId: FIREBASE_PROJECT_ID });
   return getAdminAuth(app);
 })();
+
+interface LiveAiConfig {
+  aiEnabled: boolean;
+  flashliteDailyLimit: number;
+  gemmaDailyLimit: number;
+  globalFlashliteDailyLimit: number | null;
+  globalGemmaDailyLimit: number | null;
+}
+
+const AI_CACHE_TTL_MS = 15_000;
+let cachedLiveConfig: { fetchedAt: number; value: LiveAiConfig } | null = null;
+const cachedFirestoreAllowlistUsers = new Map<string, { fetchedAt: number; allowed: boolean }>();
+
+function clearAiAccessCaches(): void {
+  cachedLiveConfig = null;
+  cachedFirestoreAllowlistUsers.clear();
+}
+
+function defaultLiveAiConfig(): LiveAiConfig {
+  return {
+    aiEnabled: true,
+    flashliteDailyLimit: AI_FLASHLITE_RPD_LIMIT,
+    gemmaDailyLimit: AI_GEMMA_RPD_LIMIT,
+    globalFlashliteDailyLimit: AI_GLOBAL_FLASHLITE_RPD_LIMIT,
+    globalGemmaDailyLimit: AI_GLOBAL_GEMMA_RPD_LIMIT,
+  };
+}
+
+function parseFirestoreScalarField(field: unknown): unknown {
+  if (!field || typeof field !== 'object') return undefined;
+  const f = field as Record<string, unknown>;
+  if ('booleanValue' in f) return Boolean(f.booleanValue);
+  if ('stringValue' in f) return String(f.stringValue);
+  if ('integerValue' in f) {
+    const n = Number(f.integerValue);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  if ('doubleValue' in f) {
+    const n = Number(f.doubleValue);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  return undefined;
+}
+
+async function fetchFirestoreDocWithUserToken(
+  collectionPath: string,
+  docId: string,
+  idToken: string
+): Promise<Record<string, unknown> | null> {
+  if (!FIREBASE_PROJECT_ID) return null;
+  const dbId = encodeURIComponent(FIREBASE_DATABASE_ID || '(default)');
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_PROJECT_ID
+  )}/databases/${dbId}/documents/${collectionPath}/${encodeURIComponent(docId)}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      return null;
+    }
+    const json = (await res.json()) as { fields?: Record<string, unknown> };
+    if (!json.fields || typeof json.fields !== 'object') return null;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(json.fields)) {
+      out[k] = parseFirestoreScalarField(v);
+    }
+    return out;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getLiveAiConfig(idToken: string, bypassCache = false): Promise<LiveAiConfig> {
+  if (!bypassCache && cachedLiveConfig && Date.now() - cachedLiveConfig.fetchedAt < AI_CACHE_TTL_MS) {
+    return cachedLiveConfig.value;
+  }
+  const defaults = defaultLiveAiConfig();
+  const docData = await fetchFirestoreDocWithUserToken('aiAccessConfig', 'global', idToken);
+  if (!docData) {
+    cachedLiveConfig = { fetchedAt: Date.now(), value: defaults };
+    return defaults;
+  }
+  const resolved: LiveAiConfig = {
+    aiEnabled: docData.aiEnabled !== false,
+    flashliteDailyLimit:
+      typeof docData.flashliteDailyLimit === 'number' && docData.flashliteDailyLimit >= 1
+        ? Math.min(10000, Math.floor(docData.flashliteDailyLimit))
+        : defaults.flashliteDailyLimit,
+    gemmaDailyLimit:
+      typeof docData.gemmaDailyLimit === 'number' && docData.gemmaDailyLimit >= 1
+        ? Math.min(50000, Math.floor(docData.gemmaDailyLimit))
+        : defaults.gemmaDailyLimit,
+    globalFlashliteDailyLimit:
+      typeof docData.globalFlashliteDailyLimit === 'number'
+        ? docData.globalFlashliteDailyLimit > 0
+          ? Math.min(1000000, Math.floor(docData.globalFlashliteDailyLimit))
+          : null
+        : defaults.globalFlashliteDailyLimit,
+    globalGemmaDailyLimit:
+      typeof docData.globalGemmaDailyLimit === 'number'
+        ? docData.globalGemmaDailyLimit > 0
+          ? Math.min(1000000, Math.floor(docData.globalGemmaDailyLimit))
+          : null
+        : defaults.globalGemmaDailyLimit,
+  };
+  cachedLiveConfig = { fetchedAt: Date.now(), value: resolved };
+  return resolved;
+}
+
+async function checkFirestoreAllowlistEntry(
+  uid: string,
+  email: string | undefined,
+  idToken: string,
+  bypassCache = false
+): Promise<boolean> {
+  const cacheEntry = cachedFirestoreAllowlistUsers.get(uid);
+  if (!bypassCache && cacheEntry && Date.now() - cacheEntry.fetchedAt < AI_CACHE_TTL_MS) {
+    return cacheEntry.allowed;
+  }
+
+  let allowed = false;
+
+  if (email && email.trim()) {
+    const emailHash = crypto.createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
+    const emailDoc = await fetchFirestoreDocWithUserToken('aiAllowedUsers', `email_${emailHash}`, idToken);
+    if (emailDoc && emailDoc.enabled === true) {
+      allowed = true;
+    }
+  }
+
+  if (!allowed) {
+    try {
+      const uidDocId = buildUidAllowlistDocId(uid);
+      const uidDoc = await fetchFirestoreDocWithUserToken('aiAllowedUsers', uidDocId, idToken);
+      if (uidDoc && uidDoc.enabled === true) {
+        allowed = true;
+      }
+    } catch {
+      // ignore invalid uid format
+    }
+  }
+
+  cachedFirestoreAllowlistUsers.set(uid, { fetchedAt: Date.now(), allowed });
+  return allowed;
+}
 
 interface UserAiQuotaBucket {
   dateKey: string;
@@ -141,6 +341,8 @@ interface AuthenticatedAiRequest extends Request {
   aiUser?: {
     uid: string;
     email?: string;
+    isAdmin: boolean;
+    liveConfig: LiveAiConfig;
   };
 }
 
@@ -212,18 +414,20 @@ function getOrResetUserQuotaBucket(uid: string): UserAiQuotaBucket {
   return existing;
 }
 
-function getQuotaSnapshot(uid: string): AiQuotaSnapshot {
+function getQuotaSnapshot(uid: string, config?: LiveAiConfig): AiQuotaSnapshot {
   const bucket = getOrResetUserQuotaBucket(uid);
+  const flashLimit = config?.flashliteDailyLimit ?? getTierDailyLimit('flashlite');
+  const gemmaLimit = config?.gemmaDailyLimit ?? getTierDailyLimit('gemma');
   return {
     flashlite: {
-      limit: AI_FLASHLITE_RPD_LIMIT,
+      limit: flashLimit,
       used: bucket.flashliteUsed,
-      remaining: Math.max(0, AI_FLASHLITE_RPD_LIMIT - bucket.flashliteUsed),
+      remaining: Math.max(0, flashLimit - bucket.flashliteUsed),
     },
     gemma: {
-      limit: AI_GEMMA_RPD_LIMIT,
+      limit: gemmaLimit,
       used: bucket.gemmaUsed,
-      remaining: Math.max(0, AI_GEMMA_RPD_LIMIT - bucket.gemmaUsed),
+      remaining: Math.max(0, gemmaLimit - bucket.gemmaUsed),
     },
     resetAt: getNextUtcMidnightIso(),
   };
@@ -231,13 +435,14 @@ function getQuotaSnapshot(uid: string): AiQuotaSnapshot {
 
 function checkAiRpdPreFlight(
   uid: string,
-  modelId: string
+  modelId: string,
+  config?: LiveAiConfig
 ): { allowed: true; quota: AiQuotaSnapshot } | { allowed: false; errorType: string; message: string; quota: AiQuotaSnapshot } {
   const bucket = getOrResetUserQuotaBucket(uid);
-  const snapshot = getQuotaSnapshot(uid);
+  const snapshot = getQuotaSnapshot(uid, config);
   const tier = resolveAiModelTier(modelId);
   const used = tier === 'gemma' ? bucket.gemmaUsed : bucket.flashliteUsed;
-  const limit = getTierDailyLimit(tier);
+  const limit = tier === 'gemma' ? snapshot.gemma.limit : snapshot.flashlite.limit;
   const tierLabel = tier === 'gemma' ? 'Gemma' : 'Flash-Lite';
 
   if (used >= limit) {
@@ -249,19 +454,39 @@ function checkAiRpdPreFlight(
     };
   }
 
+  const globalLimit =
+    tier === 'gemma'
+      ? config?.globalGemmaDailyLimit ?? AI_GLOBAL_GEMMA_RPD_LIMIT
+      : config?.globalFlashliteDailyLimit ?? AI_GLOBAL_FLASHLITE_RPD_LIMIT;
+  if (globalLimit !== null && globalLimit > 0) {
+    const globalBucket = getOrResetUserQuotaBucket(GLOBAL_QUOTA_BUCKET_KEY);
+    const globalUsed = tier === 'gemma' ? globalBucket.gemmaUsed : globalBucket.flashliteUsed;
+    if (globalUsed >= globalLimit) {
+      return {
+        allowed: false,
+        errorType: 'global_rpd_limit_exceeded',
+        message: `App-wide daily capacity for ${tierLabel} has been reached (${globalLimit} requests/day). Quota resets at ${snapshot.resetAt}.`,
+        quota: snapshot,
+      };
+    }
+  }
+
   return { allowed: true, quota: snapshot };
 }
 
-function recordAiRpdUsage(uid: string, modelId: string): AiQuotaSnapshot {
+function recordAiRpdUsage(uid: string, modelId: string, config?: LiveAiConfig): AiQuotaSnapshot {
   const bucket = getOrResetUserQuotaBucket(uid);
+  const globalBucket = getOrResetUserQuotaBucket(GLOBAL_QUOTA_BUCKET_KEY);
   const tier = resolveAiModelTier(modelId);
   if (tier === 'gemma') {
     bucket.gemmaUsed += 1;
+    globalBucket.gemmaUsed += 1;
   } else {
     bucket.flashliteUsed += 1;
+    globalBucket.flashliteUsed += 1;
   }
   persistAiQuotaStore();
-  return getQuotaSnapshot(uid);
+  return getQuotaSnapshot(uid, config);
 }
 
 loadAiQuotaStore();
@@ -295,16 +520,52 @@ async function requireVerifiedAiUser(req: AuthenticatedAiRequest, res: Response,
 
   try {
     const decoded = await firebaseAdminAuth.verifyIdToken(token);
-    if (!decoded.email_verified) {
+    const signInProvider = decoded.firebase?.sign_in_provider;
+    const isVerifiedNonAnonymous = Boolean(decoded.email_verified) && signInProvider !== 'anonymous';
+    if (!isVerifiedNonAnonymous) {
       res.status(403).json({
         errorType: 'email_not_verified',
         message: 'Please verify your email address before using the AI Assistant.',
       });
       return;
     }
+
+    const userEmail = typeof decoded.email === 'string' ? decoded.email : undefined;
+    const bypassCache = req.query.refresh === '1';
+    const allowlist = getConfiguredAiAllowlist();
+    const isAdmin = isBootstrappedAdminEmail(userEmail, allowlist.adminEmails);
+
+    const liveConfig = await getLiveAiConfig(token, bypassCache);
+
+    if (!isAdmin) {
+      const envCheck = evaluateAiAllowlistAccess({
+        uid: decoded.uid,
+        email: userEmail,
+        emailVerified: true,
+        allowedEmails: allowlist.emails,
+        allowedUids: allowlist.uids,
+      });
+
+      let allowed = envCheck.allowed;
+      if (!allowed) {
+        allowed = await checkFirestoreAllowlistEntry(decoded.uid, userEmail, token, bypassCache);
+      }
+
+      if (!allowed) {
+        res.status(403).json({
+          errorType: 'ai_not_allowlisted',
+          reason: 'not_in_allowlist',
+          message: 'Your account is not on the approved AI user list. You can submit an access request below.',
+        });
+        return;
+      }
+    }
+
     req.aiUser = {
       uid: decoded.uid,
-      email: typeof decoded.email === 'string' ? decoded.email : undefined,
+      email: userEmail,
+      isAdmin,
+      liveConfig,
     };
     next();
   } catch {
@@ -312,6 +573,40 @@ async function requireVerifiedAiUser(req: AuthenticatedAiRequest, res: Response,
       errorType: 'invalid_auth_token',
       message: 'Your sign-in session expired or is invalid. Please sign in again.',
     });
+  }
+}
+
+async function requireAiAdmin(req: AuthenticatedAiRequest, res: Response, next: NextFunction): Promise<void> {
+  if (!firebaseAdminAuth) {
+    res.status(503).json({ errorType: 'auth_not_configured', message: 'Firebase Auth is not configured on the server.' });
+    return;
+  }
+  const authHeader = req.headers.authorization;
+  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) {
+    res.status(401).json({ errorType: 'auth_required', message: 'Authentication required.' });
+    return;
+  }
+  try {
+    const decoded = await firebaseAdminAuth.verifyIdToken(token);
+    const signInProvider = decoded.firebase?.sign_in_provider;
+    const isVerifiedNonAnonymous = Boolean(decoded.email_verified) && signInProvider !== 'anonymous';
+    const userEmail = typeof decoded.email === 'string' ? decoded.email : undefined;
+    const allowlist = getConfiguredAiAllowlist();
+    if (!isVerifiedNonAnonymous || !isBootstrappedAdminEmail(userEmail, allowlist.adminEmails)) {
+      res.status(403).json({ errorType: 'admin_only', message: 'Administrator privileges required.' });
+      return;
+    }
+    const liveConfig = await getLiveAiConfig(token, true);
+    req.aiUser = {
+      uid: decoded.uid,
+      email: userEmail,
+      isAdmin: true,
+      liveConfig,
+    };
+    next();
+  } catch {
+    res.status(401).json({ errorType: 'invalid_auth_token', message: 'Invalid or expired authentication token.' });
   }
 }
 
@@ -908,8 +1203,10 @@ async function createServer() {
   /* ---------------------------------------------------------------- */
 
   app.get('/api/ai/status', (_req: Request, res: Response) => {
+    const allowlist = getConfiguredAiAllowlist();
     res.json({
       configured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()),
+      allowlistConfigured: allowlist.configured,
       model: DEFAULT_AI_MODEL,
       models: Array.from(ALLOWED_AI_MODELS),
       requiresAuth: true,
@@ -922,17 +1219,66 @@ async function createServer() {
 
   app.get('/api/ai/quota', (req, res, next) => void requireVerifiedAiUser(req, res, next), (req: AuthenticatedAiRequest, res: Response) => {
     const uid = req.aiUser?.uid;
-    if (!uid) {
+    if (!uid || !req.aiUser) {
       res.status(401).json({ errorType: 'auth_required', message: 'Authentication required.' });
       return;
     }
-    res.json({ quota: getQuotaSnapshot(uid) });
+    res.json({
+      quota: getQuotaSnapshot(uid, req.aiUser.liveConfig),
+      isAdmin: req.aiUser.isAdmin,
+      aiEnabled: req.aiUser.liveConfig.aiEnabled,
+    });
+  });
+
+  app.get('/api/ai/admin/overview', (req, res, next) => void requireAiAdmin(req, res, next), (req: AuthenticatedAiRequest, res: Response) => {
+    const today = getUtcDateKey();
+    const globalBucket = getOrResetUserQuotaBucket(GLOBAL_QUOTA_BUCKET_KEY);
+    let activeUsersToday = 0;
+    for (const [key, bucket] of aiQuotaStore.entries()) {
+      if (key !== GLOBAL_QUOTA_BUCKET_KEY && bucket.dateKey === today && (bucket.flashliteUsed > 0 || bucket.gemmaUsed > 0)) {
+        activeUsersToday += 1;
+      }
+    }
+    const allowlist = getConfiguredAiAllowlist();
+    const cfg = req.aiUser?.liveConfig ?? defaultLiveAiConfig();
+    res.json({
+      todayKey: today,
+      globalUsed: {
+        flashlite: globalBucket.flashliteUsed,
+        gemma: globalBucket.gemmaUsed,
+      },
+      limits: {
+        flashliteDailyLimit: cfg.flashliteDailyLimit,
+        gemmaDailyLimit: cfg.gemmaDailyLimit,
+        globalFlashliteDailyLimit: cfg.globalFlashliteDailyLimit ?? 0,
+        globalGemmaDailyLimit: cfg.globalGemmaDailyLimit ?? 0,
+        aiEnabled: cfg.aiEnabled,
+      },
+      activeUsersToday,
+      envAllowlistCount: allowlist.emails.size + allowlist.uids.size,
+      envAdminCount: allowlist.adminEmails.size,
+      resetAt: getNextUtcMidnightIso(),
+    });
+  });
+
+  app.post('/api/ai/admin/invalidate-cache', (req, res, next) => void requireAiAdmin(req, res, next), (_req: AuthenticatedAiRequest, res: Response) => {
+    clearAiAccessCaches();
+    res.json({ ok: true });
   });
 
   app.post('/api/ai/assist', (req, res, next) => void requireVerifiedAiUser(req, res, next), async (req: AuthenticatedAiRequest, res: Response) => {
     const uid = req.aiUser?.uid;
-    if (!uid) {
+    if (!uid || !req.aiUser) {
       res.status(401).json({ errorType: 'auth_required', message: 'Authentication required.' });
+      return;
+    }
+
+    const liveConfig = req.aiUser.liveConfig;
+    if (!liveConfig.aiEnabled) {
+      res.status(503).json({
+        errorType: 'ai_paused_by_admin',
+        message: 'AI Assistant is currently paused by the administrator.',
+      });
       return;
     }
 
@@ -988,7 +1334,7 @@ async function createServer() {
       .filter(Boolean)
       .join('\n\n');
 
-    const preFlight = checkAiRpdPreFlight(uid, selectedModel);
+    const preFlight = checkAiRpdPreFlight(uid, selectedModel, liveConfig);
     if (!preFlight.allowed) {
       res.status(429).json({
         errorType: preFlight.errorType,
@@ -1000,7 +1346,7 @@ async function createServer() {
 
     try {
       const { text, modelUsed } = await generateStructuredJson(ai, selectedModel, fullPrompt);
-      const quota = recordAiRpdUsage(uid, selectedModel);
+      const quota = recordAiRpdUsage(uid, selectedModel, liveConfig);
       const parsed = extractJsonObject(text);
       if (parsed) {
         res.json({
@@ -1023,8 +1369,17 @@ async function createServer() {
 
   app.post('/api/ai/layout', (req, res, next) => void requireVerifiedAiUser(req, res, next), async (req: AuthenticatedAiRequest, res: Response) => {
     const uid = req.aiUser?.uid;
-    if (!uid) {
+    if (!uid || !req.aiUser) {
       res.status(401).json({ errorType: 'auth_required', message: 'Authentication required.' });
+      return;
+    }
+
+    const liveConfig = req.aiUser.liveConfig;
+    if (!liveConfig.aiEnabled) {
+      res.status(503).json({
+        errorType: 'ai_paused_by_admin',
+        message: 'AI Assistant is currently paused by the administrator.',
+      });
       return;
     }
 
@@ -1073,7 +1428,7 @@ Return strictly JSON:
 }
 Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non-overlapping tight panels.`;
 
-    const preFlight = checkAiRpdPreFlight(uid, selectedModel);
+    const preFlight = checkAiRpdPreFlight(uid, selectedModel, liveConfig);
     if (!preFlight.allowed) {
       res.status(429).json({
         errorType: preFlight.errorType,
@@ -1085,7 +1440,7 @@ Grid rules: col in 0..11, col + colSpan <= 12, min colSpan 3, min rowSpan 3, non
 
     try {
       const { text, modelUsed } = await generateStructuredJson(ai, selectedModel, prompt);
-      const quota = recordAiRpdUsage(uid, selectedModel);
+      const quota = recordAiRpdUsage(uid, selectedModel, liveConfig);
       const parsed = extractJsonObject(text) || {};
       const rawPanels = Array.isArray(parsed.panels) ? parsed.panels : [];
       const validatedPanels = rawPanels

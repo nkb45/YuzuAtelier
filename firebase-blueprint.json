@@ -292,6 +292,141 @@
         }
       },
       "required": ["uid", "handle", "displayName", "bio", "isPublic", "createdAt", "updatedAt"]
+    },
+    "AiAccessConfig": {
+      "title": "AiAccessConfig",
+      "description": "Admin-managed global AI availability switch and daily request limits.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "aiEnabled": {
+          "type": "boolean"
+        },
+        "flashliteDailyLimit": {
+          "type": "integer"
+        },
+        "gemmaDailyLimit": {
+          "type": "integer"
+        },
+        "globalFlashliteDailyLimit": {
+          "type": "integer"
+        },
+        "globalGemmaDailyLimit": {
+          "type": "integer"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "aiEnabled",
+        "flashliteDailyLimit",
+        "gemmaDailyLimit",
+        "globalFlashliteDailyLimit",
+        "globalGemmaDailyLimit",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "AiAllowedUser": {
+      "title": "AiAllowedUser",
+      "description": "Admin-approved user entry granting access to YuzuCode AI endpoints.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "matchType": {
+          "type": "string",
+          "enum": ["email", "uid"]
+        },
+        "targetValue": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 254
+        },
+        "label": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "matchType", "targetValue", "label", "enabled", "addedByUid", "createdAt", "updatedAt"]
+    },
+    "AiAccessRequest": {
+      "title": "AiAccessRequest",
+      "description": "User-submitted request for AI Assistant access reviewed by the app admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "note", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -318,6 +453,18 @@
     "/publishedThemes/{themeId}/likes/{userId}": {
       "schema": { "$ref": "#/entities/ThemeLike" },
       "description": "Atomic per-user like documents for published themes."
+    },
+    "/aiAccessConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AiAccessConfig" },
+      "description": "Global AI availability switch and daily request limits managed by the app admin."
+    },
+    "/aiAllowedUsers/{entryId}": {
+      "schema": { "$ref": "#/entities/AiAllowedUser" },
+      "description": "Allowlist entries approving specific verified emails or UIDs to use AI features."
+    },
+    "/aiAccessRequests/{userId}": {
+      "schema": { "$ref": "#/entities/AiAccessRequest" },
+      "description": "Per-user AI access requests queued for admin approval."
     }
   }
 }

@@ -18,12 +18,18 @@ import {
   RefreshCw,
   Search,
   Send,
+  ShieldCheck,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { AI_MODEL_OPTIONS, VALID_WIDGET_TYPE_IDS, WIDGET_CATALOG } from '../data/catalog';
 import { buildWorkspaceFromSavedLayout } from '../data/layouts';
+import {
+  AiAccessRequestDoc,
+  fetchMyAiAccessRequest,
+  submitMyAiAccessRequest,
+} from '../services/aiAdminService';
 import { AiModelId, CustomWidgetDefinition, SavedLayoutDefinition, WidgetInstance } from '../types';
 import {
   computeSideBySideDiff,
@@ -94,15 +100,25 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
   const [aiStatus, setAiStatus] = useState<{
     checked: boolean;
     configured: boolean;
+    allowlistConfigured: boolean;
     model: string;
     rpdLimits: { flashlite: number; gemma: number };
   }>({
     checked: false,
     configured: false,
+    allowlistConfigured: true,
     model: 'gemini-3.5-flash-lite',
     rpdLimits: { flashlite: 100, gemma: 500 },
   });
   const [quota, setQuota] = useState<AiQuotaInfo | null>(null);
+  const [accessState, setAccessState] = useState<'checking' | 'allowed' | 'not_in_allowlist' | 'allowlist_empty'>('checking');
+  const [accessMessage, setAccessMessage] = useState('');
+  const [isAiAdmin, setIsAiAdmin] = useState(false);
+  const [aiEnabled, setAiEnabled] = useState(true);
+  const [myRequest, setMyRequest] = useState<AiAccessRequestDoc | null>(null);
+  const [requestNote, setRequestNote] = useState('');
+  const [submittingRequest, setSubmittingRequest] = useState(false);
+  const [requestFeedback, setRequestFeedback] = useState('');
   const [mode, setMode] = useState<AiActionMode>('chat');
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
@@ -111,7 +127,8 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
   const [messages, setMessages] = useState<AiChatEntry[]>([]);
   const [appliedMsgId, setAppliedMsgId] = useState<string | null>(null);
 
-  const canUseAi = Boolean(user && user.emailVerified);
+  const isAllowlistDenied = accessState === 'not_in_allowlist' || accessState === 'allowlist_empty';
+  const canUseAi = Boolean(user && user.emailVerified && accessState === 'allowed' && aiEnabled);
 
   const activeFile = useMemo(
     () => ctx.project.files.find((f) => f.id === ctx.project.activeFileId) || ctx.project.files[0] || null,
@@ -122,24 +139,33 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
     let active = true;
     fetch('/api/ai/status')
       .then((r) => r.json())
-      .then((d: { configured?: boolean; model?: string; rpdLimits?: { flashlite?: number; gemma?: number } }) => {
-        if (active) {
-          setAiStatus({
-            checked: true,
-            configured: Boolean(d.configured),
-            model: d.model || 'gemini-3.5-flash-lite',
-            rpdLimits: {
-              flashlite: typeof d.rpdLimits?.flashlite === 'number' ? d.rpdLimits.flashlite : 100,
-              gemma: typeof d.rpdLimits?.gemma === 'number' ? d.rpdLimits.gemma : 500,
-            },
-          });
+      .then(
+        (d: {
+          configured?: boolean;
+          allowlistConfigured?: boolean;
+          model?: string;
+          rpdLimits?: { flashlite?: number; gemma?: number };
+        }) => {
+          if (active) {
+            setAiStatus({
+              checked: true,
+              configured: Boolean(d.configured),
+              allowlistConfigured: d.allowlistConfigured !== false,
+              model: d.model || 'gemini-3.5-flash-lite',
+              rpdLimits: {
+                flashlite: typeof d.rpdLimits?.flashlite === 'number' ? d.rpdLimits.flashlite : 100,
+                gemma: typeof d.rpdLimits?.gemma === 'number' ? d.rpdLimits.gemma : 500,
+              },
+            });
+          }
         }
-      })
+      )
       .catch(() => {
         if (active) {
           setAiStatus({
             checked: true,
             configured: false,
+            allowlistConfigured: true,
             model: 'gemini-3.5-flash-lite',
             rpdLimits: { flashlite: 100, gemma: 500 },
           });
@@ -150,18 +176,48 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
     };
   }, []);
 
-  const refreshQuota = useCallback(async () => {
+  const refreshQuota = useCallback(async (forceRefresh = false) => {
     if (!user || !user.emailVerified) {
       setQuota(null);
+      setAccessState('checking');
+      setAccessMessage('');
+      setIsAiAdmin(false);
+      setAiEnabled(true);
+      setMyRequest(null);
       return;
     }
     try {
       const idToken = await user.getIdToken();
-      const res = await fetch('/api/ai/quota', {
+      const res = await fetch(forceRefresh ? '/api/ai/quota?refresh=1' : '/api/ai/quota', {
         headers: { Authorization: `Bearer ${idToken}` },
       });
+      const data = (await res.json().catch(() => null)) as {
+        quota?: AiQuotaInfo;
+        isAdmin?: boolean;
+        aiEnabled?: boolean;
+        errorType?: string;
+        reason?: string;
+        message?: string;
+      } | null;
+      if (res.status === 403 && data?.errorType === 'ai_not_allowlisted') {
+        setQuota(null);
+        setIsAiAdmin(false);
+        setAccessState(data.reason === 'allowlist_empty' ? 'allowlist_empty' : 'not_in_allowlist');
+        setAccessMessage(
+          typeof data.message === 'string'
+            ? data.message
+            : 'AI access is restricted to users approved by the app owner.'
+        );
+        void fetchMyAiAccessRequest(user.uid)
+          .then((reqDoc) => setMyRequest(reqDoc))
+          .catch(() => {});
+        return;
+      }
       if (!res.ok) return;
-      const data = (await res.json().catch(() => null)) as { quota?: AiQuotaInfo } | null;
+      setAccessState('allowed');
+      setAccessMessage('');
+      setIsAiAdmin(Boolean(data?.isAdmin));
+      setAiEnabled(data?.aiEnabled !== false);
       if (data?.quota) {
         setQuota(data.quota);
       }
@@ -171,8 +227,41 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
   }, [user]);
 
   useEffect(() => {
-    void refreshQuota();
+    setAccessState('checking');
+    setAccessMessage('');
+    void refreshQuota(false);
   }, [refreshQuota]);
+
+  useEffect(() => {
+    const onAccessUpdated = () => {
+      void refreshQuota(true);
+    };
+    window.addEventListener('yuzu-ai-access-updated', onAccessUpdated);
+    return () => window.removeEventListener('yuzu-ai-access-updated', onAccessUpdated);
+  }, [refreshQuota]);
+
+  const handleSubmitAccessRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !user.email) return;
+    setSubmittingRequest(true);
+    setRequestFeedback('');
+    try {
+      const saved = await submitMyAiAccessRequest(
+        {
+          uid: user.uid,
+          email: user.email,
+          displayName: user.displayName || user.email.split('@')[0] || 'Creator',
+        },
+        requestNote
+      );
+      setMyRequest(saved);
+      setRequestFeedback('利用申請を送信しました。管理者の承認後、「Re-check Access」を押してご確認ください。');
+    } catch (err) {
+      setRequestFeedback(err instanceof Error ? err.message : '申請の送信に失敗しました。');
+    } finally {
+      setSubmittingRequest(false);
+    }
+  };
 
   const lastDiagnostic = useMemo(() => {
     const exec = ctx.project.lastExecution;
@@ -256,6 +345,11 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
           throw new Error((data?.message as string) || 'Please sign in to use AI Layout Assistant.');
         }
         if (res.status === 403) {
+          if (data?.errorType === 'ai_not_allowlisted') {
+            setAccessState(data.reason === 'allowlist_empty' ? 'allowlist_empty' : 'not_in_allowlist');
+            setAccessMessage((data.message as string) || 'AI access is restricted to approved users.');
+            throw new Error((data.message as string) || 'Your account is not approved for AI access.');
+          }
           openAuthModal('verify');
           throw new Error((data?.message as string) || 'Please verify your email to use AI Layout Assistant.');
         }
@@ -313,6 +407,11 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
           throw new Error((data?.message as string) || 'Please sign in to use AI Assistant.');
         }
         if (res.status === 403) {
+          if (data?.errorType === 'ai_not_allowlisted') {
+            setAccessState(data.reason === 'allowlist_empty' ? 'allowlist_empty' : 'not_in_allowlist');
+            setAccessMessage((data.message as string) || 'AI access is restricted to approved users.');
+            throw new Error((data.message as string) || 'Your account is not approved for AI access.');
+          }
           openAuthModal('verify');
           throw new Error((data?.message as string) || 'Please verify your email to use AI Assistant.');
         }
@@ -370,6 +469,17 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          {isAiAdmin && (
+            <Button
+              size="xs"
+              variant="secondary"
+              title="Open AI Access Admin Manager"
+              onClick={() => window.dispatchEvent(new Event('yuzu-open-ai-admin'))}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+              <span>Admin</span>
+            </Button>
+          )}
           <select
             aria-label="AI Model"
             title="Select AI Model"
@@ -560,6 +670,112 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
               Complete Email Verification
             </Button>
           </div>
+        ) : isAllowlistDenied ? (
+          <div
+            className="border p-4 space-y-3 rounded-[var(--yuzu-card-radius)]"
+            style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)' }}
+          >
+            <div className="flex items-center gap-2 font-semibold">
+              <Lock className="w-4 h-4" style={{ color: 'var(--yuzu-warning)' }} aria-hidden="true" />
+              <span>AI Access Restricted to Approved Users</span>
+            </div>
+            <p className="leading-relaxed" style={{ color: 'var(--yuzu-text-muted)' }}>
+              {accessMessage || 'Only accounts explicitly approved by the author can use AI features.'}{' '}
+              Signed in as <span className="font-mono" style={{ color: 'var(--yuzu-text)' }}>{user.email || user.uid}</span>.
+            </p>
+
+            {myRequest?.status === 'pending' && (
+              <div
+                className="p-2.5 border text-[11px] rounded-[var(--yuzu-control-radius)]"
+                style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-accent)' }}
+              >
+                <span className="font-semibold">申請ステータス: 承認待ち</span>
+                {myRequest.note && (
+                  <div className="mt-0.5" style={{ color: 'var(--yuzu-text-muted)' }}>
+                    メモ: {myRequest.note}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {myRequest?.status === 'rejected' && (
+              <div
+                className="p-2.5 border text-[11px] rounded-[var(--yuzu-control-radius)]"
+                style={{ backgroundColor: 'var(--yuzu-red-soft)', borderColor: 'var(--yuzu-red)', color: 'var(--yuzu-red)' }}
+              >
+                前回の申請は却下されました。必要に応じて再度申請できます。
+              </div>
+            )}
+
+            {user.email && (
+              <form onSubmit={(e) => void handleSubmitAccessRequest(e)} className="space-y-2 pt-1">
+                <input
+                  type="text"
+                  maxLength={200}
+                  value={requestNote}
+                  onChange={(e) => setRequestNote(e.target.value)}
+                  placeholder="管理者へのメッセージ（任意: 用途や名前など）"
+                  className="w-full px-2.5 py-1.5 border text-xs outline-none rounded-[var(--yuzu-control-radius)]"
+                  style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="submit" variant="primary" size="sm" disabled={submittingRequest}>
+                    {myRequest ? '申請内容を更新' : '利用を申請する'}
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => void refreshQuota(true)}>
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Re-check Access
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {!user.email && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="secondary" size="sm" onClick={() => void refreshQuota(true)}>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Re-check Access
+                </Button>
+              </div>
+            )}
+
+            {requestFeedback && (
+              <div className="text-[11px]" style={{ color: 'var(--yuzu-accent)' }}>
+                {requestFeedback}
+              </div>
+            )}
+          </div>
+        ) : !aiEnabled ? (
+          <div
+            className="border p-4 space-y-3 rounded-[var(--yuzu-card-radius)]"
+            style={{ backgroundColor: 'var(--yuzu-warning-soft)', borderColor: 'var(--yuzu-warning)' }}
+          >
+            <div className="flex items-center gap-2 font-semibold">
+              <Lock className="w-4 h-4" style={{ color: 'var(--yuzu-warning)' }} aria-hidden="true" />
+              <span>AI Assistant is Currently Paused</span>
+            </div>
+            <p className="leading-relaxed" style={{ color: 'var(--yuzu-text-muted)' }}>
+              The administrator has temporarily paused AI requests across the workspace. Coding, execution, Git, and layouts continue working normally.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {isAiAdmin && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => window.dispatchEvent(new Event('yuzu-open-ai-admin'))}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Open AI Access Admin
+                </Button>
+              )}
+              <Button variant="secondary" size="sm" onClick={() => void refreshQuota(true)}>
+                <RefreshCw className="w-3.5 h-3.5" />
+                Refresh Status
+              </Button>
+            </div>
+          </div>
+        ) : accessState === 'checking' ? (
+          <LoadingIndicator label="Verifying AI access permissions..." />
         ) : messages.length === 0 ? (
           <EmptyState
             icon={<Sparkles className="w-5 h-5" />}
@@ -741,8 +957,12 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
               }
             }}
             placeholder={
-              !canUseAi
+              !user || !user.emailVerified
                 ? 'Sign in with a verified account to ask AI...'
+                : isAllowlistDenied
+                ? 'AI access is restricted to approved accounts...'
+                : accessState === 'checking'
+                ? 'Checking AI access permissions...'
                 : isQuotaExhausted
                 ? `Daily ${activeTierLabel} limit reached (${activeTierQuota.limit}/day). Switch model or wait for UTC reset.`
                 : mode === 'layout'

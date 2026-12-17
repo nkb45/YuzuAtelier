@@ -58,6 +58,7 @@ interface HomeViewProps {
   onOpenSettings: () => void;
   onOpenProfile?: () => void;
   onOpenCreators?: () => void;
+  onOpenAiAdmin?: () => void;
   onNotice?: (kind: 'ok' | 'err', text: string) => void;
   cloudSyncState?: CloudSyncState;
   lastCloudSyncedAt?: number | null;
@@ -86,6 +87,7 @@ export function HomeView({
   onOpenSettings,
   onOpenProfile,
   onOpenCreators,
+  onOpenAiAdmin,
   onNotice,
   cloudSyncState = 'idle',
   lastCloudSyncedAt = null,
@@ -346,6 +348,7 @@ export function HomeView({
             onOpenProfile={onOpenProfile}
             onOpenCreators={onOpenCreators}
             onOpenThemeStore={onOpenThemeStore}
+            onOpenAiAdmin={onOpenAiAdmin}
             onNotice={onNotice}
           />
           <PWAInstallButton variant="header" />
