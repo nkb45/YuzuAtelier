@@ -1860,7 +1860,7 @@ export default function App() {
 
   // File Operations
   const createNewFile = useCallback(
-    (rawName: string): { ok: boolean; error?: string } => {
+    (rawName: string): { ok: boolean; fileId?: string; error?: string } => {
       if (!activeProject) return { ok: false, error: 'No active project.' };
       const name = rawName.trim();
       if (!name) return { ok: false, error: 'File name cannot be empty.' };
@@ -1897,7 +1897,7 @@ export default function App() {
           workspace: { ...p.workspace, widgets: nextWidgets },
         };
       });
-      return { ok: true };
+      return { ok: true, fileId: newFileId };
     },
     [activeProject, updateActiveProject]
   );

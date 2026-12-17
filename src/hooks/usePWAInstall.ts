@@ -10,6 +10,7 @@ function detectStandaloneMode(): boolean {
   const nav = window.navigator as unknown as { standalone?: boolean };
   return (
     window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: window-controls-overlay)').matches ||
     nav.standalone === true
   );
 }
@@ -76,16 +77,23 @@ function ensureGlobalListeners() {
     notifyListeners();
   });
 
-  const mediaQuery = window.matchMedia('(display-mode: standalone)');
-  const onDisplayChange = (event: MediaQueryListEvent) => {
-    if (event.matches) {
+  const standaloneQuery = window.matchMedia('(display-mode: standalone)');
+  const wcoQuery = window.matchMedia('(display-mode: window-controls-overlay)');
+  const onDisplayChange = () => {
+    const installedNow = detectStandaloneMode();
+    if (installedNow) {
       sharedIsInstalled = true;
       sharedDeferredPrompt = null;
-      notifyListeners();
+    } else {
+      sharedIsInstalled = false;
     }
+    notifyListeners();
   };
-  if (typeof mediaQuery.addEventListener === 'function') {
-    mediaQuery.addEventListener('change', onDisplayChange);
+  if (typeof standaloneQuery.addEventListener === 'function') {
+    standaloneQuery.addEventListener('change', onDisplayChange);
+  }
+  if (typeof wcoQuery.addEventListener === 'function') {
+    wcoQuery.addEventListener('change', onDisplayChange);
   }
 }
 

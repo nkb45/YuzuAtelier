@@ -95,6 +95,27 @@ function cppIdentifierCompletion(context: CompletionContext) {
   };
 }
 
+function toThemeAlphaColor(color: string, alpha: number): string {
+  const trimmed = color.trim();
+  const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(trimmed);
+  if (hexMatch) {
+    let hex = hexMatch[1];
+    if (hex.length === 3) {
+      hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+    }
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+  const rgbMatch = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i.exec(trimmed);
+  if (rgbMatch) {
+    return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${alpha})`;
+  }
+  const pct = Math.max(0, Math.min(100, Math.round(alpha * 100)));
+  return `color-mix(in srgb, ${trimmed} ${pct}%, transparent)`;
+}
+
 function buildYuzuCodeTheme(
   themeDef: ThemeDefinition,
   fontSize: number,
@@ -115,8 +136,10 @@ function buildYuzuCodeTheme(
   const bg = colors.editorBg;
   const gutterBg = colors.headerBg;
   const gutterText = colors.textSubtle;
-  const activeLine = isDark ? 'rgba(250, 204, 21, 0.07)' : 'rgba(217, 119, 6, 0.06)';
-  const selectionBg = isDark ? 'rgba(250, 204, 21, 0.22)' : 'rgba(234, 179, 8, 0.24)';
+  const activeLine = toThemeAlphaColor(colors.accent, isDark ? 0.1 : 0.08);
+  const selectionBg = toThemeAlphaColor(colors.accent, isDark ? 0.26 : 0.22);
+  const searchMatchBg = toThemeAlphaColor(colors.accent, isDark ? 0.28 : 0.24);
+  const searchMatchSelectedBg = toThemeAlphaColor(colors.accentHover || colors.accent, isDark ? 0.45 : 0.38);
 
   const editorTheme = EditorView.theme(
     {
@@ -130,6 +153,9 @@ function buildYuzuCodeTheme(
         fontFamily,
         lineHeight: String(lineHeight),
         padding: '8px 0',
+      },
+      '.cm-content ::selection': {
+        backgroundColor: selectionBg,
       },
       '.cm-gutters': {
         backgroundColor: gutterBg,
@@ -149,16 +175,16 @@ function buildYuzuCodeTheme(
         borderLeftColor: colors.accent,
       },
       '.cm-searchMatch': {
-        backgroundColor: 'rgba(234, 179, 8, 0.35)',
+        backgroundColor: searchMatchBg,
         outline: `1px solid ${colors.accent}`,
       },
       '.cm-searchMatch.cm-searchMatch-selected': {
-        backgroundColor: 'rgba(234, 88, 12, 0.45)',
+        backgroundColor: searchMatchSelectedBg,
       },
       '.cm-tooltip.cm-tooltip-autocomplete': {
         backgroundColor: colors.surface,
         border: `1px solid ${colors.borderStrong || colors.border}`,
-        borderRadius: '6px',
+        borderRadius: 'var(--yuzu-control-radius)',
         color: colors.text,
         boxShadow: '0 10px 24px rgba(0,0,0,0.22)',
       },
@@ -346,14 +372,36 @@ export function CodeEditorPane({
       activeLine,
     });
 
-    // Subtle viewport slider behind code text
-    ctx.fillStyle = isDark ? 'rgba(250, 204, 21, 0.12)' : 'rgba(217, 119, 6, 0.11)';
+    // Subtle viewport slider behind code text (themed with active accent color)
+    ctx.save();
+    ctx.globalAlpha = isDark ? 0.14 : 0.11;
+    ctx.fillStyle = colors.accent;
     ctx.fillRect(0, layout.vpTop, cssWidth, layout.vpHeight);
+    ctx.restore();
 
-    // Active cursor line indicator
+    // Active selection range highlight in minimap (themed with active accent color)
+    const mainSel = view.state.selection.main;
+    if (!mainSel.empty) {
+      const selStartLine = Math.max(layout.startLine, doc.lineAt(mainSel.from).number);
+      const selEndLine = Math.min(layout.endLine, doc.lineAt(mainSel.to).number);
+      if (selEndLine >= selStartLine) {
+        const selY = (selStartLine - 1) * layout.lineStep - layout.minimapScrollTop + 0.5;
+        const selH = Math.max(layout.lineStep, (selEndLine - selStartLine + 1) * layout.lineStep);
+        ctx.save();
+        ctx.globalAlpha = isDark ? 0.24 : 0.2;
+        ctx.fillStyle = colors.accent;
+        ctx.fillRect(0, selY, cssWidth, selH);
+        ctx.restore();
+      }
+    }
+
+    // Active cursor line indicator (themed with active accent color)
     if (layout.activeLineY !== null) {
-      ctx.fillStyle = isDark ? 'rgba(250, 204, 21, 0.22)' : 'rgba(217, 119, 6, 0.18)';
+      ctx.save();
+      ctx.globalAlpha = isDark ? 0.22 : 0.18;
+      ctx.fillStyle = colors.accent;
       ctx.fillRect(0, layout.activeLineY + 0.5, cssWidth, Math.max(2, layout.lineStep));
+      ctx.restore();
     }
 
     const searchQuery = searchStateRef.current.showSearch ? searchStateRef.current.searchText.trim() : '';
@@ -393,8 +441,11 @@ export function CodeEditorPane({
       if (searchNeedle) {
         const hay = searchStateRef.current.caseSensitive ? lineText : lineText.toLowerCase();
         if (hay.includes(searchNeedle)) {
-          ctx.fillStyle = 'rgba(234, 179, 8, 0.35)';
+          ctx.save();
+          ctx.globalAlpha = 0.28;
+          ctx.fillStyle = colors.accent;
           ctx.fillRect(0, y - 0.5, cssWidth, layout.lineStep);
+          ctx.restore();
           ctx.fillStyle = colors.accent;
           ctx.fillRect(cssWidth - 3, y - 0.5, 3, layout.lineStep);
         }
@@ -444,8 +495,15 @@ export function CodeEditorPane({
   const drawMinimapRef = useRef(drawMinimap);
   drawMinimapRef.current = drawMinimap;
 
+  const hasActiveFile = Boolean(activeFile);
+  const wasEmptyRef = useRef(!hasActiveFile);
+
   useEffect(() => {
-    if (!hostRef.current) return;
+    if (!hasActiveFile || !hostRef.current) {
+      wasEmptyRef.current = true;
+      setHasSelection(false);
+      return;
+    }
 
     const initialDoc = activeFileRef.current?.content ?? '';
     const state = EditorState.create({
@@ -519,6 +577,15 @@ export function CodeEditorPane({
 
     drawMinimapRef.current(view);
 
+    if (wasEmptyRef.current) {
+      wasEmptyRef.current = false;
+      requestAnimationFrame(() => {
+        if (viewRef.current === view) {
+          view.focus();
+        }
+      });
+    }
+
     return () => {
       ro?.disconnect();
       scroller.removeEventListener('scroll', onScroll);
@@ -526,7 +593,7 @@ export function CodeEditorPane({
       viewRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [widgetId]);
+  }, [widgetId, hasActiveFile]);
 
   useEffect(() => {
     const view = viewRef.current;

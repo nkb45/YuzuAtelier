@@ -118,7 +118,7 @@ export interface IdeActionsContext {
   openInNewEditorWidget: (fileId: string) => void;
   jumpToFileLine: (fileId: string, lineNumber: number) => void;
   applySavedLayout: (layout: SavedLayoutDefinition, preserveStates?: boolean) => void;
-  createNewFile: (name: string) => { ok: boolean; error?: string };
+  createNewFile: (name: string) => { ok: boolean; fileId?: string; error?: string };
   renameFile: (fileId: string, name: string) => { ok: boolean; error?: string };
   deleteFile: (fileId: string) => void;
   moveFileOrder: (fileId: string, dir: -1 | 1) => void;
@@ -811,10 +811,23 @@ function CodeEditorWithIoWidget({ widget, ctx }: { widget: WidgetInstance; ctx: 
               );
             }}
             onCreateNewFile={() => {
-              const nextName = `file_${project.files.length + 1}.cpp`;
+              let idx = Math.max(1, project.files.length + 1);
+              let nextName = `file_${idx}.cpp`;
+              while (project.files.some((f) => f.name.toLowerCase() === nextName.toLowerCase())) {
+                idx += 1;
+                nextName = `file_${idx}.cpp`;
+              }
               const res = ctx.createNewFile(nextName);
-              if (res.ok) {
-                // Newly created file is auto-activated in project state
+              if (res.ok && res.fileId) {
+                const nextTabs = openTabIds.includes(res.fileId)
+                  ? openTabIds
+                  : [...openTabIds, res.fileId];
+                ctx.updateWidgetState(widget.id, {
+                  openTabIds: nextTabs,
+                  activeTabId: res.fileId,
+                });
+              } else if (!res.ok && res.error) {
+                ctx.onNotice('err', res.error);
               }
             }}
             onToggleMinimap={() => ctx.updateWidgetState(widget.id, { showMinimap: !showMinimap })}

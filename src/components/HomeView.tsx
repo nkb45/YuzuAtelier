@@ -240,7 +240,7 @@ export function HomeView({
     >
       {/* Top Bar — Ultra-Slim 3-Zone Focus Studio Header */}
       <header
-        className="relative z-30 h-14 px-4 md:px-10 border-b flex items-center justify-between gap-6 shrink-0 backdrop-blur-md"
+        className="yuzu-wco-header relative z-30 h-14 px-4 md:px-10 border-b flex items-center justify-between gap-6 shrink-0 backdrop-blur-md"
         style={{
           backgroundColor: 'var(--yuzu-glass-header)',
           borderColor: 'var(--yuzu-hairline)',

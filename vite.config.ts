@@ -28,6 +28,7 @@ export default defineConfig(() => {
           theme_color: '#FFFDF7',
           background_color: '#FFF9EB',
           display: 'standalone',
+          display_override: ['window-controls-overlay', 'standalone'],
           start_url: '/',
           scope: '/',
           icons: [

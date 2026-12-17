@@ -148,7 +148,7 @@ export function IdeTopBar({
 
   return (
     <header
-      className="relative z-30 h-12 px-3 border-b flex items-center justify-between gap-3 shrink-0 select-none backdrop-blur-md"
+      className="yuzu-wco-header relative z-30 h-12 px-3 border-b flex items-center justify-between gap-3 shrink-0 select-none backdrop-blur-md"
       style={{
         backgroundColor: 'var(--yuzu-glass-header)',
         borderColor: 'var(--yuzu-hairline)',
