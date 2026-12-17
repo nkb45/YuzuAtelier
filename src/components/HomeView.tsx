@@ -18,6 +18,7 @@ import {
   Settings,
   Star,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { STANDARD_LAYOUT_PRESETS } from '../data/layouts';
@@ -55,6 +56,8 @@ interface HomeViewProps {
   onEmptyTrash: () => void;
   onOpenThemeStore: () => void;
   onOpenSettings: () => void;
+  onOpenProfile?: () => void;
+  onOpenCreators?: () => void;
   onNotice?: (kind: 'ok' | 'err', text: string) => void;
   cloudSyncState?: CloudSyncState;
   lastCloudSyncedAt?: number | null;
@@ -81,6 +84,8 @@ export function HomeView({
   onEmptyTrash,
   onOpenThemeStore,
   onOpenSettings,
+  onOpenProfile,
+  onOpenCreators,
   onNotice,
   cloudSyncState = 'idle',
   lastCloudSyncedAt = null,
@@ -310,6 +315,17 @@ export function HomeView({
             <Palette className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
             <span>Themes</span>
           </button>
+          {onOpenCreators && (
+            <button
+              type="button"
+              onClick={onOpenCreators}
+              className="px-2.5 py-1.5 hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 rounded-[var(--yuzu-control-radius)]"
+              style={{ color: 'var(--yuzu-text-muted)' }}
+            >
+              <Users className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+              <span>Creators</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenSettings}
@@ -327,6 +343,8 @@ export function HomeView({
             cloudSyncState={cloudSyncState}
             lastSyncedAt={lastCloudSyncedAt}
             onSyncNow={onSyncNow}
+            onOpenProfile={onOpenProfile}
+            onOpenCreators={onOpenCreators}
             onOpenThemeStore={onOpenThemeStore}
             onNotice={onNotice}
           />

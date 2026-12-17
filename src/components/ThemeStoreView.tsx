@@ -17,6 +17,7 @@ import {
   ThumbsUp,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
@@ -73,6 +74,9 @@ interface ThemeStoreViewProps {
   onPublishTheme: (theme: ThemeDefinition, publisher: User) => Promise<ThemeDefinition | null>;
   onUnpublishTheme: (themeId: string) => Promise<void>;
   onToggleLikePublished: (themeId: string, uid: string) => Promise<boolean>;
+  onOpenCreatorProfile?: (authorUid: string, fallbackName?: string, fallbackPhotoUrl?: string) => void;
+  onOpenCreatorsDirectory?: () => void;
+  onOpenMyProfile?: () => void;
   onNotice: (kind: 'ok' | 'err', text: string) => void;
 }
 
@@ -340,6 +344,9 @@ export function ThemeStoreView({
   onPublishTheme,
   onUnpublishTheme,
   onToggleLikePublished,
+  onOpenCreatorProfile,
+  onOpenCreatorsDirectory,
+  onOpenMyProfile,
   onNotice,
 }: ThemeStoreViewProps) {
   const { user, openAuthModal, refreshAuthUser, isSigningIn } = useAuth();
@@ -821,7 +828,29 @@ export function ThemeStoreView({
               </>
             )}
 
-            <AccountMenu compact onNotice={onNotice} />
+            {onOpenCreatorsDirectory && subView !== 'editor' && (
+              <button
+                type="button"
+                onClick={onOpenCreatorsDirectory}
+                className="hidden sm:flex px-2.5 py-1.5 border text-xs font-medium items-center gap-1.5 cursor-pointer whitespace-nowrap hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                style={{
+                  backgroundColor: 'transparent',
+                  borderColor: 'var(--yuzu-hairline)',
+                  color: 'var(--yuzu-text-muted)',
+                }}
+                title="Browse Public Creator Profiles"
+              >
+                <Users className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                <span>Creators</span>
+              </button>
+            )}
+
+            <AccountMenu
+              compact
+              onOpenProfile={onOpenMyProfile}
+              onOpenCreators={onOpenCreatorsDirectory}
+              onNotice={onNotice}
+            />
 
             <button
               type="button"
@@ -1007,7 +1036,7 @@ export function ThemeStoreView({
                             boxShadow: 'var(--yuzu-shadow)',
                           }}
                         >
-                        {/* Preview Thumbnail */}
+                        {/* Preview Thumbnail & Title */}
                         <button
                           type="button"
                           onClick={() => {
@@ -1018,36 +1047,9 @@ export function ThemeStoreView({
                         >
                           <MiniIdePreview colors={theme.colors} compact />
                           <div className="pt-3 flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <h2 className="font-display font-semibold text-sm truncate group-hover:text-[var(--yuzu-accent)] transition-colors">
-                                {theme.name}
-                              </h2>
-                              <div
-                                className="text-[11px] mt-0.5 flex items-center gap-1.5 flex-wrap"
-                                style={{ color: 'var(--yuzu-text-muted)' }}
-                              >
-                                <span>{theme.author}</span>
-                                <span aria-hidden="true">·</span>
-                                <span className="capitalize">{theme.origin}</span>
-                                <span aria-hidden="true">·</span>
-                                <span className="capitalize">{theme.tone}</span>
-                                {theme.authorUid && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span className="inline-flex items-center gap-0.5 font-medium" style={{ color: 'var(--yuzu-accent)' }}>
-                                      <Globe className="w-2.5 h-2.5" aria-hidden="true" />
-                                      Public
-                                    </span>
-                                  </>
-                                )}
-                                {theme.origin === 'custom' && theme.publishedThemeId && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span style={{ color: 'var(--yuzu-green)' }}>Published</span>
-                                  </>
-                                )}
-                              </div>
-                            </div>
+                            <h2 className="font-display font-semibold text-sm truncate group-hover:text-[var(--yuzu-accent)] transition-colors min-w-0">
+                              {theme.name}
+                            </h2>
                             {/* Color Swatch Dots */}
                             <div
                               className="flex items-center gap-1 shrink-0 pt-0.5"
@@ -1058,13 +1060,65 @@ export function ThemeStoreView({
                               <span className="w-2.5 h-2.5 rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: theme.colors.accent }} />
                             </div>
                           </div>
-                          <p
-                            className="text-[11px] mt-1.5 line-clamp-2 min-h-[2rem]"
-                            style={{ color: 'var(--yuzu-text-subtle)' }}
-                          >
-                            {theme.description}
-                          </p>
                         </button>
+
+                        {/* Author Row & Description (Author button is sibling of card detail button) */}
+                        <div className="px-3.5 pt-0.5">
+                          <div
+                            className="text-[11px] flex items-center gap-1.5 flex-wrap"
+                            style={{ color: 'var(--yuzu-text-muted)' }}
+                          >
+                            {theme.authorUid && onOpenCreatorProfile ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenCreatorProfile(theme.authorUid!, theme.author, theme.authorPhotoUrl)
+                                }
+                                className="inline-flex items-center gap-1 font-medium hover:underline cursor-pointer"
+                                style={{ color: 'var(--yuzu-accent)' }}
+                                title={`View ${theme.author}'s public profile`}
+                              >
+                                <span>{theme.author}</span>
+                              </button>
+                            ) : (
+                              <span>{theme.author}</span>
+                            )}
+                            <span aria-hidden="true">·</span>
+                            <span className="capitalize">{theme.origin}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="capitalize">{theme.tone}</span>
+                            {theme.authorUid && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="inline-flex items-center gap-0.5 font-medium" style={{ color: 'var(--yuzu-accent)' }}>
+                                  <Globe className="w-2.5 h-2.5" aria-hidden="true" />
+                                  Public
+                                </span>
+                              </>
+                            )}
+                            {theme.origin === 'custom' && theme.publishedThemeId && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span style={{ color: 'var(--yuzu-green)' }}>Published</span>
+                              </>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedThemeId(theme.id);
+                              setSubView('detail');
+                            }}
+                            className="text-left w-full cursor-pointer block mt-1.5"
+                          >
+                            <p
+                              className="text-[11px] line-clamp-2 min-h-[2rem]"
+                              style={{ color: 'var(--yuzu-text-subtle)' }}
+                            >
+                              {theme.description}
+                            </p>
+                          </button>
+                        </div>
 
                         {/* Minimalist Footer Actions */}
                         <div className="mt-2 px-3.5 py-2.5 flex items-center justify-between gap-2">
@@ -1168,18 +1222,45 @@ export function ThemeStoreView({
                     </span>
                   )}
                 </h2>
-                <p className="text-xs max-w-2xl flex items-center gap-1.5 flex-wrap" style={{ color: 'var(--yuzu-text-muted)' }}>
+                <div className="text-xs max-w-2xl flex items-center gap-1.5 flex-wrap" style={{ color: 'var(--yuzu-text-muted)' }}>
                   <span>{selectedTheme.description} — Author:</span>
-                  {selectedTheme.authorPhotoUrl && (
-                    <img
-                      src={selectedTheme.authorPhotoUrl}
-                      alt={selectedTheme.author}
-                      referrerPolicy="no-referrer"
-                      className="w-4 h-4 rounded-full object-cover inline-block"
-                    />
+                  {selectedTheme.authorUid && onOpenCreatorProfile ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenCreatorProfile(
+                          selectedTheme.authorUid!,
+                          selectedTheme.author,
+                          selectedTheme.authorPhotoUrl
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 font-semibold hover:underline cursor-pointer"
+                      style={{ color: 'var(--yuzu-accent)' }}
+                    >
+                      {selectedTheme.authorPhotoUrl && (
+                        <img
+                          src={selectedTheme.authorPhotoUrl}
+                          alt={selectedTheme.author}
+                          referrerPolicy="no-referrer"
+                          className="w-4 h-4 rounded-full object-cover inline-block"
+                        />
+                      )}
+                      <span>{selectedTheme.author}</span>
+                    </button>
+                  ) : (
+                    <>
+                      {selectedTheme.authorPhotoUrl && (
+                        <img
+                          src={selectedTheme.authorPhotoUrl}
+                          alt={selectedTheme.author}
+                          referrerPolicy="no-referrer"
+                          className="w-4 h-4 rounded-full object-cover inline-block"
+                        />
+                      )}
+                      <strong style={{ color: 'var(--yuzu-text)' }}>{selectedTheme.author}</strong>
+                    </>
                   )}
-                  <strong style={{ color: 'var(--yuzu-text)' }}>{selectedTheme.author}</strong>
-                </p>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">

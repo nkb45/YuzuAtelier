@@ -25,6 +25,7 @@ import {
   Settings,
   Square,
   Unlock,
+  Users,
   Workflow,
   Wrench,
   X,
@@ -89,6 +90,8 @@ export interface IdeTopBarProps {
   onToggleBottomPanel?: () => void;
   onOpenSettings: () => void;
   onOpenThemeStore: () => void;
+  onOpenProfile?: () => void;
+  onOpenCreators?: () => void;
   onOpenCommandPalette: () => void;
   onExportProjectJson: () => void;
   onExportBackupJson: () => void;
@@ -121,6 +124,8 @@ export function IdeTopBar({
   onToggleBottomPanel,
   onOpenSettings,
   onOpenThemeStore,
+  onOpenProfile,
+  onOpenCreators,
   onOpenCommandPalette,
   onExportProjectJson,
   onExportBackupJson,
@@ -369,6 +374,8 @@ export function IdeTopBar({
           cloudSyncState={cloudSyncState}
           lastSyncedAt={lastCloudSyncedAt}
           onSyncNow={onSyncNow}
+          onOpenProfile={onOpenProfile}
+          onOpenCreators={onOpenCreators}
           onOpenThemeStore={onOpenThemeStore}
           onNotice={onNotice}
         />
@@ -417,6 +424,16 @@ export function IdeTopBar({
               description: 'Browse, preview & create themes',
               icon: <Palette className="w-3.5 h-3.5" />,
             },
+            ...(onOpenCreators
+              ? [
+                  {
+                    id: 'creators-directory',
+                    label: 'Creators Directory',
+                    description: 'Public creator profiles & themes',
+                    icon: <Users className="w-3.5 h-3.5" />,
+                  },
+                ]
+              : []),
             ...(onToggleBottomPanel
               ? [
                   {
@@ -455,6 +472,7 @@ export function IdeTopBar({
             if (actId === 'cmd-palette') onOpenCommandPalette();
             else if (actId === 'connection-editor') onOpenConnectionEditor();
             else if (actId === 'theme-store') onOpenThemeStore();
+            else if (actId === 'creators-directory') onOpenCreators?.();
             else if (actId === 'toggle-bottom-panel') onToggleBottomPanel?.();
             else if (actId === 'toggle-activity')
               onUpdateSettings((s) => ({ ...s, activityBarVisible: !s.activityBarVisible }));

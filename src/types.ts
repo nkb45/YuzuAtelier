@@ -657,3 +657,35 @@ export interface BackupPayload {
   settings: GlobalSettings;
   projects: ProjectData[];
 }
+
+export interface PublicProfile {
+  uid: string;
+  handle: string;
+  displayName: string;
+  bio: string;
+  photoURL?: string;
+  bannerColor?: string;
+  favoriteStandard?: CppStandard;
+  atcoderHandle?: string;
+  codeforcesHandle?: string;
+  githubHandle?: string;
+  websiteUrl?: string;
+  isPublic: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PublicProfileDraft {
+  handle: string;
+  displayName: string;
+  bio: string;
+  photoURL?: string;
+  bannerColor?: string;
+  favoriteStandard?: CppStandard;
+  atcoderHandle?: string;
+  codeforcesHandle?: string;
+  githubHandle?: string;
+  websiteUrl?: string;
+  isPublic: boolean;
+}
+

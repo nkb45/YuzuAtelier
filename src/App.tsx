@@ -39,6 +39,9 @@ const SettingsPanel = lazy(() =>
 const ThemeStoreView = lazy(() =>
   import('./components/ThemeStoreView').then((m) => ({ default: m.ThemeStoreView }))
 );
+const PublicProfileModal = lazy(() =>
+  import('./components/PublicProfileModal').then((m) => ({ default: m.PublicProfileModal }))
+);
 
 function FullScreenFallback() {
   return (
@@ -159,6 +162,17 @@ export default function App() {
   const [showStore, setShowStore] = useState(false);
   const [showConnectionEditor, setShowConnectionEditor] = useState(false);
   const [showThemeStore, setShowThemeStore] = useState(false);
+  const [profileModal, setProfileModal] = useState<{
+    open: boolean;
+    targetQuery: string | null;
+    fallbackAuthor?: { uid?: string; name?: string; photoUrl?: string } | null;
+    initialMode: 'profile' | 'edit' | 'directory';
+  }>({
+    open: false,
+    targetQuery: null,
+    fallbackAuthor: null,
+    initialMode: 'profile',
+  });
   const [showGlobalSettings, setShowGlobalSettings] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showSampleImport, setShowSampleImport] = useState(false);
@@ -259,6 +273,85 @@ export default function App() {
     window.setTimeout(() => {
       setToast((curr) => (curr?.text === text ? null : curr));
     }, 4500);
+  }, []);
+
+  const openMyProfile = useCallback(() => {
+    if (!user) {
+      setProfileModal({
+        open: true,
+        targetQuery: null,
+        fallbackAuthor: null,
+        initialMode: 'directory',
+      });
+      return;
+    }
+    setProfileModal({
+      open: true,
+      targetQuery: user.uid,
+      fallbackAuthor: {
+        uid: user.uid,
+        name: user.displayName || undefined,
+        photoUrl: user.photoURL || undefined,
+      },
+      initialMode: 'profile',
+    });
+  }, [user]);
+
+  const openCreatorsDirectory = useCallback(() => {
+    setProfileModal({
+      open: true,
+      targetQuery: null,
+      fallbackAuthor: null,
+      initialMode: 'directory',
+    });
+  }, []);
+
+  const openCreatorProfile = useCallback(
+    (authorUid: string, fallbackName?: string, fallbackPhotoUrl?: string) => {
+      setProfileModal({
+        open: true,
+        targetQuery: authorUid,
+        fallbackAuthor: { uid: authorUid, name: fallbackName, photoUrl: fallbackPhotoUrl },
+        initialMode: 'profile',
+      });
+    },
+    []
+  );
+
+  const closeProfileModal = useCallback(() => {
+    setProfileModal((prev) => ({ ...prev, open: false }));
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('u') || url.searchParams.has('profile')) {
+        url.searchParams.delete('u');
+        url.searchParams.delete('profile');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+    } catch {
+      // ignore URL cleanup errors
+    }
+  }, []);
+
+  useEffect(() => {
+    const checkProfileQuery = () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const target = params.get('u') || params.get('profile');
+        if (target && target.trim()) {
+          setProfileModal({
+            open: true,
+            targetQuery: target.trim(),
+            fallbackAuthor: null,
+            initialMode: 'profile',
+          });
+        }
+      } catch {
+        // ignore URL parse errors
+      }
+    };
+    checkProfileQuery();
+    window.addEventListener('popstate', checkProfileQuery);
+    return () => window.removeEventListener('popstate', checkProfileQuery);
   }, []);
 
   // Load projects & settings from IndexedDB on mount
@@ -3068,6 +3161,8 @@ export default function App() {
             onEmptyTrash={() => void handleEmptyTrash()}
             onOpenThemeStore={() => setShowThemeStore(true)}
             onOpenSettings={() => setShowGlobalSettings(true)}
+            onOpenProfile={openMyProfile}
+            onOpenCreators={openCreatorsDirectory}
             onNotice={showNotice}
             cloudSyncState={cloudSyncState}
             lastCloudSyncedAt={lastCloudSyncedAt}
@@ -3108,6 +3203,8 @@ export default function App() {
             onToggleBottomPanel={() => setBottomPanelOpen((v) => !v)}
             onOpenSettings={() => setShowGlobalSettings(true)}
             onOpenThemeStore={() => setShowThemeStore(true)}
+            onOpenProfile={openMyProfile}
+            onOpenCreators={openCreatorsDirectory}
             onOpenCommandPalette={() => setShowCommandPalette(true)}
             onExportProjectJson={() => handleExportProjectJson(activeProject.id)}
             onExportBackupJson={handleExportBackup}
@@ -3625,6 +3722,51 @@ export default function App() {
               );
               return res.liked;
             }}
+            onOpenCreatorProfile={openCreatorProfile}
+            onOpenCreatorsDirectory={openCreatorsDirectory}
+            onOpenMyProfile={openMyProfile}
+            onNotice={showNotice}
+          />
+        </Suspense>
+      )}
+
+      {/* Public Creator Profiles & Creators Directory Modal */}
+      {profileModal.open && (
+        <Suspense fallback={null}>
+          <PublicProfileModal
+            open={profileModal.open}
+            targetQuery={profileModal.targetQuery}
+            fallbackAuthor={profileModal.fallbackAuthor}
+            initialMode={profileModal.initialMode}
+            publishedThemes={publishedThemes}
+            activeThemeId={settings.theme}
+            onClose={closeProfileModal}
+            onApplyTheme={(t) => {
+              setPreviewTheme(null);
+              updateGlobalSettings((s) => {
+                let nextCommunity = s.communityThemes;
+                if (t.origin === 'community' && t.authorUid) {
+                  const exists = s.communityThemes.some((c) => c.id === t.id);
+                  nextCommunity = exists
+                    ? s.communityThemes.map((c) => (c.id === t.id ? t : c))
+                    : [t, ...s.communityThemes];
+                }
+                return {
+                  ...s,
+                  theme: t.id,
+                  communityThemes: nextCommunity,
+                  installedThemeIds: s.installedThemeIds.includes(t.id)
+                    ? s.installedThemeIds
+                    : [...s.installedThemeIds, t.id],
+                };
+              });
+              showNotice('ok', `Applied theme "${t.name}".`);
+            }}
+            onStartPreviewTheme={(t) => {
+              setPreviewTheme(t);
+              showNotice('ok', `Previewing "${t.name}". Open Theme Store or apply to keep it.`);
+            }}
+            onOpenThemeStore={() => setShowThemeStore(true)}
             onNotice={showNotice}
           />
         </Suspense>

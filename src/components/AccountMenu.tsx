@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ChevronDown, Cloud, CloudOff, LogIn, LogOut, Palette, RefreshCw, User as UserIcon, WifiOff } from 'lucide-react';
+import { AlertCircle, ChevronDown, Cloud, CloudOff, Globe, LogIn, LogOut, Palette, RefreshCw, User as UserIcon, Users, WifiOff } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 
 export type CloudSyncState = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
@@ -9,6 +9,8 @@ interface AccountMenuProps {
   cloudSyncState?: CloudSyncState;
   lastSyncedAt?: number | null;
   onSyncNow?: () => void;
+  onOpenProfile?: () => void;
+  onOpenCreators?: () => void;
   onOpenThemeStore?: () => void;
   onNotice?: (kind: 'ok' | 'err', text: string) => void;
 }
@@ -18,6 +20,8 @@ export function AccountMenu({
   cloudSyncState = 'idle',
   lastSyncedAt = null,
   onSyncNow,
+  onOpenProfile,
+  onOpenCreators,
   onOpenThemeStore,
   onNotice,
 }: AccountMenuProps) {
@@ -226,6 +230,34 @@ export function AccountMenu({
                     ? 'Offline (Sync Queued)'
                     : 'Sync Account Workspace'}
                 </span>
+              </button>
+            )}
+
+            {onOpenProfile && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenProfile();
+                }}
+                className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+              >
+                <Globe className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                <span>My Public Profile</span>
+              </button>
+            )}
+
+            {onOpenCreators && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenCreators();
+                }}
+                className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+              >
+                <Users className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                <span>Creators Directory</span>
               </button>
             )}
 

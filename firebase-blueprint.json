@@ -213,6 +213,85 @@
         }
       },
       "required": ["ownerUid", "id", "name", "clientUpdatedAt", "project", "cloudCreatedAt", "cloudUpdatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Publicly visible creator profile for YuzuCode users (strictly separated from private email/account data).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9][a-z0-9_\\-]{1,31}$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "bio": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^https?://.*$"
+        },
+        "bannerColor": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "favoriteStandard": {
+          "type": "string",
+          "enum": ["cpp17", "cpp20", "cpp23"]
+        },
+        "atcoderHandle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_]*$"
+        },
+        "codeforcesHandle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_.-]*$"
+        },
+        "githubHandle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9-]*$"
+        },
+        "websiteUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "pattern": "^https?://.*$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "handle", "displayName", "bio", "isPublic", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -227,6 +306,10 @@
     "/users/{userId}/projects/{projectId}": {
       "schema": { "$ref": "#/entities/UserProjectSync" },
       "description": "Private per-account synchronized C++ projects including widget layouts and connection graphs."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Publicly browseable YuzuCode creator profiles keyed by Firebase Auth UID."
     },
     "/publishedThemes/{themeId}": {
       "schema": { "$ref": "#/entities/PublishedTheme" },

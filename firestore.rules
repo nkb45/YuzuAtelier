@@ -96,6 +96,38 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'handle', 'displayName', 'bio', 'isPublic', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'handle', 'displayName', 'bio', 'photoURL', 'bannerColor',
+          'favoriteStandard', 'atcoderHandle', 'codeforcesHandle', 'githubHandle',
+          'websiteUrl', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.handle is string
+        && data.handle.size() >= 2
+        && data.handle.size() <= 32
+        && data.handle.matches('^[a-z0-9][a-z0-9_\\-]{1,31}$')
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 48
+        && data.bio is string
+        && data.bio.size() <= 300
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500 && (data.photoURL == '' || data.photoURL.matches('^https?://.*$'))))
+        && (!('bannerColor' in data) || isValidColorToken(data.bannerColor))
+        && (!('favoriteStandard' in data) || data.favoriteStandard in ['cpp17', 'cpp20', 'cpp23'])
+        && (!('atcoderHandle' in data) || (data.atcoderHandle is string && data.atcoderHandle.size() <= 40 && data.atcoderHandle.matches('^[a-zA-Z0-9_]*$')))
+        && (!('codeforcesHandle' in data) || (data.codeforcesHandle is string && data.codeforcesHandle.size() <= 40 && data.codeforcesHandle.matches('^[a-zA-Z0-9_.-]*$')))
+        && (!('githubHandle' in data) || (data.githubHandle is string && data.githubHandle.size() <= 40 && data.githubHandle.matches('^[a-zA-Z0-9-]*$')))
+        && (!('websiteUrl' in data) || (data.websiteUrl is string && data.websiteUrl.size() <= 240 && (data.websiteUrl == '' || data.websiteUrl.matches('^https?://.*$'))))
+        && data.isPublic is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidPublishedTheme(data, themeId) {
       return data.keys().hasAll([
           'id', 'name', 'description', 'author', 'authorUid',
@@ -261,6 +293,29 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'project', 'clientUpdatedAt', 'cloudUpdatedAt']);
         allow delete: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
       }
+    }
+
+    match /publicProfiles/{userId} {
+      allow get: if isValidId(userId) && (resource == null || existing().isPublic == true || isOwner(userId));
+      allow list: if existing().isPublic == true;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'handle', 'displayName', 'bio', 'photoURL', 'bannerColor',
+          'favoriteStandard', 'atcoderHandle', 'codeforcesHandle', 'githubHandle',
+          'websiteUrl', 'isPublic', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
     }
 
     match /publishedThemes/{themeId} {
