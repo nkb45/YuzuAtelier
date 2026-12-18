@@ -135,6 +135,11 @@ export async function fetchPublicProfileByUid(
       profileCache.set(cleanUid, mapped);
       return mapped;
     } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : '';
+      if (code === 'permission-denied' || code === 'firestore/permission-denied') {
+        profileCache.set(cleanUid, null);
+        return null;
+      }
       handleFirestoreError(error, OperationType.GET, path);
     } finally {
       inFlightProfileReads.delete(cleanUid);

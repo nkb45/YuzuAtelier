@@ -137,6 +137,7 @@ import {
   validateBackupPayload,
 } from './utils/storage';
 import { matchesShortcut } from './utils/themeUtils';
+import { auth } from './firebase';
 import { useAuth } from './contexts/AuthContext';
 import type { CloudSyncState } from './components/AccountMenu';
 import {
@@ -155,7 +156,7 @@ import {
 } from './services/userSyncService';
 
 export default function App() {
-  const { user } = useAuth();
+  const { user, openAuthModal } = useAuth();
   const [projects, setProjects] = useState<ProjectData[]>([]);
   const [settings, setSettings] = useState<GlobalSettings>(DEFAULT_GLOBAL_SETTINGS);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -197,7 +198,7 @@ export default function App() {
       const saved = window.localStorage.getItem('yuzucode-bottom-panel-open');
       if (saved === 'true') return true;
       if (saved === 'false') return false;
-      return typeof window !== 'undefined' && window.innerWidth >= 900;
+      return false;
     } catch {
       return false;
     }
@@ -901,8 +902,43 @@ export default function App() {
     [settings.customLayouts]
   );
 
+  const syncDirtyEditorsNow = useCallback((): ProjectData | null => {
+    const edits = new Map<string, string>();
+    for (const actions of Object.values(editorActionsRef.current)) {
+      const flushed = actions?.flushPendingContent?.(false);
+      if (flushed) {
+        for (const item of flushed) {
+          edits.set(item.fileId, item.content);
+        }
+      }
+    }
+    const baseProj = activeProjectRef.current;
+    if (!baseProj) return null;
+    if (edits.size === 0) return baseProj;
+
+    const now = Date.now();
+    const updatedProj: ProjectData = {
+      ...baseProj,
+      updatedAt: now,
+      files: baseProj.files.map((f) =>
+        edits.has(f.id) ? { ...f, content: edits.get(f.id)!, updatedAt: now } : f
+      ),
+    };
+    activeProjectRef.current = updatedProj;
+    dirtyProjectRef.current = updatedProj;
+    setProjects((prev) => prev.map((p) => (p.id === updatedProj.id ? updatedProj : p)));
+    return updatedProj;
+  }, []);
+
   const openProjectById = useCallback(
     (pid: string, layoutId?: string) => {
+      if (activeProjectRef.current && activeProjectRef.current.id !== pid) {
+        const flushedPrev = syncDirtyEditorsNow();
+        if (flushedPrev && dirtyProjectRef.current?.id === flushedPrev.id) {
+          void saveProjectToDb(flushedPrev).catch(() => undefined);
+          dirtyProjectRef.current = null;
+        }
+      }
       const targetLayout = layoutId
         ? allAvailableLayouts.find((l) => l.id === layoutId) || null
         : null;
@@ -976,7 +1012,7 @@ export default function App() {
           : s.recentLayoutIds,
       }));
     },
-    [allAvailableLayouts, settings.defaultWidgetRowHeight, settings.defaultPanelHeaderMode, updateGlobalSettings]
+    [allAvailableLayouts, settings.defaultWidgetRowHeight, settings.defaultPanelHeaderMode, syncDirtyEditorsNow, updateGlobalSettings]
   );
 
   // Configurable debounced auto-save for project edits
@@ -1009,7 +1045,8 @@ export default function App() {
 
   const flushProjectSave = useCallback(
     async (explicitProject?: ProjectData) => {
-      const target = explicitProject || dirtyProjectRef.current || activeProject;
+      const synced = explicitProject ? null : syncDirtyEditorsNow();
+      const target = explicitProject || dirtyProjectRef.current || synced || activeProject;
       if (!target) return;
       if (autosaveTimerRef.current) {
         window.clearTimeout(autosaveTimerRef.current);
@@ -1043,7 +1080,7 @@ export default function App() {
         showNotice('err', `Save failed: ${err instanceof Error ? err.message : 'IndexedDB error'}`);
       }
     },
-    [activeProject, showNotice]
+    [activeProject, showNotice, syncDirtyEditorsNow]
   );
 
   const updateActiveProject = useCallback(
@@ -2175,6 +2212,7 @@ export default function App() {
 
   const formatFileById = useCallback(
     (fileId: string) => {
+      syncDirtyEditorsNow();
       updateActiveProject((p) => ({
         ...p,
         files: p.files.map((f) =>
@@ -2185,7 +2223,7 @@ export default function App() {
       }));
       showNotice('ok', 'Formatted C++ file.');
     },
-    [updateActiveProject, settings.editorTabSize, showNotice]
+    [syncDirtyEditorsNow, updateActiveProject, settings.editorTabSize, showNotice]
   );
 
   const registerEditorActions = useCallback(
@@ -2294,9 +2332,55 @@ export default function App() {
       const activeFile =
         projSnapshot.files.find((f) => f.id === projSnapshot.activeFileId) || projSnapshot.files[0];
 
+      const activeUser = user || auth.currentUser;
+      if (!activeUser) {
+        openAuthModal('signin');
+        const message = 'Sign in with a verified email to compile or run C++ code.';
+        return {
+          id: createId('exec'),
+          timestamp: Date.now(),
+          fileName: activeFile?.name || 'main.cpp',
+          cppStandard: projSnapshot.compiler.standard,
+          compilerOptions: projSnapshot.compiler.options,
+          stdin,
+          stdout: '',
+          stderr: message,
+          compileOutput: '',
+          statusDescription: message,
+          errorType: 'auth_required',
+          executionTimeMs: 0,
+          memoryUsageKb: 0,
+          exitCode: null,
+        };
+      }
+      if (!activeUser.emailVerified) {
+        openAuthModal('verify');
+        const message = 'Verify your email address before running or compiling C++ code.';
+        return {
+          id: createId('exec'),
+          timestamp: Date.now(),
+          fileName: activeFile?.name || 'main.cpp',
+          cppStandard: projSnapshot.compiler.standard,
+          compilerOptions: projSnapshot.compiler.options,
+          stdin,
+          stdout: '',
+          stderr: message,
+          compileOutput: '',
+          statusDescription: message,
+          errorType: 'email_not_verified',
+          executionTimeMs: 0,
+          memoryUsageKb: 0,
+          exitCode: null,
+        };
+      }
+
+      const idToken = await activeUser.getIdToken();
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         signal,
         body: JSON.stringify({
           sourceCode,
@@ -2312,6 +2396,11 @@ export default function App() {
       if (!res.ok || !data) {
         const message = (data?.message as string) || `Server returned HTTP ${res.status}`;
         const errType = (data?.errorType as string) || 'compiler_api_error';
+        if (res.status === 401 || errType === 'auth_required' || errType === 'invalid_auth_token') {
+          openAuthModal('signin');
+        } else if (res.status === 403 && errType === 'email_not_verified') {
+          openAuthModal('verify');
+        }
         return {
           id: createId('exec'),
           timestamp: Date.now(),
@@ -2350,14 +2439,26 @@ export default function App() {
         note: typeof data.note === 'string' ? data.note : undefined,
       };
     },
-    []
+    [openAuthModal, user]
   );
 
   const runActiveCode = useCallback(
     async (customStdin?: string, compileOnly = false): Promise<ExecutionRecord | null> => {
-      if (!activeProject) return null;
+      const syncedProj = syncDirtyEditorsNow() || activeProject;
+      if (!syncedProj) return null;
+      const activeUser = user || auth.currentUser;
+      if (!activeUser) {
+        openAuthModal('signin');
+        showNotice('err', 'Sign in with a verified email to compile or run C++ code.');
+        return null;
+      }
+      if (!activeUser.emailVerified) {
+        openAuthModal('verify');
+        showNotice('err', 'Verify your email address before running or compiling C++ code.');
+        return null;
+      }
       const activeFile =
-        activeProject.files.find((f) => f.id === activeProject.activeFileId) || activeProject.files[0];
+        syncedProj.files.find((f) => f.id === syncedProj.activeFileId) || syncedProj.files[0];
       if (!activeFile || !activeFile.content.trim()) {
         showNotice('err', 'Active C++ file is empty. Write code before running.');
         return null;
@@ -2385,17 +2486,17 @@ export default function App() {
       }, 450);
 
       try {
-        const stdinToUse = customStdin !== undefined ? customStdin : activeProject.stdin;
+        const stdinToUse = customStdin !== undefined ? customStdin : syncedProj.stdin;
         const bundled = bundleCppSourceForExecution(
           activeFile,
-          activeProject.files,
-          activeProject.compiler.options
+          syncedProj.files,
+          syncedProj.compiler.options
         );
         const record = await callCompilerEndpoint(
           bundled.code,
           stdinToUse,
           compileOnly,
-          activeProject,
+          syncedProj,
           controller.signal
         );
         updateActiveProject((p) => ({
@@ -2451,24 +2552,36 @@ export default function App() {
         setExecutionPhase('idle');
       }
     },
-    [activeProject, callCompilerEndpoint, emitWidgetTypeSignals, showNotice, updateActiveProject]
+    [activeProject, callCompilerEndpoint, emitWidgetTypeSignals, openAuthModal, showNotice, syncDirtyEditorsNow, updateActiveProject, user]
   );
   runActiveCodeRef.current = runActiveCode;
 
   const runAllTestCases = useCallback(
     async (singleIndex?: number) => {
-      if (!activeProject) return;
+      const syncedProj = syncDirtyEditorsNow() || activeProject;
+      if (!syncedProj) return;
+      const activeUser = user || auth.currentUser;
+      if (!activeUser) {
+        openAuthModal('signin');
+        showNotice('err', 'Sign in with a verified email to run test cases.');
+        return;
+      }
+      if (!activeUser.emailVerified) {
+        openAuthModal('verify');
+        showNotice('err', 'Verify your email address before running test cases.');
+        return;
+      }
       const activeFile =
-        activeProject.files.find((f) => f.id === activeProject.activeFileId) || activeProject.files[0];
+        syncedProj.files.find((f) => f.id === syncedProj.activeFileId) || syncedProj.files[0];
       if (!activeFile || !activeFile.content.trim()) {
         showNotice('err', 'Active C++ file is empty.');
         return;
       }
       const cases = singleIndex
-        ? activeProject.testCases[singleIndex - 1]
-          ? [activeProject.testCases[singleIndex - 1]]
+        ? syncedProj.testCases[singleIndex - 1]
+          ? [syncedProj.testCases[singleIndex - 1]]
           : []
-        : activeProject.testCases;
+        : syncedProj.testCases;
       if (cases.length === 0) {
         showNotice('err', 'No test cases available to run.');
         return;
@@ -2480,13 +2593,13 @@ export default function App() {
 
       setExecutionPhase('running');
       const results: TestCaseResult[] = [];
-      const timeLimitMs = activeProject.compiler.cpuTimeLimitSec * 1000;
+      const timeLimitMs = syncedProj.compiler.cpuTimeLimitSec * 1000;
 
       try {
         const bundled = bundleCppSourceForExecution(
           activeFile,
-          activeProject.files,
-          activeProject.compiler.options
+          syncedProj.files,
+          syncedProj.compiler.options
         );
         for (const tc of cases) {
           if (controller.signal.aborted) break;
@@ -2494,7 +2607,7 @@ export default function App() {
             bundled.code,
             tc.input,
             false,
-            activeProject,
+            syncedProj,
             controller.signal
           );
           const statusId =
@@ -2506,7 +2619,10 @@ export default function App() {
               ? 11
               : rec.errorType === 'compiler_api_error' ||
                 rec.errorType === 'judge0_api_error' ||
-                rec.errorType === 'network_error'
+                rec.errorType === 'network_error' ||
+                rec.errorType === 'auth_required' ||
+                rec.errorType === 'email_not_verified' ||
+                rec.errorType === 'invalid_auth_token'
               ? 13
               : 3;
 
@@ -2574,7 +2690,7 @@ export default function App() {
         setExecutionPhase('idle');
       }
     },
-    [activeProject, callCompilerEndpoint, emitWidgetTypeSignals, showNotice, updateActiveProject]
+    [activeProject, callCompilerEndpoint, emitWidgetTypeSignals, openAuthModal, showNotice, syncDirtyEditorsNow, updateActiveProject, user]
   );
   runAllTestCasesRef.current = runAllTestCases;
 
@@ -2587,9 +2703,19 @@ export default function App() {
       minVal: number;
       maxVal: number;
     }) => {
-      if (!activeProject) return { status: 'No active project.' };
+      const syncedProj = syncDirtyEditorsNow() || activeProject;
+      if (!syncedProj) return { status: 'No active project.' };
+      const activeUser = user || auth.currentUser;
+      if (!activeUser) {
+        openAuthModal('signin');
+        return { status: 'Sign in with a verified email to run stress tests.' };
+      }
+      if (!activeUser.emailVerified) {
+        openAuthModal('verify');
+        return { status: 'Verify your email address before running stress tests.' };
+      }
       const activeFile =
-        activeProject.files.find((f) => f.id === activeProject.activeFileId) || activeProject.files[0];
+        syncedProj.files.find((f) => f.id === syncedProj.activeFileId) || syncedProj.files[0];
       if (!activeFile || !activeFile.content.trim()) {
         return { status: 'Active C++ file is empty.' };
       }
@@ -2601,13 +2727,13 @@ export default function App() {
 
       const bundledMain = bundleCppSourceForExecution(
         activeFile,
-        activeProject.files,
-        activeProject.compiler.options
+        syncedProj.files,
+        syncedProj.compiler.options
       );
       const bundledBrute = bundleCppSourceForExecution(
         { name: '__brute.cpp', content: params.bruteCode },
-        activeProject.files,
-        activeProject.compiler.options
+        syncedProj.files,
+        syncedProj.compiler.options
       );
 
       try {
@@ -2622,8 +2748,8 @@ export default function App() {
             maxVal: params.maxVal,
           });
           const [mainRec, bruteRec] = await Promise.all([
-            callCompilerEndpoint(bundledMain.code, input, false, activeProject, controller.signal),
-            callCompilerEndpoint(bundledBrute.code, input, false, activeProject, controller.signal),
+            callCompilerEndpoint(bundledMain.code, input, false, syncedProj, controller.signal),
+            callCompilerEndpoint(bundledBrute.code, input, false, syncedProj, controller.signal),
           ]);
           if (controller.signal.aborted) {
             return { status: 'Stress test stopped by user.' };
@@ -2660,7 +2786,7 @@ export default function App() {
         setExecutionPhase('idle');
       }
     },
-    [activeProject, callCompilerEndpoint]
+    [activeProject, callCompilerEndpoint, openAuthModal, syncDirtyEditorsNow, user]
   );
 
   // Backup Export & Import

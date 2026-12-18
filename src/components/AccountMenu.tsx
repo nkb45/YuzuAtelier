@@ -55,7 +55,10 @@ export function AccountMenu({
           if (!cancelled) setIsAiAdmin(false);
           return;
         }
-        const data = (await res.json()) as { isAdmin?: boolean };
+        const data = (await res.json()) as { isAdmin?: boolean; claimsUpdated?: boolean };
+        if (data?.claimsUpdated && !cancelled) {
+          await user.getIdToken(true).catch(() => undefined);
+        }
         if (!cancelled) setIsAiAdmin(Boolean(data?.isAdmin));
       } catch {
         if (!cancelled) setIsAiAdmin(false);

@@ -211,6 +211,7 @@ export interface EditorRegisteredActions {
   insertText: (txt: string) => void;
   openSearch: () => void;
   scrollToLine: (lineNumber: number) => void;
+  flushPendingContent?: (emitCallback?: boolean) => Array<{ fileId: string; content: string }>;
 }
 
 interface CodeEditorPaneProps {
@@ -298,13 +299,18 @@ export function CodeEditorPane({
   const fileStatesRef = useRef<Map<string, EditorState>>(new Map());
   const loadedFileIdRef = useRef<string | null>(null);
   const suppressUpdateRef = useRef(false);
+  const dirtyFileIdsRef = useRef<Set<string>>(new Set());
+  const lastSyncedContentRef = useRef<Map<string, string>>(new Map());
+  const debounceTimerRef = useRef<number | null>(null);
+  const minimapRafRef = useRef<number | null>(null);
+  const cursorBadgeRef = useRef<HTMLSpanElement | null>(null);
+  const hasSelectionRef = useRef(false);
 
   const [showSearch, setShowSearch] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [replaceText, setReplaceText] = useState('');
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [tabDragOver, setTabDragOver] = useState(false);
-  const [cursorInfo, setCursorInfo] = useState({ line: 1, col: 1 });
   const [hasSelection, setHasSelection] = useState(false);
 
   const openTabs = useMemo(() => {
@@ -320,6 +326,9 @@ export function CodeEditorPane({
 
   const activeFileRef = useRef(activeFile);
   activeFileRef.current = activeFile;
+
+  const showMinimapRef = useRef(showMinimap);
+  showMinimapRef.current = showMinimap;
 
   const onUpdateRef = useRef(onUpdateFileContent);
   onUpdateRef.current = onUpdateFileContent;
@@ -498,6 +507,79 @@ export function CodeEditorPane({
   const drawMinimapRef = useRef(drawMinimap);
   drawMinimapRef.current = drawMinimap;
 
+  const scheduleMinimapDraw = (view: EditorView) => {
+    if (!showMinimapRef.current) return;
+    if (minimapRafRef.current !== null) return;
+    minimapRafRef.current = requestAnimationFrame(() => {
+      minimapRafRef.current = null;
+      if (viewRef.current === view) {
+        drawMinimapRef.current(view);
+      }
+    });
+  };
+  const scheduleMinimapDrawRef = useRef(scheduleMinimapDraw);
+  scheduleMinimapDrawRef.current = scheduleMinimapDraw;
+
+  const updateCursorDisplay = (lineNumber: number, col: number, selEmpty: boolean) => {
+    if (cursorBadgeRef.current) {
+      cursorBadgeRef.current.textContent = `Ln ${lineNumber}, Col ${col} · C++`;
+    }
+    const nextHasSelection = !selEmpty;
+    if (hasSelectionRef.current !== nextHasSelection) {
+      hasSelectionRef.current = nextHasSelection;
+      setHasSelection(nextHasSelection);
+    }
+    onCursorRef.current?.(lineNumber, col);
+  };
+  const updateCursorDisplayRef = useRef(updateCursorDisplay);
+  updateCursorDisplayRef.current = updateCursorDisplay;
+
+  const flushPendingContent = (emitCallback = true): Array<{ fileId: string; content: string }> => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (dirtyFileIdsRef.current.size === 0) return [];
+
+    const view = viewRef.current;
+    const loadedId = loadedFileIdRef.current;
+    const flushed: Array<{ fileId: string; content: string }> = [];
+
+    for (const fileId of dirtyFileIdsRef.current) {
+      let text: string | undefined;
+      if (view && loadedId === fileId) {
+        text = view.state.doc.toString();
+      } else {
+        text = fileStatesRef.current.get(fileId)?.doc.toString();
+      }
+      if (text !== undefined) {
+        lastSyncedContentRef.current.set(fileId, text);
+        flushed.push({ fileId, content: text });
+        if (emitCallback) {
+          onUpdateRef.current(fileId, text);
+        }
+      }
+    }
+
+    dirtyFileIdsRef.current.clear();
+    return flushed;
+  };
+  const flushPendingContentRef = useRef(flushPendingContent);
+  flushPendingContentRef.current = flushPendingContent;
+
+  const scheduleContentSync = (fileId: string) => {
+    dirtyFileIdsRef.current.add(fileId);
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      flushPendingContentRef.current(true);
+    }, 220);
+  };
+  const scheduleContentSyncRef = useRef(scheduleContentSync);
+  scheduleContentSyncRef.current = scheduleContentSync;
+
   const hasActiveFile = Boolean(activeFile);
   const wasEmptyRef = useRef(!hasActiveFile);
 
@@ -538,18 +620,16 @@ export function CodeEditorPane({
         ]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !suppressUpdateRef.current && activeFileRef.current) {
-            onUpdateRef.current(activeFileRef.current.id, update.state.doc.toString());
+            scheduleContentSyncRef.current(activeFileRef.current.id);
           }
           if (update.selectionSet || update.docChanged) {
             const sel = update.state.selection.main;
             const line = update.state.doc.lineAt(sel.head);
             const col = sel.head - line.from + 1;
-            setCursorInfo({ line: line.number, col });
-            setHasSelection(!sel.empty);
-            onCursorRef.current?.(line.number, col);
+            updateCursorDisplayRef.current(line.number, col, sel.empty);
           }
           if (update.docChanged || update.geometryChanged || update.selectionSet || update.viewportChanged) {
-            drawMinimapRef.current(update.view);
+            scheduleMinimapDrawRef.current(update.view);
           }
         }),
       ],
@@ -560,6 +640,8 @@ export function CodeEditorPane({
     for (const cachedId of fileStatesRef.current.keys()) {
       if (!validIds.has(cachedId)) {
         fileStatesRef.current.delete(cachedId);
+        lastSyncedContentRef.current.delete(cachedId);
+        dirtyFileIdsRef.current.delete(cachedId);
       }
     }
   }, [files]);
@@ -568,17 +650,22 @@ export function CodeEditorPane({
     if (!hasActiveFile || !hostRef.current) {
       wasEmptyRef.current = true;
       loadedFileIdRef.current = null;
+      hasSelectionRef.current = false;
       setHasSelection(false);
       return;
     }
 
     const currentFile = activeFileRef.current;
     const fileId = currentFile?.id ?? null;
+    const currentContent = currentFile?.content ?? '';
+    if (fileId) {
+      lastSyncedContentRef.current.set(fileId, currentContent);
+    }
     const cachedState = fileId ? fileStatesRef.current.get(fileId) : undefined;
     const state =
-      cachedState && cachedState.doc.toString() === (currentFile?.content ?? '')
+      cachedState && cachedState.doc.toString() === currentContent
         ? cachedState
-        : createFileEditorState(currentFile?.content ?? '');
+        : createFileEditorState(currentContent);
 
     loadedFileIdRef.current = fileId;
 
@@ -591,21 +678,23 @@ export function CodeEditorPane({
     const sel = view.state.selection.main;
     const initLine = view.state.doc.lineAt(sel.head);
     const initCol = sel.head - initLine.from + 1;
-    setCursorInfo({ line: initLine.number, col: initCol });
-    setHasSelection(!sel.empty);
-    onCursorRef.current?.(initLine.number, initCol);
+    updateCursorDisplayRef.current(initLine.number, initCol, sel.empty);
 
     const scroller = view.scrollDOM;
-    const onScroll = () => drawMinimapRef.current(view);
+    const onScroll = () => scheduleMinimapDrawRef.current(view);
+    const onBlur = () => {
+      flushPendingContentRef.current(true);
+    };
     scroller.addEventListener('scroll', onScroll, { passive: true });
+    view.contentDOM.addEventListener('blur', onBlur);
 
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(() => drawMinimapRef.current(view));
+      ro = new ResizeObserver(() => scheduleMinimapDrawRef.current(view));
       ro.observe(scroller);
     }
 
-    drawMinimapRef.current(view);
+    scheduleMinimapDrawRef.current(view);
 
     if (wasEmptyRef.current) {
       wasEmptyRef.current = false;
@@ -617,10 +706,16 @@ export function CodeEditorPane({
     }
 
     return () => {
+      if (minimapRafRef.current !== null) {
+        cancelAnimationFrame(minimapRafRef.current);
+        minimapRafRef.current = null;
+      }
+      flushPendingContentRef.current(true);
       if (loadedFileIdRef.current) {
         fileStatesRef.current.set(loadedFileIdRef.current, view.state);
       }
       ro?.disconnect();
+      view.contentDOM.removeEventListener('blur', onBlur);
       scroller.removeEventListener('scroll', onScroll);
       view.destroy();
       viewRef.current = null;
@@ -633,21 +728,17 @@ export function CodeEditorPane({
     const canvas = minimapCanvasRef.current;
     if (!view || !showMinimap || !canvas) return;
 
-    drawMinimapRef.current(view);
-    const raf = requestAnimationFrame(() => {
-      if (viewRef.current) drawMinimapRef.current(viewRef.current);
-    });
+    scheduleMinimapDrawRef.current(view);
 
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(() => {
-        if (viewRef.current) drawMinimapRef.current(viewRef.current);
+        if (viewRef.current) scheduleMinimapDrawRef.current(viewRef.current);
       });
       ro.observe(canvas);
     }
 
     return () => {
-      cancelAnimationFrame(raf);
       ro?.disconnect();
     };
   }, [widgetId, showMinimap, activeFile?.id]);
@@ -677,6 +768,7 @@ export function CodeEditorPane({
         });
         view.focus();
       },
+      flushPendingContent: (emitCallback = true) => flushPendingContentRef.current(emitCallback),
     });
   }, [widgetId, registerEditorActions]);
 
@@ -688,8 +780,12 @@ export function CodeEditorPane({
     if (prevFileId !== activeFile.id) {
       if (prevFileId) {
         fileStatesRef.current.set(prevFileId, view.state);
+        if (dirtyFileIdsRef.current.has(prevFileId)) {
+          flushPendingContentRef.current(true);
+        }
       }
       loadedFileIdRef.current = activeFile.id;
+      lastSyncedContentRef.current.set(activeFile.id, activeFile.content);
 
       let nextState = fileStatesRef.current.get(activeFile.id);
       if (!nextState) {
@@ -736,11 +832,20 @@ export function CodeEditorPane({
       const sel = view.state.selection.main;
       const line = view.state.doc.lineAt(sel.head);
       const col = sel.head - line.from + 1;
-      setCursorInfo({ line: line.number, col });
-      setHasSelection(!sel.empty);
-      onCursorRef.current?.(line.number, col);
-      drawMinimapRef.current(view);
+      updateCursorDisplayRef.current(line.number, col, sel.empty);
+      scheduleMinimapDrawRef.current(view);
       return;
+    }
+
+    if (lastSyncedContentRef.current.get(activeFile.id) === activeFile.content) {
+      return;
+    }
+
+    lastSyncedContentRef.current.set(activeFile.id, activeFile.content);
+    dirtyFileIdsRef.current.delete(activeFile.id);
+    if (debounceTimerRef.current !== null && dirtyFileIdsRef.current.size === 0) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
     }
 
     const targetText = activeFile.content;
@@ -754,8 +859,8 @@ export function CodeEditorPane({
       } finally {
         suppressUpdateRef.current = false;
       }
+      scheduleMinimapDrawRef.current(view);
     }
-    drawMinimapRef.current(view);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeFile?.id, activeFile?.content]);
 
@@ -777,7 +882,7 @@ export function CodeEditorPane({
         bracketMatchCompRef.current.reconfigure(bracketMatchingEnabled ? bracketMatching() : []),
       ],
     });
-    drawMinimapRef.current(view);
+    scheduleMinimapDrawRef.current(view);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     themeDef,
@@ -806,7 +911,7 @@ export function CodeEditorPane({
       caseSensitive,
     });
     view.dispatch({ effects: setSearchQuery.of(query) });
-    drawMinimapRef.current(view);
+    scheduleMinimapDrawRef.current(view);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showSearch, searchText, replaceText, caseSensitive]);
 
@@ -852,7 +957,7 @@ export function CodeEditorPane({
     const view = viewRef.current;
     if (!view || !activeFile || !onSendSelectionToAi) return;
     const sel = view.state.selection.main;
-    const selectionText = sel.empty ? activeFile.content : view.state.sliceDoc(sel.from, sel.to);
+    const selectionText = sel.empty ? view.state.doc.toString() : view.state.sliceDoc(sel.from, sel.to);
     const lineFrom = sel.empty ? 1 : view.state.doc.lineAt(sel.from).number;
     const lineTo = sel.empty ? view.state.doc.lines : view.state.doc.lineAt(sel.to).number;
     onSendSelectionToAi({
@@ -922,14 +1027,20 @@ export function CodeEditorPane({
               >
                 <button
                   type="button"
-                  onClick={() => onSelectTab(file.id)}
+                  onClick={() => {
+                    flushPendingContent(true);
+                    onSelectTab(file.id);
+                  }}
                   className="font-mono text-[11px] font-medium cursor-pointer whitespace-nowrap"
                 >
                   {file.name}
                 </button>
                 <button
                   type="button"
-                  onClick={() => onCloseTab(file.id)}
+                  onClick={() => {
+                    flushPendingContent(true);
+                    onCloseTab(file.id);
+                  }}
                   aria-label={`Close tab ${file.name}`}
                   className="opacity-55 hover:opacity-100 cursor-pointer p-0.5"
                 >
@@ -974,7 +1085,10 @@ export function CodeEditorPane({
           {activeFile && (
             <button
               type="button"
-              onClick={() => onFormatActiveFile(activeFile.id)}
+              onClick={() => {
+                flushPendingContent(true);
+                onFormatActiveFile(activeFile.id);
+              }}
               title="Format C++ File"
               aria-label="Format C++ File"
               className="p-1 hover:bg-[var(--yuzu-hover-tint)] cursor-pointer"
@@ -1148,8 +1262,8 @@ export function CodeEditorPane({
           }}
         >
           <span>{activeFile.name}</span>
-          <span>
-            {`Ln ${cursorInfo.line}, Col ${cursorInfo.col} · C++`}
+          <span ref={cursorBadgeRef}>
+            Ln 1, Col 1 · C++
           </span>
         </div>
       )}

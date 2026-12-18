@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Check,
+  Copy,
   Inbox,
   Lock,
   Plus,
@@ -61,6 +62,8 @@ export function AiAdminModal({ open, onClose, onNotice, onUpdated }: AiAdminModa
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deniedMsg, setDeniedMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [firestoreHintMsg, setFirestoreHintMsg] = useState('');
+  const [copiedUid, setCopiedUid] = useState(false);
 
   const [overview, setOverview] = useState<AiServerOverview | null>(null);
   const [config, setConfig] = useState<AiAccessConfigDoc>({
@@ -84,7 +87,26 @@ export function AiAdminModal({ open, onClose, onNotice, onUpdated }: AiAdminModa
     setLoading(true);
     setErrorMsg('');
     setDeniedMsg('');
+    setFirestoreHintMsg('');
     try {
+      const token = await user.getIdToken();
+      const meRes = await fetch('/api/ai/me', {
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => null);
+      if (meRes?.ok) {
+        const meData = (await meRes.json().catch(() => null)) as {
+          isAdmin?: boolean;
+          claimsUpdated?: boolean;
+        } | null;
+        if (meData?.claimsUpdated) {
+          await user.getIdToken(true).catch(() => undefined);
+        }
+        if (meData && !meData.isAdmin) {
+          setDeniedMsg('このツールは管理者アカウント専用です。');
+          return;
+        }
+      }
+
       const srv = await fetchServerAiOverview();
       if (!srv) {
         setDeniedMsg('管理者認証を確認できませんでした。');
@@ -92,17 +114,28 @@ export function AiAdminModal({ open, onClose, onNotice, onUpdated }: AiAdminModa
       }
       setOverview(srv);
 
-      const [cfg, usersList, reqList] = await Promise.all([
-        fetchAiAccessConfig({
-          flashliteDailyLimit: srv.limits.flashliteDailyLimit,
-          gemmaDailyLimit: srv.limits.gemmaDailyLimit,
-        }),
-        listAiAllowedUsers(),
-        listAiAccessRequests(),
-      ]);
-      setConfig(cfg);
-      setAllowedUsers(usersList);
-      setRequests(reqList);
+      try {
+        const [cfg, usersList, reqList] = await Promise.all([
+          fetchAiAccessConfig({
+            flashliteDailyLimit: srv.limits.flashliteDailyLimit,
+            gemmaDailyLimit: srv.limits.gemmaDailyLimit,
+          }),
+          listAiAllowedUsers(),
+          listAiAccessRequests(),
+        ]);
+        setConfig(cfg);
+        setAllowedUsers(usersList);
+        setRequests(reqList);
+      } catch (fsErr) {
+        const fsMsg = formatErr(fsErr, 'Firestore 管理データの読み込みに失敗しました。');
+        if (/permission|insufficient/i.test(fsMsg)) {
+          setFirestoreHintMsg(
+            `サーバー管理統計は取得できましたが、Firestore の管理コレクション読み取り権限がありません。Firebase Console の /admins/${user.uid} に空ドキュメントを追加するか、ページを再読み込みして管理クレームを反映してください。`
+          );
+        } else {
+          setErrorMsg(fsMsg);
+        }
+      }
     } catch (err) {
       const msg = formatErr(err, '管理データの読み込みに失敗しました。');
       if (/administrator|admin_only|permission|403/i.test(msg)) {
@@ -406,6 +439,40 @@ export function AiAdminModal({ open, onClose, onNotice, onUpdated }: AiAdminModa
                 {config.aiEnabled ? 'AI を一時停止' : 'AI を再開する'}
               </Button>
             </div>
+
+            {firestoreHintMsg && user && (
+              <div
+                className="mx-4 mt-3 p-3 border text-xs space-y-2 rounded-[var(--yuzu-control-radius)] shrink-0"
+                style={{
+                  backgroundColor: 'var(--yuzu-warning-soft)',
+                  borderColor: 'var(--yuzu-warning)',
+                  color: 'var(--yuzu-text)',
+                }}
+              >
+                <div className="leading-relaxed">{firestoreHintMsg}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <code
+                    className="px-2 py-0.5 font-mono text-[11px] border rounded-[var(--yuzu-control-radius)]"
+                    style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                  >
+                    UID: {user.uid}
+                  </code>
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(user.uid).then(() => {
+                        setCopiedUid(true);
+                        window.setTimeout(() => setCopiedUid(false), 1800);
+                      });
+                    }}
+                  >
+                    {copiedUid ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    {copiedUid ? 'コピー済み' : 'UID をコピー'}
+                  </Button>
+                </div>
+              </div>
+            )}
 
             {errorMsg && (
               <div className="px-4 pt-3 shrink-0">

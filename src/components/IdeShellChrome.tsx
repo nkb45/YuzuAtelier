@@ -155,7 +155,7 @@ export function IdeTopBar({
 
   return (
     <header
-      className="yuzu-wco-header relative z-30 h-12 px-3 border-b flex items-center justify-between gap-3 shrink-0 select-none backdrop-blur-md"
+      className="yuzu-wco-header relative z-30 h-12 px-2 sm:px-3 border-b flex items-center justify-between gap-1.5 sm:gap-3 shrink-0 select-none backdrop-blur-md"
       style={{
         backgroundColor: 'var(--yuzu-glass-header)',
         borderColor: 'var(--yuzu-hairline)',
@@ -163,17 +163,17 @@ export function IdeTopBar({
       }}
     >
       {/* Left Zone: Brand, Project Switcher & Active File Breadcrumb */}
-      <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
         <div className="inline-flex items-center shrink-0">
           <img
             src="/assets/aistudio/yuzucode-logo__1__20246843.png"
             alt="YuzuCode"
-            className="h-6 sm:h-7 w-auto object-contain block dark:hidden"
+            className="h-5 sm:h-7 w-auto object-contain block dark:hidden"
           />
           <img
             src="/assets/aistudio/yuzucode-logo-dark.png"
             alt="YuzuCode"
-            className="h-6 sm:h-7 w-auto object-contain hidden dark:block"
+            className="h-5 sm:h-7 w-auto object-contain hidden dark:block"
           />
         </div>
 
@@ -186,7 +186,7 @@ export function IdeTopBar({
             <button
               type="button"
               onClick={toggle}
-              className="px-2 py-1 flex items-center gap-1.5 text-xs font-medium max-w-[130px] sm:max-w-[200px] cursor-pointer hover:bg-[var(--yuzu-hover-tint)]"
+              className="px-1.5 sm:px-2 py-1 flex items-center gap-1 sm:gap-1.5 text-xs font-medium max-w-[92px] sm:max-w-[200px] min-w-0 cursor-pointer hover:bg-[var(--yuzu-hover-tint)]"
               style={{ color: 'var(--yuzu-text)' }}
             >
               <IconResolver name={project.icon} className="w-3.5 h-3.5 shrink-0" style={{ color: project.color }} />
@@ -266,16 +266,17 @@ export function IdeTopBar({
             </Button>
           ) : (
             <>
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={onCompileOnly}
-                title={`Build (${settings.shortcuts['compile-active']})`}
-                className="hidden md:inline-flex"
-              >
-                <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden lg:inline">Build</span>
-              </Button>
+              <span className="hidden md:inline-flex">
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={onCompileOnly}
+                  title={`Build (${settings.shortcuts['compile-active']})`}
+                >
+                  <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden lg:inline">Build</span>
+                </Button>
+              </span>
               <Button
                 size="xs"
                 variant="primary"
@@ -292,82 +293,84 @@ export function IdeTopBar({
 
       {/* Right Zone: Minimal Ghost Studio Controls */}
       <div className="flex items-center gap-0.5 shrink-0">
-        <Dropdown
-          align="right"
-          widthClass="w-64"
-          trigger={({ toggle }) => (
-            <button
-              type="button"
-              onClick={toggle}
-              aria-label="Switch workspace layout"
-              title="Quick Switch Workspace Layout"
-              className="px-2 py-1 flex items-center gap-1.5 text-xs font-medium cursor-pointer hover:bg-[var(--yuzu-hover-tint)]"
-              style={{ color: 'var(--yuzu-text-muted)' }}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-              <span className="hidden md:inline truncate max-w-[110px]" style={{ color: 'var(--yuzu-text)' }}>{currentLayout.name}</span>
-              <ChevronDown className="w-3 h-3 opacity-50" aria-hidden="true" />
-            </button>
-          )}
-          items={availableLayouts.map((l) => ({
-            id: l.id,
-            label: l.name,
-            description: l.isBuiltin ? l.description : `Custom · ${l.slots.length} panels`,
-          }))}
-          onSelect={(lid) => {
-            const found = availableLayouts.find((l) => l.id === lid);
-            if (found) onApplyLayout(found);
-          }}
-        />
+        <div className="hidden md:flex items-center gap-0.5">
+          <Dropdown
+            align="right"
+            widthClass="w-64"
+            trigger={({ toggle }) => (
+              <button
+                type="button"
+                onClick={toggle}
+                aria-label="Switch workspace layout"
+                title="Quick Switch Workspace Layout"
+                className="px-2 py-1 flex items-center gap-1.5 text-xs font-medium cursor-pointer hover:bg-[var(--yuzu-hover-tint)]"
+                style={{ color: 'var(--yuzu-text-muted)' }}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                <span className="hidden md:inline truncate max-w-[110px]" style={{ color: 'var(--yuzu-text)' }}>{currentLayout.name}</span>
+                <ChevronDown className="w-3 h-3 opacity-50" aria-hidden="true" />
+              </button>
+            )}
+            items={availableLayouts.map((l) => ({
+              id: l.id,
+              label: l.name,
+              description: l.isBuiltin ? l.description : `Custom · ${l.slots.length} panels`,
+            }))}
+            onSelect={(lid) => {
+              const found = availableLayouts.find((l) => l.id === lid);
+              if (found) onApplyLayout(found);
+            }}
+          />
 
-        <Button
-          size="xs"
-          variant="ghost"
-          active={settings.workspaceEditMode}
-          onClick={onToggleEditMode}
-          title={settings.workspaceEditMode ? 'Lock Workspace Layout' : 'Enable Workspace Edit Mode (Drag, Resize & 5-Zone Dock)'}
-        >
-          {settings.workspaceEditMode ? (
-            <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
-          ) : (
-            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-          )}
-          <span className="hidden lg:inline">{settings.workspaceEditMode ? 'Editing' : 'Edit Layout'}</span>
-        </Button>
-
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={onOpenWidgetStore}
-          title={`Widgets (${settings.shortcuts['open-widget-store']})`}
-        >
-          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-          <span className="hidden sm:inline">Widgets</span>
-        </Button>
-
-        <Button
-          size="xs"
-          variant="ghost"
-          active={showConnectionEditor}
-          onClick={onOpenConnectionEditor}
-          title="Widget Connection Studio"
-        >
-          <Workflow className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-          <span className="hidden sm:inline">Connections</span>
-        </Button>
-
-        {onToggleBottomPanel && (
-          <IconButton
-            label={bottomPanelOpen ? 'Hide Bottom Panel' : 'Show Bottom Panel'}
-            title={`${bottomPanelOpen ? 'Hide Bottom Panel' : 'Show Bottom Panel'} (Ctrl+J)`}
-            active={bottomPanelOpen}
-            onClick={onToggleBottomPanel}
+          <Button
+            size="xs"
+            variant="ghost"
+            active={settings.workspaceEditMode}
+            onClick={onToggleEditMode}
+            title={settings.workspaceEditMode ? 'Lock Workspace Layout' : 'Enable Workspace Edit Mode (Drag, Resize & 5-Zone Dock)'}
           >
-            <PanelBottom className="w-3.5 h-3.5" aria-hidden="true" />
-          </IconButton>
-        )}
+            {settings.workspaceEditMode ? (
+              <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            <span className="hidden lg:inline">{settings.workspaceEditMode ? 'Editing' : 'Edit Layout'}</span>
+          </Button>
 
-        <span className="hidden md:inline-block h-4 w-px mx-0.5 shrink-0" style={{ backgroundColor: 'var(--yuzu-border)' }} aria-hidden="true" />
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={onOpenWidgetStore}
+            title={`Widgets (${settings.shortcuts['open-widget-store']})`}
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Widgets</span>
+          </Button>
+
+          <Button
+            size="xs"
+            variant="ghost"
+            active={showConnectionEditor}
+            onClick={onOpenConnectionEditor}
+            title="Widget Connection Studio"
+          >
+            <Workflow className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+            <span className="hidden sm:inline">Connections</span>
+          </Button>
+
+          {onToggleBottomPanel && (
+            <IconButton
+              label={bottomPanelOpen ? 'Hide Bottom Panel' : 'Show Bottom Panel'}
+              title={`${bottomPanelOpen ? 'Hide Bottom Panel' : 'Show Bottom Panel'} (Ctrl+J)`}
+              active={bottomPanelOpen}
+              onClick={onToggleBottomPanel}
+            >
+              <PanelBottom className="w-3.5 h-3.5" aria-hidden="true" />
+            </IconButton>
+          )}
+
+          <span className="h-4 w-px mx-0.5 shrink-0" style={{ backgroundColor: 'var(--yuzu-border)' }} aria-hidden="true" />
+        </div>
 
         <PWAInstallButton variant="compact" />
 
@@ -383,14 +386,15 @@ export function IdeTopBar({
           onNotice={onNotice}
         />
 
-        <IconButton
-          label="Command Palette"
-          title={`Command Palette (${settings.shortcuts['command-palette']})`}
-          onClick={onOpenCommandPalette}
-          className="hidden sm:inline-flex"
-        >
-          <Command className="w-3.5 h-3.5" aria-hidden="true" />
-        </IconButton>
+        <span className="hidden sm:inline-flex">
+          <IconButton
+            label="Command Palette"
+            title={`Command Palette (${settings.shortcuts['command-palette']})`}
+            onClick={onOpenCommandPalette}
+          >
+            <Command className="w-3.5 h-3.5" aria-hidden="true" />
+          </IconButton>
+        </span>
 
         <IconButton
           label="Settings"
@@ -409,6 +413,24 @@ export function IdeTopBar({
             </IconButton>
           )}
           items={[
+            {
+              id: 'build-only',
+              label: 'Build (Compile Only)',
+              description: settings.shortcuts['compile-active'],
+              icon: <Wrench className="w-3.5 h-3.5" />,
+            },
+            {
+              id: 'widget-store',
+              label: 'Widget Store',
+              description: settings.shortcuts['open-widget-store'],
+              icon: <Plus className="w-3.5 h-3.5" />,
+            },
+            {
+              id: 'toggle-edit-mode',
+              label: settings.workspaceEditMode ? 'Lock Workspace Layout' : 'Edit Workspace Layout',
+              description: 'Drag, resize & dock panels',
+              icon: settings.workspaceEditMode ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />,
+            },
             {
               id: 'cmd-palette',
               label: 'Command Palette',
@@ -472,7 +494,10 @@ export function IdeTopBar({
             },
           ]}
           onSelect={(actId) => {
-            if (actId === 'cmd-palette') onOpenCommandPalette();
+            if (actId === 'build-only') onCompileOnly();
+            else if (actId === 'widget-store') onOpenWidgetStore();
+            else if (actId === 'toggle-edit-mode') onToggleEditMode();
+            else if (actId === 'cmd-palette') onOpenCommandPalette();
             else if (actId === 'connection-editor') onOpenConnectionEditor();
             else if (actId === 'theme-store') onOpenThemeStore();
             else if (actId === 'creators-directory') onOpenCreators?.();

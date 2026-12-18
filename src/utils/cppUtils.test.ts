@@ -433,3 +433,36 @@ test('bundleCppSourceForExecution expands local headers once, prevents cycles, a
   assert.equal(bundled.code.match(/int add\(int a, int b\)/g)?.length, 1);
   assert.ok(!bundled.code.includes('#pragma once'));
 });
+
+test('bundleCppSourceForExecution ignores includes in block comments/raw strings and re-includes non-pragma-once headers', () => {
+  const files = [
+    {
+      name: 'main.cpp',
+      content: [
+        '/* #include "evil.h" */',
+        '/*',
+        '#include "evil.h"',
+        '*/',
+        'const char* s = R"raw(',
+        '#include "evil.h"',
+        ')raw";',
+        '#include "macro.def"',
+        '#include "macro.def"',
+        'int main() { return 0; }',
+      ].join('\n'),
+    },
+    {
+      name: 'evil.h',
+      content: 'int should_not_appear = 1;',
+    },
+    {
+      name: 'macro.def',
+      content: 'int x = 1;',
+    },
+  ];
+  const bundled = bundleCppSourceForExecution(files[0], files);
+  assert.deepEqual(bundled.includedFiles, ['macro.def']);
+  assert.ok(!bundled.code.includes('should_not_appear'));
+  assert.equal(bundled.code.match(/int x = 1;/g)?.length, 2);
+});
+

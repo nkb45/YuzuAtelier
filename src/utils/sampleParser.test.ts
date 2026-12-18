@@ -148,3 +148,14 @@ test('extractSamplesFromHtml parses AtCoder and Codeforces HTML sample structure
     expectedOutput: '4',
   });
 });
+
+test('extractSamplesFromHtml runs in linear time on adversarial repeated <div class="input"> without <pre>', () => {
+  const repeated = '<div class="input"><span>noise</span></div>'.repeat(15000);
+  const adversarialHtml = `<html><head><title>Stress</title></head><body>${repeated}</body></html>`;
+  const start = performance.now();
+  const res = extractSamplesFromHtml(adversarialHtml);
+  const elapsedMs = performance.now() - start;
+  assert.equal(res.cases.length, 0);
+  assert.ok(elapsedMs < 200, `Expected linear runtime <200ms, got ${elapsedMs.toFixed(2)}ms`);
+});
+

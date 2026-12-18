@@ -247,7 +247,7 @@ export function HomeView({
     >
       {/* Top Bar — Ultra-Slim 3-Zone Focus Studio Header */}
       <header
-        className="yuzu-wco-header relative z-30 h-14 px-4 md:px-10 border-b flex items-center justify-between gap-6 shrink-0 backdrop-blur-md"
+        className="yuzu-wco-header relative z-30 h-14 px-3 sm:px-4 md:px-10 border-b flex items-center justify-between gap-2 sm:gap-6 shrink-0 backdrop-blur-md"
         style={{
           backgroundColor: 'var(--yuzu-glass-header)',
           borderColor: 'var(--yuzu-hairline)',
@@ -258,18 +258,18 @@ export function HomeView({
           <img
             src="/assets/aistudio/yuzucode-logo__1__20246843.png"
             alt="YuzuCode"
-            className="h-9 sm:h-10 w-auto object-contain block dark:hidden"
+            className="h-7 sm:h-10 w-auto object-contain block dark:hidden"
           />
           <img
             src="/assets/aistudio/yuzucode-logo-dark.png"
             alt="YuzuCode"
-            className="h-9 sm:h-10 w-auto object-contain hidden dark:block"
+            className="h-7 sm:h-10 w-auto object-contain hidden dark:block"
           />
         </div>
 
-        {/* Zone 2: Minimal Ghost Navigation Links */}
+        {/* Zone 2: Minimal Ghost Navigation Links (Desktop) */}
         <nav
-          className="flex items-center gap-1 md:gap-2 text-xs font-medium overflow-x-auto min-w-0"
+          className="hidden md:flex items-center gap-1 md:gap-2 text-xs font-medium overflow-x-auto min-w-0"
           aria-label="Home navigation"
         >
           {(
@@ -340,8 +340,9 @@ export function HomeView({
         </nav>
 
         {/* Zone 3: Account, Install & Primary Action */}
-        <div className="shrink-0 flex items-center gap-2">
+        <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
           <AccountMenu
+            compact
             cloudSyncState={cloudSyncState}
             lastSyncedAt={lastCloudSyncedAt}
             onSyncNow={onSyncNow}
@@ -355,7 +356,7 @@ export function HomeView({
           <button
             type="button"
             onClick={handleOpenCreate}
-            className="px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 shadow-xs hover:brightness-95 whitespace-nowrap shrink-0 cursor-pointer rounded-[var(--yuzu-control-radius)]"
+            className="px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 shadow-xs hover:brightness-95 whitespace-nowrap shrink-0 cursor-pointer rounded-[var(--yuzu-control-radius)]"
             style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -363,6 +364,82 @@ export function HomeView({
           </button>
         </div>
       </header>
+
+      {/* Mobile Secondary Navigation Strip */}
+      <nav
+        className="md:hidden px-3 py-1.5 border-b flex items-center gap-1 text-xs font-medium overflow-x-auto shrink-0"
+        style={{
+          backgroundColor: 'var(--yuzu-header-bg)',
+          borderColor: 'var(--yuzu-hairline)',
+        }}
+        aria-label="Home navigation"
+      >
+        {(
+          [
+            { id: 'projects', label: 'Projects', count: activeProjects.length },
+            { id: 'favorites', label: 'Favorites', count: favoriteProjects.length },
+            { id: 'trash', label: 'Trash', count: trashedProjects.length },
+          ] as const
+        ).map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className="px-2.5 py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 tabular-nums hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+              style={{
+                backgroundColor: isActive ? 'var(--yuzu-active-tint)' : 'transparent',
+                color: isActive ? 'var(--yuzu-text)' : 'var(--yuzu-text-muted)',
+              }}
+            >
+              <span>{tab.label}</span>
+              <span
+                className="text-[11px]"
+                style={{ color: isActive ? 'var(--yuzu-accent)' : 'var(--yuzu-text-subtle)' }}
+              >
+                {tab.count}
+              </span>
+            </button>
+          );
+        })}
+
+        <span
+          className="h-3.5 w-px mx-1 shrink-0"
+          style={{ backgroundColor: 'var(--yuzu-hairline)' }}
+          aria-hidden="true"
+        />
+
+        <button
+          type="button"
+          onClick={onOpenThemeStore}
+          className="px-2.5 py-1.5 hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 rounded-[var(--yuzu-control-radius)]"
+          style={{ color: 'var(--yuzu-text-muted)' }}
+        >
+          <Palette className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+          <span>Themes</span>
+        </button>
+        {onOpenCreators && (
+          <button
+            type="button"
+            onClick={onOpenCreators}
+            className="px-2.5 py-1.5 hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 rounded-[var(--yuzu-control-radius)]"
+            style={{ color: 'var(--yuzu-text-muted)' }}
+          >
+            <Users className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+            <span>Creators</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="px-2.5 py-1.5 hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 rounded-[var(--yuzu-control-radius)]"
+          style={{ color: 'var(--yuzu-text-muted)' }}
+        >
+          <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Settings</span>
+        </button>
+      </nav>
 
       {/* Main Content */}
       <main className="flex-1 overflow-auto px-4 md:px-10 py-8 md:py-10">

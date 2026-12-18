@@ -215,6 +215,81 @@ function normalizeHeaderPath(baseFileName: string, includeTarget: string): strin
   return resolved.join('/');
 }
 
+function extractCodeWithoutCommentsOnLine(
+  line: string,
+  state: { inBlockComment: boolean; rawStringDelim: string | null }
+): string {
+  let out = '';
+  let i = 0;
+  const n = line.length;
+
+  while (i < n) {
+    if (state.rawStringDelim !== null) {
+      const closing = `)${state.rawStringDelim}"`;
+      const closeIdx = line.indexOf(closing, i);
+      if (closeIdx === -1) {
+        return out;
+      }
+      state.rawStringDelim = null;
+      i = closeIdx + closing.length;
+      continue;
+    }
+
+    if (state.inBlockComment) {
+      const endIdx = line.indexOf('*/', i);
+      if (endIdx === -1) {
+        return out;
+      }
+      state.inBlockComment = false;
+      i = endIdx + 2;
+      continue;
+    }
+
+    const ch = line[i];
+    if (ch === '/' && i + 1 < n && line[i + 1] === '/') {
+      break;
+    }
+    if (ch === '/' && i + 1 < n && line[i + 1] === '*') {
+      state.inBlockComment = true;
+      i += 2;
+      continue;
+    }
+
+    if (ch === 'R' && i + 1 < n && line[i + 1] === '"') {
+      const rawMatch = /^R"([^\s()\\]{0,16})\(/.exec(line.slice(i));
+      if (rawMatch) {
+        state.rawStringDelim = rawMatch[1];
+        i += rawMatch[0].length;
+        continue;
+      }
+    }
+
+    if (ch === '"' || ch === "'") {
+      // Preserve quoted include path when line starts with preprocessor #
+      const keepQuote = /^\s*#\s*include\b/.test(out);
+      if (keepQuote) out += ch;
+      i += 1;
+      while (i < n) {
+        const c = line[i];
+        if (keepQuote) out += c;
+        if (c === '\\' && i + 1 < n) {
+          if (keepQuote) out += line[i + 1];
+          i += 2;
+          continue;
+        }
+        i += 1;
+        if (c === ch) break;
+      }
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+}
+
 /**
  * Resolves local #include "header.h" directives from project files and safe -D macros
  * so multi-file C++ projects compile cleanly on single-unit OnlineCompiler.io endpoints.
@@ -230,7 +305,9 @@ export function bundleCppSourceForExecution(
     fileMap.set(norm, f);
   }
 
-  const includedSet = new Set<string>();
+  const includedOrder: string[] = [];
+  const includedReportedSet = new Set<string>();
+  const pragmaOnceSet = new Set<string>();
   const activeStack = new Set<string>();
   const MAX_DEPTH = 16;
   const MAX_TOTAL_CHARS = 512 * 1024;
@@ -245,23 +322,38 @@ export function bundleCppSourceForExecution(
 
     const lines = rawContent.replace(/\r\n/g, '\n').split('\n');
     const outLines: string[] = [];
+    const lexState: { inBlockComment: boolean; rawStringDelim: string | null } = {
+      inBlockComment: false,
+      rawStringDelim: null,
+    };
 
     for (const line of lines) {
-      if (depth > 0 && /^\s*#\s*pragma\s+once\b/.test(line)) {
-        continue;
+      const effective = extractCodeWithoutCommentsOnLine(line, lexState);
+      if (/^\s*#\s*pragma\s+once\b/.test(effective)) {
+        pragmaOnceSet.add(normSelf);
+        if (depth > 0) {
+          continue;
+        }
       }
-      const incMatch = /^\s*#\s*include\s+"([^"\n]+)"\s*(?:\/\/.*)?$/.exec(line);
+      const incMatch = /^\s*#\s*include\s+"([^"\n]+)"\s*$/.exec(effective);
       if (incMatch) {
         const relResolved = normalizeHeaderPath(normSelf, incMatch[1]);
         const fallbackNorm = incMatch[1].trim().replace(/\\/g, '/').replace(/^\/+/, '');
         const target = fileMap.get(relResolved) || fileMap.get(fallbackNorm);
         if (target) {
           const targetKey = target.name.replace(/\\/g, '/').replace(/^\/+/, '');
-          if (activeStack.has(targetKey) || includedSet.has(targetKey)) {
+          if (activeStack.has(targetKey) || pragmaOnceSet.has(targetKey)) {
             continue;
           }
-          includedSet.add(targetKey);
+          if (!includedReportedSet.has(targetKey)) {
+            includedReportedSet.add(targetKey);
+            includedOrder.push(targetKey);
+          }
           totalChars += target.content.length;
+          if (totalChars > MAX_TOTAL_CHARS) {
+            outLines.push(line);
+            continue;
+          }
           outLines.push(`// --- begin ${targetKey} ---`);
           outLines.push(expandFile(targetKey, target.content, depth + 1));
           outLines.push(`// --- end ${targetKey} ---`);
@@ -296,7 +388,7 @@ export function bundleCppSourceForExecution(
 
   return {
     code: bundled,
-    includedFiles: Array.from(includedSet),
+    includedFiles: includedOrder,
   };
 }
 

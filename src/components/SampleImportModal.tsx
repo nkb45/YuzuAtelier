@@ -10,6 +10,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import {
   formatSamplesToRawText,
   ParsedSampleCase,
@@ -52,6 +53,7 @@ export function SampleImportModal({
   onClose,
   onImport,
 }: SampleImportModalProps) {
+  const { user, openAuthModal } = useAuth();
   const [problemUrl, setProblemUrl] = useState('');
   const [fetchingUrl, setFetchingUrl] = useState(false);
   const [fetchError, setFetchError] = useState('');
@@ -85,21 +87,48 @@ export function SampleImportModal({
   const handleFetchFromUrl = async () => {
     const trimmedUrl = problemUrl.trim();
     if (!trimmedUrl || fetchingUrl) return;
+    if (!user) {
+      setFetchError('Please sign in with a verified account to fetch sample test cases from a URL.');
+      openAuthModal('signin');
+      return;
+    }
+    if (!user.emailVerified) {
+      setFetchError('Please verify your email address before fetching sample test cases from a URL.');
+      openAuthModal('verify');
+      return;
+    }
+
     setFetchingUrl(true);
     setFetchError('');
     setFetchSuccessMsg('');
 
     try {
+      const idToken = await user.getIdToken();
       const res = await fetch('/api/samples/fetch', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({ url: trimmedUrl }),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         cases?: ParsedSampleCase[];
         title?: string;
         message?: string;
+        errorType?: string;
       };
+
+      if (res.status === 401 || data.errorType === 'auth_required' || data.errorType === 'invalid_auth_token') {
+        setFetchError(data.message || 'Sign in required to fetch sample test cases.');
+        openAuthModal('signin');
+        return;
+      }
+      if (res.status === 403 && data.errorType === 'email_not_verified') {
+        setFetchError(data.message || 'Email verification required to fetch sample test cases.');
+        openAuthModal('verify');
+        return;
+      }
 
       if (!res.ok || !Array.isArray(data.cases) || data.cases.length === 0) {
         setFetchError(

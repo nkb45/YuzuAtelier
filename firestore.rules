@@ -31,7 +31,10 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        ('yuzuAdmin' in request.auth.token && request.auth.token.yuzuAdmin == true)
+      );
     }
 
     function isValidColorToken(val) {
@@ -358,8 +361,8 @@ service cloud.firestore {
     match /aiAllowedUsers/{entryId} {
       allow get: if isValidId(entryId) && (
         isAdmin() || (
-          isVerifiedUser() && (
-            resource == null ||
+          isVerifiedUser() &&
+          resource != null && (
             (existing().matchType == 'uid' && existing().targetValue == request.auth.uid) ||
             (existing().matchType == 'email' && 'email' in request.auth.token && request.auth.token.email is string && existing().targetValue == request.auth.token.email.lower())
           )
@@ -471,7 +474,10 @@ service cloud.firestore {
     }
 
     match /publicProfiles/{userId} {
-      allow get: if isValidId(userId) && (resource == null || existing().isPublic == true || isOwner(userId));
+      allow get: if isValidId(userId) && (
+        isOwner(userId) ||
+        (resource != null && existing().isPublic == true)
+      );
       allow list: if existing().isPublic == true;
       allow create: if isValidId(userId)
         && isOwner(userId)
@@ -494,8 +500,7 @@ service cloud.firestore {
     }
 
     match /publishedThemes/{themeId} {
-      allow get: if isValidId(themeId) && (
-        resource == null ||
+      allow get: if isValidId(themeId) && resource != null && (
         existing().status == 'published' ||
         (isVerifiedUser() && existing().authorUid == request.auth.uid)
       );
@@ -548,8 +553,8 @@ service cloud.firestore {
         );
       allow delete: if isVerifiedUser()
         && isValidId(themeId)
-        && existing().authorUid == request.auth.uid
-        && existing().likeCount == 0;
+        && resource != null
+        && existing().authorUid == request.auth.uid;
 
       match /likes/{userId} {
         allow get: if isValidId(themeId) && isValidId(userId) && isOwner(userId);

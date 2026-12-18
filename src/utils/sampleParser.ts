@@ -293,14 +293,36 @@ export function extractSamplesFromHtml(
 
   const extractedSections: Array<{ role: 'input' | 'output'; index?: number; lines: string[] }> = [];
 
-  // 1) Codeforces style: <div class="input">...<div class="title">Input</div>...<pre>...</pre></div>
-  const cfBlockPattern =
-    /<div[^>]*class=["'][^"']*\b(input|output)\b[^"']*["'][^>]*>[\s\S]*?<pre[^>]*>([\s\S]*?)<\/pre>/gi;
+  // 1) Codeforces style: <div class="input|output">...<pre>...</pre></div> (linear O(N) scan)
+  const divTagPattern = /<div\b([^>]*)>/gi;
+  const cfMarkers: Array<{ role: 'input' | 'output'; tagStart: number; tagEnd: number }> = [];
   let match: RegExpExecArray | null;
-  while ((match = cfBlockPattern.exec(html)) !== null) {
-    const role = match[1].toLowerCase() === 'input' ? 'input' : 'output';
-    const content = htmlFragmentToPlainText(match[2]);
-    extractedSections.push({ role, lines: content.split('\n') });
+  while ((match = divTagPattern.exec(html)) !== null) {
+    const attrs = match[1];
+    const classMatch = /\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+    const classVal = classMatch ? (classMatch[1] ?? classMatch[2] ?? '') : '';
+    const roleMatch = /\b(input|output)\b/i.exec(classVal);
+    if (roleMatch) {
+      cfMarkers.push({
+        role: roleMatch[1].toLowerCase() === 'input' ? 'input' : 'output',
+        tagStart: match.index,
+        tagEnd: match.index + match[0].length,
+      });
+    }
+  }
+
+  for (let i = 0; i < cfMarkers.length; i += 1) {
+    const marker = cfMarkers[i];
+    const nextStart = i + 1 < cfMarkers.length ? cfMarkers[i + 1].tagStart : html.length;
+    const windowEnd = Math.min(nextStart, marker.tagEnd + 65536);
+    const slice = html.slice(marker.tagEnd, windowEnd);
+    const preOpenMatch = /<pre(?:\s[^>]*)?>/i.exec(slice);
+    if (!preOpenMatch) continue;
+    const contentStart = preOpenMatch.index + preOpenMatch[0].length;
+    const closeRel = slice.slice(contentStart).search(/<\/pre>/i);
+    if (closeRel === -1) continue;
+    const content = htmlFragmentToPlainText(slice.slice(contentStart, contentStart + closeRel));
+    extractedSections.push({ role: marker.role, lines: content.split('\n') });
   }
 
   if (extractedSections.length > 0) {
@@ -310,16 +332,37 @@ export function extractSamplesFromHtml(
     };
   }
 
-  // 2) AtCoder / yukicoder section & heading-before-pre pattern:
-  //    Match <h2..h6> or <div class="title"> or <span class="sample_title"> followed by <pre>...</pre>
+  // 2) AtCoder / yukicoder section & heading-before-pre pattern (linear O(N) bounded scan):
+  //    Match <h1..h6> or <div class="title"> or <span class="sample_title"> followed by <pre>...</pre>
   //    without skipping over another heading in between.
-  const headingPattern =
-    /<(?:h[1-6]|div[^>]*class=["'][^"']*\btitle\b[^"']*["']|span[^>]*class=["'][^"']*sample_title[^"']*["'])[^>]*>([\s\S]*?)<\/(?:h[1-6]|div|span)>/gi;
+  const headingOpenPattern = /<(h[1-6]|div|span)\b([^>]*)>/gi;
   const headings: Array<{ text: string; endIndex: number }> = [];
-  while ((match = headingPattern.exec(html)) !== null) {
-    const headingText = htmlFragmentToPlainText(match[1]).replace(/\s+/g, ' ').trim();
+  while ((match = headingOpenPattern.exec(html)) !== null) {
+    const tag = match[1].toLowerCase();
+    const attrs = match[2];
+    let isHeading = tag.startsWith('h');
+    if (!isHeading) {
+      const classMatch = /\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+      const classVal = classMatch ? (classMatch[1] ?? classMatch[2] ?? '') : '';
+      if (tag === 'div') {
+        isHeading = /\btitle\b/i.test(classVal);
+      } else if (tag === 'span') {
+        isHeading = /sample_title/i.test(classVal);
+      }
+    }
+    if (!isHeading) continue;
+
+    const openEnd = match.index + match[0].length;
+    const closeSlice = html.slice(openEnd, openEnd + 512);
+    const closePattern = new RegExp(`</${tag}\\s*>`, 'i');
+    const closeMatch = closePattern.exec(closeSlice);
+    if (!closeMatch) continue;
+
+    const headingText = htmlFragmentToPlainText(closeSlice.slice(0, closeMatch.index))
+      .replace(/\s+/g, ' ')
+      .trim();
     if (headingText) {
-      headings.push({ text: headingText, endIndex: match.index + match[0].length });
+      headings.push({ text: headingText, endIndex: openEnd + closeMatch.index + closeMatch[0].length });
     }
   }
 
@@ -331,10 +374,13 @@ export function extractSamplesFromHtml(
     const searchLimit =
       i + 1 < headings.length ? Math.min(headings[i + 1].endIndex, h.endIndex + 2500) : h.endIndex + 2500;
     const windowSlice = html.slice(h.endIndex, searchLimit);
-    const preMatch = /<pre[^>]*>([\s\S]*?)<\/pre>/i.exec(windowSlice);
-    if (!preMatch) continue;
+    const preOpenMatch = /<pre(?:\s[^>]*)?>/i.exec(windowSlice);
+    if (!preOpenMatch) continue;
+    const preStart = preOpenMatch.index + preOpenMatch[0].length;
+    const preCloseRel = windowSlice.slice(preStart).search(/<\/pre>/i);
+    if (preCloseRel === -1) continue;
 
-    const content = htmlFragmentToPlainText(preMatch[1]);
+    const content = htmlFragmentToPlainText(windowSlice.slice(preStart, preStart + preCloseRel));
     extractedSections.push({
       role: headerMatch.role,
       index: headerMatch.index,

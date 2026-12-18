@@ -182,41 +182,60 @@ export async function publishThemeToStore(
     throw new Error('Please verify your email address before publishing themes.');
   }
 
-  let targetId = sanitizeDocId(
-    theme.publishedThemeId || (theme.id.startsWith('pub_') ? theme.id : `pub_${theme.id}`)
-  );
-  const path = `publishedThemes/${targetId}`;
-  const docRef = doc(db, 'publishedThemes', targetId);
+  const mintFreshId = () =>
+    sanitizeDocId(`pub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`);
+
+  let targetId = theme.publishedThemeId
+    ? sanitizeDocId(theme.publishedThemeId)
+    : mintFreshId();
+  let path = `publishedThemes/${targetId}`;
 
   try {
-    const existingSnap = await getDoc(docRef);
-    if (existingSnap.exists()) {
-      const existingData = existingSnap.data() as Record<string, unknown>;
-      if (existingData.authorUid === user.uid) {
-        const sanitized = sanitizePublishedPayload(theme, user, targetId);
-        await updateDoc(docRef, {
-          name: sanitized.name,
-          description: sanitized.description,
-          author: sanitized.author,
-          ...(sanitized.authorPhotoUrl ? { authorPhotoUrl: sanitized.authorPhotoUrl } : {}),
-          tone: sanitized.tone,
-          status: 'published',
-          version: sanitized.version,
-          tags: sanitized.tags,
-          colors: sanitized.colors,
-          updatedAt: serverTimestamp(),
-        });
-        const updatedSnap = await getDoc(docRef);
-        const mapped = mapDocToThemeDefinition(
-          (updatedSnap.data() || sanitized) as Record<string, unknown>,
-          targetId
-        );
-        if (!mapped) throw new Error('Published theme validation failed.');
-        return mapped;
-      }
+    if (theme.publishedThemeId) {
+      const docRef = doc(db, 'publishedThemes', targetId);
+      try {
+        const existingSnap = await getDoc(docRef);
+        if (existingSnap.exists()) {
+          const existingData = existingSnap.data() as Record<string, unknown>;
+          if (existingData.authorUid === user.uid) {
+            const sanitized = sanitizePublishedPayload(theme, user, targetId);
+            await updateDoc(docRef, {
+              name: sanitized.name,
+              description: sanitized.description,
+              author: sanitized.author,
+              ...(sanitized.authorPhotoUrl ? { authorPhotoUrl: sanitized.authorPhotoUrl } : {}),
+              tone: sanitized.tone,
+              status: 'published',
+              version: sanitized.version,
+              tags: sanitized.tags,
+              colors: sanitized.colors,
+              updatedAt: serverTimestamp(),
+            });
+            const updatedSnap = await getDoc(docRef);
+            const mapped = mapDocToThemeDefinition(
+              (updatedSnap.data() || sanitized) as Record<string, unknown>,
+              targetId
+            );
+            if (!mapped) throw new Error('Published theme validation failed.');
+            return mapped;
+          }
 
-      // Collision with another creator's document ID: mint a fresh ID
-      targetId = sanitizeDocId(`pub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`);
+          // Collision with another creator's document ID: mint a fresh ID
+          targetId = mintFreshId();
+          path = `publishedThemes/${targetId}`;
+        }
+      } catch (readErr) {
+        const code =
+          readErr && typeof readErr === 'object' && 'code' in readErr
+            ? String((readErr as { code?: unknown }).code)
+            : '';
+        if (code === 'permission-denied' || code === 'firestore/permission-denied') {
+          targetId = mintFreshId();
+          path = `publishedThemes/${targetId}`;
+        } else {
+          throw readErr;
+        }
+      }
     }
 
     const freshRef = doc(db, 'publishedThemes', targetId);
