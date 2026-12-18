@@ -1,12 +1,12 @@
 {
-  "projectId": "earnest-acronym-b5zxv",
-  "appId": "1:11540639647:web:9cc05db326228e93fd17aa",
-  "apiKey": "AIzaSyAyx50ZcK3WEK5sSjWRi18fAodQZuX9-C4",
-  "authDomain": "earnest-acronym-b5zxv.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-yuzuatelier-37159972-634a-4e76-9451-ad28ffba025b",
-  "storageBucket": "earnest-acronym-b5zxv.firebasestorage.app",
-  "messagingSenderId": "11540639647",
+  "projectId": "yuzucode-c1d20",
+  "appId": "1:1022155342538:web:6b61e4c2d2badf77ddaa33",
+  "apiKey": "AIzaSyBD8e4_o15QtGJR9xvps2aMWyUDN1OikPs",
+  "authDomain": "yuzucode-c1d20.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-yuzuatelier-97b787d4-2f1c-43d3-ae6a-37653b2cf521",
+  "storageBucket": "yuzucode-c1d20.firebasestorage.app",
+  "messagingSenderId": "1022155342538",
   "measurementId": "",
-  "oAuthClientId": "11540639647-0846vp4g687vbv4dt0v3k4qsclgtm03v.apps.googleusercontent.com",
+  "oAuthClientId": "1022155342538-ftg0sjbmqh8k75rudqv3sbp6qaoicbb8.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

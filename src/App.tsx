@@ -39,8 +39,13 @@ const CommandPalette = lazy(() =>
 const SettingsPanel = lazy(() =>
   import('./components/SettingsPanel').then((m) => ({ default: m.SettingsPanel }))
 );
-const ThemeStoreView = lazy(() =>
-  import('./components/ThemeStoreView').then((m) => ({ default: m.ThemeStoreView }))
+const ExtensionMarketplaceView = lazy(() =>
+  import('./components/marketplace/ExtensionMarketplaceView').then((m) => ({
+    default: m.ExtensionMarketplaceView,
+  }))
+);
+const DeveloperHubView = lazy(() =>
+  import('./components/devhub/DeveloperHubView').then((m) => ({ default: m.DeveloperHubView }))
 );
 const PublicProfileModal = lazy(() =>
   import('./components/PublicProfileModal').then((m) => ({ default: m.PublicProfileModal }))
@@ -48,6 +53,9 @@ const PublicProfileModal = lazy(() =>
 const AiAdminModal = lazy(() =>
   import('./components/AiAdminModal').then((m) => ({ default: m.AiAdminModal }))
 );
+
+import type { MarketplaceTab } from './components/marketplace/ExtensionMarketplaceView';
+import type { DeveloperHubSection } from './components/devhub/DeveloperHubView';
 
 function FullScreenFallback() {
   return (
@@ -77,7 +85,7 @@ import {
   mapLegacyPresetToLayoutId,
   STANDARD_LAYOUT_PRESETS,
 } from './data/layouts';
-import { applyThemeToDocument, resolveEffectiveTheme } from './data/themes';
+import { applyThemeToDocument, deriveAccentTokens, resolveEffectiveTheme } from './data/themes';
 import {
   BackupPayload,
   ConnectionErrorRecord,
@@ -151,6 +159,13 @@ import {
   unpublishThemeFromStore,
 } from './services/themeStoreService';
 import {
+  fetchPublishedExtensions,
+  HydratedPublishedExtension,
+} from './services/extensionStoreService';
+import { listExtensionPermissions, listInstalledExtensions } from './extensions/extensionDb';
+import { ExtensionHostBridge, runPluginWorkflow } from './extensions/runtimeHost';
+import type { ExtensionPermissionId, InstalledExtensionRecord } from './extensions/types';
+import {
   clearUserSyncCache,
   deleteUserCloudProject,
   fetchUserCloudProjects,
@@ -158,6 +173,10 @@ import {
   saveUserCloudProject,
   saveUserCloudSettings,
 } from './services/userSyncService';
+
+type FullScreenPortalState =
+  | { view: 'marketplace'; tab: MarketplaceTab; focusId?: string | null }
+  | { view: 'devhub'; section: DeveloperHubSection; projectId?: string | null };
 
 export default function App() {
   const { user, openAuthModal } = useAuth();
@@ -167,10 +186,17 @@ export default function App() {
   const [publishedThemes, setPublishedThemes] = useState<ThemeDefinition[]>([]);
   const [isLoadingPublished, setIsLoadingPublished] = useState(false);
 
+  const [publishedExtensions, setPublishedExtensions] = useState<HydratedPublishedExtension[]>([]);
+  const [installedExtensions, setInstalledExtensions] = useState<InstalledExtensionRecord[]>([]);
+  const [extensionPermissionsMap, setExtensionPermissionsMap] = useState<
+    Record<string, ExtensionPermissionId[]>
+  >({});
+  const [pluginCommands, setPluginCommands] = useState<PaletteCommand[]>([]);
+
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [showStore, setShowStore] = useState(false);
   const [showConnectionEditor, setShowConnectionEditor] = useState(false);
-  const [showThemeStore, setShowThemeStore] = useState(false);
+  const [fullScreenView, setFullScreenView] = useState<FullScreenPortalState | null>(null);
   const [profileModal, setProfileModal] = useState<{
     open: boolean;
     targetQuery: string | null;
@@ -298,6 +324,10 @@ export default function App() {
   const emitWidgetTypeSignalsRef = useRef<
     ((widgetTypes: WidgetTypeId[], portId: string, payload: unknown, eventType?: ConnectionEventType) => void) | null
   >(null);
+  const emitWidgetSignalRef = useRef<
+    ((widgetId: string, portId: string, payload: unknown, eventType?: ConnectionEventType) => void) | null
+  >(null);
+  const effectiveThemeDefRef = useRef<ThemeDefinition | null>(null);
 
   const cloudSyncedUidRef = useRef<string | null>(null);
   const lastSyncedSettingsHashRef = useRef<string>('');
@@ -311,6 +341,10 @@ export default function App() {
   latestSettingsRef.current = settings;
   const latestProjectsRef = useRef<ProjectData[]>(projects);
   latestProjectsRef.current = projects;
+  const installedExtensionsRef = useRef<InstalledExtensionRecord[]>(installedExtensions);
+  installedExtensionsRef.current = installedExtensions;
+  const extensionPermissionsMapRef = useRef<Record<string, ExtensionPermissionId[]>>(extensionPermissionsMap);
+  extensionPermissionsMapRef.current = extensionPermissionsMap;
 
   const showNotice = useCallback((kind: 'ok' | 'err', text: string) => {
     setToast({ kind, text });
@@ -376,8 +410,54 @@ export default function App() {
     }
   }, []);
 
+  const syncPortalQueryToUrl = useCallback((next: FullScreenPortalState | null) => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('view');
+      url.searchParams.delete('tab');
+      url.searchParams.delete('ext');
+      url.searchParams.delete('section');
+      url.searchParams.delete('project');
+      if (next?.view === 'marketplace') {
+        url.searchParams.set('view', 'marketplace');
+        if (next.tab && next.tab !== 'discover') url.searchParams.set('tab', next.tab);
+        if (next.focusId) url.searchParams.set('ext', next.focusId);
+      } else if (next?.view === 'devhub') {
+        url.searchParams.set('view', 'devhub');
+        if (next.section && next.section !== 'overview') url.searchParams.set('section', next.section);
+        if (next.projectId) url.searchParams.set('project', next.projectId);
+      }
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // ignore URL update errors
+    }
+  }, []);
+
+  const openMarketplaceView = useCallback(
+    (tab: MarketplaceTab = 'discover', focusId?: string | null) => {
+      const next: FullScreenPortalState = { view: 'marketplace', tab, focusId: focusId || null };
+      setFullScreenView(next);
+      syncPortalQueryToUrl(next);
+    },
+    [syncPortalQueryToUrl]
+  );
+
+  const openDeveloperHubView = useCallback(
+    (section: DeveloperHubSection = 'overview', projectId?: string | null) => {
+      const next: FullScreenPortalState = { view: 'devhub', section, projectId: projectId || null };
+      setFullScreenView(next);
+      syncPortalQueryToUrl(next);
+    },
+    [syncPortalQueryToUrl]
+  );
+
+  const closeFullScreenView = useCallback(() => {
+    setFullScreenView(null);
+    syncPortalQueryToUrl(null);
+  }, [syncPortalQueryToUrl]);
+
   useEffect(() => {
-    const checkProfileQuery = () => {
+    const checkUrlQueries = () => {
       try {
         const params = new URLSearchParams(window.location.search);
         const target = params.get('u') || params.get('profile');
@@ -389,13 +469,23 @@ export default function App() {
             initialMode: 'profile',
           });
         }
+        const viewParam = params.get('view');
+        if (viewParam === 'marketplace') {
+          const tabParam = (params.get('tab') as MarketplaceTab | null) || 'discover';
+          const extParam = params.get('ext');
+          setFullScreenView({ view: 'marketplace', tab: tabParam, focusId: extParam });
+        } else if (viewParam === 'devhub') {
+          const secParam = (params.get('section') as DeveloperHubSection | null) || 'overview';
+          const projParam = params.get('project');
+          setFullScreenView({ view: 'devhub', section: secParam, projectId: projParam });
+        }
       } catch {
         // ignore URL parse errors
       }
     };
-    checkProfileQuery();
-    window.addEventListener('popstate', checkProfileQuery);
-    return () => window.removeEventListener('popstate', checkProfileQuery);
+    checkUrlQueries();
+    window.addEventListener('popstate', checkUrlQueries);
+    return () => window.removeEventListener('popstate', checkUrlQueries);
   }, []);
 
   // Load projects & settings from IndexedDB on mount
@@ -828,28 +918,96 @@ export default function App() {
     }
   }, [isOnline, user?.uid, user?.emailVerified, handleSyncNow]);
 
-  const refreshPublishedThemes = useCallback(async (silent = false) => {
-    setIsLoadingPublished(true);
+  const refreshLocalExtensions = useCallback(async () => {
     try {
-      const list = await fetchPublishedThemes();
-      setPublishedThemes(list);
-    } catch (err: unknown) {
-      if (!silent) {
-        showNotice('err', err instanceof Error ? err.message : 'Failed to load published themes.');
+      const [installedList, permRecords] = await Promise.all([
+        listInstalledExtensions(),
+        listExtensionPermissions(),
+      ]);
+      setInstalledExtensions(installedList);
+      const map: Record<string, ExtensionPermissionId[]> = {};
+      for (const rec of permRecords) {
+        map[rec.extensionId] = rec.granted;
       }
-    } finally {
-      setIsLoadingPublished(false);
+      setExtensionPermissionsMap(map);
+    } catch {
+      // ignore extension IndexedDB errors on startup
     }
-  }, [showNotice]);
+  }, []);
+
+  useEffect(() => {
+    void refreshLocalExtensions();
+    const onExtChanged = () => void refreshLocalExtensions();
+    window.addEventListener('yuzu-extensions-changed', onExtChanged);
+    return () => window.removeEventListener('yuzu-extensions-changed', onExtChanged);
+  }, [refreshLocalExtensions]);
+
+  const refreshPublishedThemes = useCallback(
+    async (silent = false) => {
+      setIsLoadingPublished(true);
+      try {
+        const [themeList, extList] = await Promise.all([
+          fetchPublishedThemes(),
+          fetchPublishedExtensions(user?.uid).catch(() => [] as HydratedPublishedExtension[]),
+        ]);
+        setPublishedThemes(themeList);
+        setPublishedExtensions(extList);
+      } catch (err: unknown) {
+        if (!silent) {
+          showNotice('err', err instanceof Error ? err.message : 'Failed to load published items.');
+        }
+      } finally {
+        setIsLoadingPublished(false);
+      }
+    },
+    [showNotice, user?.uid]
+  );
 
   useEffect(() => {
     void refreshPublishedThemes(true);
   }, [refreshPublishedThemes]);
 
-  const effectiveThemeDef = useMemo(
-    () => previewTheme || resolveEffectiveTheme(settings.theme, settings, publishedThemes),
-    [previewTheme, settings, publishedThemes]
+  const extensionThemes = useMemo<ThemeDefinition[]>(() => {
+    const out: ThemeDefinition[] = [];
+    for (const ext of installedExtensions) {
+      if (ext.kind !== 'theme' || !ext.enabled) continue;
+      const tdColors = ext.themeDoc?.colors || ext.manifest.theme?.colors;
+      if (!tdColors) continue;
+      const tdTone = ext.themeDoc?.baseTone || ext.manifest.theme?.tone || 'dark';
+      const accentTokens = deriveAccentTokens(tdColors.accent);
+      out.push({
+        id: ext.id,
+        name: ext.manifest.displayName || ext.manifest.name,
+        author: ext.manifest.author || 'Extension Author',
+        description: ext.manifest.description || 'Extension theme package.',
+        tone: tdTone,
+        origin: 'community',
+        version: ext.installedVersion || ext.manifest.version || '1.0.0',
+        updatedAt: new Date(ext.updatedAt || Date.now()).toISOString().slice(0, 10),
+        tags: ext.manifest.tags?.length ? ext.manifest.tags : ['extension', tdTone],
+        colors: {
+          ...tdColors,
+          accentHover: tdColors.accentHover || tdColors.accent,
+          accentSoft: tdColors.accentSoft || accentTokens?.accentSoft || 'rgba(217, 119, 6, 0.14)',
+          accentText: tdColors.accentText || accentTokens?.accentText || '#ffffff',
+        },
+      });
+    }
+    return out;
+  }, [installedExtensions]);
+
+  const installedExtensionWidgets = useMemo(
+    () => installedExtensions.filter((ext) => ext.kind === 'widget' && ext.enabled),
+    [installedExtensions]
   );
+
+  const effectiveThemeDef = useMemo(
+    () =>
+      previewTheme ||
+      resolveEffectiveTheme(settings.theme, settings, publishedThemes, extensionThemes),
+    [previewTheme, settings, publishedThemes, extensionThemes]
+  );
+  effectiveThemeDefRef.current = effectiveThemeDef;
 
   // Apply active or live-preview theme + appearance overrides to documentElement
   useEffect(() => {
@@ -864,7 +1022,7 @@ export default function App() {
   executionPhaseRef.current = executionPhase;
 
   // Lock page-level scrolling while inside an open project workspace
-  const isInProjectWorkspace = Boolean(activeProject && !showThemeStore);
+  const isInProjectWorkspace = Boolean(activeProject && !fullScreenView);
   useEffect(() => {
     if (!isInProjectWorkspace) return;
     const html = document.documentElement;
@@ -1435,6 +1593,7 @@ export default function App() {
     },
     [propagateConnectionNodeOutput]
   );
+  emitWidgetSignalRef.current = emitWidgetSignal;
 
   const emitWidgetTypeSignals = useCallback(
     (widgetTypes: WidgetTypeId[], portId: string, payload: unknown, eventType?: ConnectionEventType) => {
@@ -1838,16 +1997,42 @@ export default function App() {
       row?: number,
       initialState?: Record<string, unknown>,
       dockTarget?: { targetPanelId: string; zone: DockZone },
-      customDefId?: string
+      customDefId?: string,
+      extensionId?: string
     ) => {
       if (!activeProject) return;
 
       const customDef = customDefId
         ? settings.customWidgetDefs.find((d) => d.id === customDefId)
         : undefined;
+      const extRecord = extensionId
+        ? installedExtensionsRef.current.find((ext) => ext.id === extensionId && ext.kind === 'widget')
+        : undefined;
 
       const cat = getCatalogItem(type);
-      const instance: WidgetInstance = customDef
+      const instance: WidgetInstance = extRecord
+        ? {
+            id: createId('w'),
+            type: 'extension-widget',
+            extensionId: extRecord.id,
+            appearance: {
+              backgroundColor: '',
+              textColor: '',
+              borderColor: '',
+              borderWidth: 1,
+              borderRadius: 0,
+              opacity: 1,
+              shadow: 'none',
+              headerVisible: true,
+              headerMode: settings.defaultPanelHeaderMode,
+              title: extRecord.manifest.displayName || extRecord.manifest.name,
+              icon: extRecord.manifest.icon || 'Blocks',
+            },
+            state: {
+              ...(initialState || {}),
+            },
+          }
+        : customDef
         ? {
             id: createId('w'),
             type: 'custom-widget',
@@ -1873,8 +2058,10 @@ export default function App() {
           }
         : createWidgetInstance(type, initialState);
 
-      const defaultColSpan = customDef?.defaultColSpan || cat.defaultColSpan;
-      const defaultRowSpan = customDef?.defaultRowSpan || cat.defaultRowSpan;
+      const defaultColSpan =
+        extRecord?.manifest.widget?.defaultColSpan || customDef?.defaultColSpan || cat.defaultColSpan;
+      const defaultRowSpan =
+        extRecord?.manifest.widget?.defaultRowSpan || customDef?.defaultRowSpan || cat.defaultRowSpan;
 
       updateActiveProject((p) => {
         let nextPanels: GridPanel[];
@@ -1920,7 +2107,7 @@ export default function App() {
         };
       });
 
-      const usageKey = customDef ? customDef.id : instance.type;
+      const usageKey = extRecord ? extRecord.id : customDef ? customDef.id : instance.type;
       updateGlobalSettings((s) => ({
         ...s,
         widgetAddOrder: [...s.widgetAddOrder.filter((t) => t !== instance.type), instance.type],
@@ -1938,6 +2125,18 @@ export default function App() {
       updateActiveProject,
       updateGlobalSettings,
     ]
+  );
+
+  const handleAddExtensionWidgetToWorkspace = useCallback(
+    (ext: InstalledExtensionRecord) => {
+      if (!activeProject) {
+        showNotice('err', 'Open a C++ project first to place extension widgets on its workspace.');
+        return;
+      }
+      addWidgetToWorkspace('extension-widget', undefined, undefined, undefined, undefined, undefined, ext.id);
+      showNotice('ok', `Added extension widget "${ext.manifest.displayName || ext.manifest.name}" to workspace.`);
+    },
+    [activeProject, addWidgetToWorkspace, showNotice]
   );
 
   const handleAddCustomWidget = useCallback(
@@ -2259,6 +2458,9 @@ export default function App() {
     [updateActiveProject]
   );
 
+  const runPluginNowRef = useRef<((ext: InstalledExtensionRecord, triggerNodeId?: string) => Promise<void>) | null>(null);
+  const triggerEnabledPluginsRef = useRef<((triggerKind: string) => void) | null>(null);
+
   const selectFileInEditor = useCallback(
     (fileId: string) => {
       updateActiveProject((p) => {
@@ -2286,6 +2488,7 @@ export default function App() {
         emitWidgetTypeSignals(['file-explorer'], 'selected-file', fileObj, 'file.changed');
         emitWidgetTypeSignals(['file-explorer'], 'on-file-changed', fileObj, 'file.changed');
         emitWidgetTypeSignals(['code-editor'], 'code', fileObj.content, 'file.changed');
+        triggerEnabledPluginsRef.current?.('trigger.file-opened');
       }
     },
     [emitWidgetTypeSignals, updateActiveProject]
@@ -2633,6 +2836,7 @@ export default function App() {
           emitWidgetTypeSignals(['debug-information'], 'error-text', diag, evtType);
           emitWidgetTypeSignals(['debug-information'], 'has-error', true, evtType);
         }
+        triggerEnabledPluginsRef.current?.('trigger.code-executed');
 
         return record;
       } catch (err: unknown) {
@@ -2939,6 +3143,233 @@ export default function App() {
     }
   };
 
+  const extensionHostBridge = useMemo<ExtensionHostBridge>(
+    () => ({
+      getCode: () => {
+        const proj = activeProjectRef.current;
+        if (!proj) return '';
+        const f = proj.files.find((item) => item.id === proj.activeFileId) || proj.files[0];
+        return f?.content || '';
+      },
+      setCode: (nextCode: string) => {
+        const proj = activeProjectRef.current;
+        if (!proj) return;
+        const fid = proj.activeFileId || proj.files[0]?.id;
+        if (!fid) return;
+        updateActiveProject((p) => ({
+          ...p,
+          files: p.files.map((f) =>
+            f.id === fid ? { ...f, content: nextCode, updatedAt: Date.now() } : f
+          ),
+        }));
+      },
+      getSelection: () => ({ from: 0, to: 0, text: '' }),
+      insertText: (text: string) => {
+        const proj = activeProjectRef.current;
+        if (!proj) return;
+        const editors = Object.values(proj.workspace.widgets).filter((w) => w.type === 'code-editor');
+        if (editors[0]) {
+          editorActionsRef.current[editors[0].id]?.insertText(text);
+        }
+      },
+      listFiles: () =>
+        (activeProjectRef.current?.files || []).map((f) => ({
+          id: f.id,
+          name: f.name,
+          updatedAt: f.updatedAt,
+        })),
+      getActiveFile: () => {
+        const proj = activeProjectRef.current;
+        if (!proj) return null;
+        const f = proj.files.find((item) => item.id === proj.activeFileId) || proj.files[0];
+        return f ? { id: f.id, name: f.name, content: f.content, updatedAt: f.updatedAt } : null;
+      },
+      readFile: (idOrName: string) => {
+        const proj = activeProjectRef.current;
+        if (!proj) return null;
+        const found = proj.files.find((f) => f.id === idOrName || f.name === idOrName);
+        return found ? found.content : null;
+      },
+      writeFile: (idOrName: string, content: string) => {
+        updateActiveProject((p) => ({
+          ...p,
+          files: p.files.map((f) =>
+            f.id === idOrName || f.name === idOrName ? { ...f, content, updatedAt: Date.now() } : f
+          ),
+        }));
+      },
+      createFile: (name: string, content = '') => {
+        const newId = createId('file');
+        updateActiveProject((p) => {
+          if (p.files.some((f) => f.name.toLowerCase() === name.trim().toLowerCase())) return p;
+          return {
+            ...p,
+            files: [
+              ...p.files,
+              { id: newId, name: name.trim(), content, order: p.files.length, updatedAt: Date.now() },
+            ],
+            activeFileId: newId,
+          };
+        });
+        return newId;
+      },
+      runActive: async (stdinOverride?: string) => {
+        if (!runActiveCodeRef.current) return null;
+        return runActiveCodeRef.current(stdinOverride, false);
+      },
+      compileOnly: async () => {
+        if (!runActiveCodeRef.current) return null;
+        return runActiveCodeRef.current('', true);
+      },
+      runTests: async () => {
+        if (runAllTestCasesRef.current) {
+          await runAllTestCasesRef.current();
+        }
+        const results = activeProjectRef.current?.lastTestResults || [];
+        return {
+          passed: results.filter((r) => r.verdict === 'AC').length,
+          total: results.length,
+        };
+      },
+      getLastExecution: () => activeProjectRef.current?.lastExecution || null,
+      getThemeTokens: () => {
+        const td = effectiveThemeDefRef.current;
+        return {
+          themeId: td?.id || 'yuzu-light',
+          name: td?.name || 'Yuzu Light',
+          tone: td?.tone || 'light',
+          colors: (td?.colors as unknown as Record<string, string>) || {},
+        };
+      },
+      notify: (kind: 'ok' | 'err' | 'warn', message: string) => {
+        showNotice(kind === 'err' ? 'err' : 'ok', message);
+      },
+      registerCommand: (
+        extensionId: string,
+        commandId: string,
+        title: string,
+        handler: () => void | Promise<void>
+      ) => {
+        const fullId = `ext:${extensionId}:${commandId}`;
+        setPluginCommands((prev) => {
+          const nextCmd: PaletteCommand = {
+            id: fullId,
+            title,
+            category: 'Extensions',
+            run: () => void handler(),
+          };
+          const exists = prev.some((c) => c.id === fullId);
+          return exists ? prev.map((c) => (c.id === fullId ? nextCmd : c)) : [...prev, nextCmd];
+        });
+      },
+      unregisterExtensionCommands: (extensionId: string) => {
+        const prefix = `ext:${extensionId}:`;
+        setPluginCommands((prev) => prev.filter((c) => !c.id.startsWith(prefix)));
+      },
+      emitWidgetPort: (widgetId: string, portId: string, payload: unknown) => {
+        emitWidgetSignalRef.current?.(widgetId, portId, payload);
+      },
+      updateWidgetMeta: (
+        widgetId: string,
+        patch: { title?: string; state?: Record<string, unknown> }
+      ) => {
+        updateActiveProject((p) => {
+          const w = p.workspace.widgets[widgetId];
+          if (!w) return p;
+          return {
+            ...p,
+            workspace: {
+              ...p.workspace,
+              widgets: {
+                ...p.workspace.widgets,
+                [widgetId]: {
+                  ...w,
+                  appearance: patch.title ? { ...w.appearance, title: patch.title } : w.appearance,
+                  state: patch.state ? { ...w.state, ...patch.state } : w.state,
+                },
+              },
+            },
+          };
+        });
+      },
+      getWidgetState: (widgetId: string) =>
+        activeProjectRef.current?.workspace.widgets[widgetId]?.state || {},
+    }),
+    [showNotice, updateActiveProject]
+  );
+
+  const runInstalledPlugin = useCallback(
+    async (ext: InstalledExtensionRecord, triggerNodeId?: string) => {
+      const label = ext.manifest.displayName || ext.manifest.name;
+      if (ext.kind !== 'plugin' || !ext.pluginWorkflow) {
+        showNotice('err', `"${label}" has no runnable plugin workflow.`);
+        return;
+      }
+      const granted = extensionPermissionsMapRef.current[ext.id];
+      const res = await runPluginWorkflow(
+        ext.id,
+        ext.pluginWorkflow,
+        extensionHostBridge,
+        granted,
+        triggerNodeId
+      );
+      if (!res.ok) {
+        showNotice('err', res.error || `Plugin "${label}" execution failed.`);
+      } else {
+        showNotice('ok', `Plugin "${label}" executed (${res.steps.length} steps).`);
+      }
+    },
+    [extensionHostBridge, showNotice]
+  );
+  runPluginNowRef.current = runInstalledPlugin;
+
+  const triggerEnabledPlugins = useCallback(
+    (triggerKind: string) => {
+      const enabledPlugins = installedExtensionsRef.current.filter(
+        (ext) => ext.kind === 'plugin' && ext.enabled && ext.pluginWorkflow
+      );
+      for (const ext of enabledPlugins) {
+        const wf = ext.pluginWorkflow!;
+        for (const node of wf.nodes) {
+          if (node.kind === triggerKind) {
+            void runPluginWorkflow(
+              ext.id,
+              wf,
+              extensionHostBridge,
+              extensionPermissionsMapRef.current[ext.id],
+              node.id
+            );
+          }
+        }
+      }
+    },
+    [extensionHostBridge]
+  );
+  triggerEnabledPluginsRef.current = triggerEnabledPlugins;
+
+  // Register palette commands declared by enabled plugins
+  useEffect(() => {
+    const nextCmds: PaletteCommand[] = [];
+    for (const ext of installedExtensions) {
+      if (ext.kind !== 'plugin' || !ext.enabled || !ext.pluginWorkflow) continue;
+      const wf = ext.pluginWorkflow;
+      const extLabel = ext.manifest.displayName || ext.manifest.name;
+      for (const node of wf.nodes) {
+        if (node.kind === 'trigger.manual' || node.kind === 'trigger.button-click') {
+          const title = String(node.config.title || node.title || `${extLabel}: Run`);
+          const cmdId = String(node.config.commandId || node.id);
+          nextCmds.push({
+            id: `ext:${ext.id}:${cmdId}`,
+            title: `${extLabel} — ${title}`,
+            category: 'Extensions',
+            run: () => void runInstalledPlugin(ext, node.id),
+          });
+        }
+      }
+    }
+    setPluginCommands(nextCmds);
+  }, [installedExtensions, runInstalledPlugin]);
+
   // Unified Command Palette registry
   const paletteCommands = useMemo<PaletteCommand[]>(() => {
     const activeFile = activeProject?.files.find((f) => f.id === activeProject.activeFileId);
@@ -3126,16 +3557,28 @@ export default function App() {
         category: 'Project',
         run: () => {
           void flushProjectSave();
-          setShowThemeStore(false);
+          closeFullScreenView();
           setActiveProjectId(null);
         },
       },
       {
+        id: 'marketplace-open',
+        title: 'Open Extension Marketplace',
+        category: 'Extensions',
+        run: () => openMarketplaceView('discover'),
+      },
+      {
+        id: 'devhub-open',
+        title: 'Open Developer Hub (Build Extensions & Themes)',
+        category: 'Extensions',
+        run: () => openDeveloperHubView('overview'),
+      },
+      {
         id: 'theme-store-open',
-        title: 'Open Theme Store',
+        title: 'Open Marketplace: Themes',
         category: 'Settings',
         shortcut: settings.shortcuts['open-theme-store'],
-        run: () => setShowThemeStore(true),
+        run: () => openMarketplaceView('themes'),
       },
       {
         id: 'backup-export',
@@ -3317,6 +3760,11 @@ export default function App() {
       });
     }
 
+    // Registered Extension Plugin commands
+    for (const pc of pluginCommands) {
+      cmds.push(pc);
+    }
+
     return cmds;
   }, [
     activeProject,
@@ -3339,6 +3787,10 @@ export default function App() {
     handleExportBackup,
     handleExportProjectJson,
     openProjectById,
+    openMarketplaceView,
+    openDeveloperHubView,
+    closeFullScreenView,
+    pluginCommands,
     bottomPanelOpen,
     showNotice,
   ]);
@@ -3374,7 +3826,11 @@ export default function App() {
         }
       } else if (matchesShortcut(e, sc['open-theme-store'])) {
         e.preventDefault();
-        setShowThemeStore((v) => !v);
+        setFullScreenView((prev) =>
+          prev?.view === 'marketplace' && prev.tab === 'themes'
+            ? null
+            : { view: 'marketplace', tab: 'themes' }
+        );
       } else if (matchesShortcut(e, sc['toggle-settings'])) {
         e.preventDefault();
         setShowGlobalSettings((v) => !v);
@@ -3433,7 +3889,14 @@ export default function App() {
             duplicateWidget,
             closeWidget: requestCloseWidget,
             activeThemeDef: effectiveThemeDef,
-            openThemeStore: () => setShowThemeStore(true),
+            openThemeStore: () => openMarketplaceView('themes'),
+            openMarketplace: (tab, focusId) =>
+              openMarketplaceView((tab as MarketplaceTab) || 'discover', focusId),
+            openDeveloperHub: (section, projectId) =>
+              openDeveloperHubView((section as DeveloperHubSection) || 'overview', projectId),
+            installedExtensions,
+            extensionPermissionsMap,
+            extensionHostBridge,
             openGlobalSettings: () => setShowGlobalSettings(true),
             openSampleImport: () => setShowSampleImport(true),
             connectionNodeInputs,
@@ -3486,6 +3949,11 @@ export default function App() {
       duplicateWidget,
       requestCloseWidget,
       effectiveThemeDef,
+      openMarketplaceView,
+      openDeveloperHubView,
+      installedExtensions,
+      extensionPermissionsMap,
+      extensionHostBridge,
       connectionNodeInputs,
       connectionNodeOutputs,
       connectionLogs,
@@ -3533,7 +4001,7 @@ export default function App() {
       setSettings(DEFAULT_GLOBAL_SETTINGS);
       setActiveProjectId(null);
       setPreviewTheme(null);
-      setShowThemeStore(false);
+      closeFullScreenView();
       showNotice('ok', 'All local IndexedDB projects, themes, and settings were reset.');
     } catch (err: unknown) {
       showNotice('err', err instanceof Error ? err.message : 'Failed to reset local data.');
@@ -3542,7 +4010,270 @@ export default function App() {
 
   return (
     <>
-      {!activeProject || !ideContext ? (
+      {fullScreenView?.view === 'marketplace' ? (
+        <Suspense fallback={<FullScreenFallback />}>
+          <ExtensionMarketplaceView
+            initialTab={fullScreenView.tab}
+            initialFocusExtensionId={fullScreenView.focusId}
+            settings={settings}
+            publishedExtensions={publishedExtensions}
+            installedExtensions={installedExtensions}
+            publishedThemes={publishedThemes}
+            extensionThemes={extensionThemes}
+            isLoadingPublishedThemes={isLoadingPublished}
+            previewTheme={previewTheme}
+            returnLabel={activeProject ? `Back to ${activeProject.name}` : 'Back to Home'}
+            hasActiveProject={Boolean(activeProject)}
+            cloudSyncState={cloudSyncState}
+            lastSyncedAt={lastCloudSyncedAt}
+            onSyncNow={() => void handleSyncNow()}
+            onBack={closeFullScreenView}
+            onOpenDeveloperHub={(section, projId) =>
+              openDeveloperHubView(section || 'overview', projId)
+            }
+            onAddBuiltinWidgetToWorkspace={(type, customWidgetId) => {
+              if (!activeProject) {
+                showNotice('err', 'Open a C++ project first to place widgets on its workspace.');
+                return;
+              }
+              addWidgetToWorkspace(type, undefined, undefined, undefined, undefined, customWidgetId);
+              showNotice('ok', 'Widget added to workspace.');
+            }}
+            onAddExtensionWidgetToWorkspace={handleAddExtensionWidgetToWorkspace}
+            onRunPluginNow={runInstalledPlugin}
+            onStartPreviewTheme={(t) => setPreviewTheme(t)}
+            onCancelPreviewTheme={() => setPreviewTheme(null)}
+            onApplyTheme={(t) => {
+              setPreviewTheme(null);
+              updateGlobalSettings((s) => {
+                let nextCommunity = s.communityThemes;
+                if (t.origin === 'community' && t.authorUid) {
+                  const exists = s.communityThemes.some((c) => c.id === t.id);
+                  nextCommunity = exists
+                    ? s.communityThemes.map((c) => (c.id === t.id ? t : c))
+                    : [t, ...s.communityThemes];
+                }
+                return {
+                  ...s,
+                  theme: t.id,
+                  communityThemes: nextCommunity,
+                  installedThemeIds: s.installedThemeIds.includes(t.id)
+                    ? s.installedThemeIds
+                    : [...s.installedThemeIds, t.id],
+                };
+              });
+              showNotice('ok', `Applied theme "${t.name}".`);
+            }}
+            onInstallTheme={(t) => {
+              updateGlobalSettings((s) => {
+                let nextCommunity = s.communityThemes;
+                if (t.origin === 'community' && t.authorUid) {
+                  const exists = s.communityThemes.some((c) => c.id === t.id);
+                  nextCommunity = exists
+                    ? s.communityThemes.map((c) => (c.id === t.id ? t : c))
+                    : [t, ...s.communityThemes];
+                }
+                return {
+                  ...s,
+                  communityThemes: nextCommunity,
+                  installedThemeIds: s.installedThemeIds.includes(t.id)
+                    ? s.installedThemeIds
+                    : [...s.installedThemeIds, t.id],
+                };
+              });
+              showNotice('ok', `Installed theme "${t.name}".`);
+            }}
+            onToggleFavoriteTheme={(themeId) => {
+              updateGlobalSettings((s) => ({
+                ...s,
+                favoriteThemeIds: s.favoriteThemeIds.includes(themeId)
+                  ? s.favoriteThemeIds.filter((id) => id !== themeId)
+                  : [...s.favoriteThemeIds, themeId],
+              }));
+            }}
+            onSaveCustomTheme={(customTheme, applyImmediately) => {
+              const cleaned: ThemeDefinition = {
+                ...customTheme,
+                origin: 'custom',
+                updatedAt: new Date().toISOString().slice(0, 10),
+              };
+              if (applyImmediately) setPreviewTheme(null);
+              updateGlobalSettings((s) => {
+                const exists = s.customThemes.some((t) => t.id === cleaned.id);
+                const nextCustom = exists
+                  ? s.customThemes.map((t) => (t.id === cleaned.id ? cleaned : t))
+                  : [cleaned, ...s.customThemes];
+                return {
+                  ...s,
+                  customThemes: nextCustom,
+                  installedThemeIds: s.installedThemeIds.includes(cleaned.id)
+                    ? s.installedThemeIds
+                    : [...s.installedThemeIds, cleaned.id],
+                  theme: applyImmediately ? cleaned.id : s.theme,
+                };
+              });
+              showNotice(
+                'ok',
+                applyImmediately
+                  ? `Saved & applied "${cleaned.name}".`
+                  : `Saved custom theme "${cleaned.name}".`
+              );
+            }}
+            onDeleteCustomTheme={(themeId) => {
+              updateGlobalSettings((s) => ({
+                ...s,
+                customThemes: s.customThemes.filter((t) => t.id !== themeId),
+                installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
+                favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
+                theme: s.theme === themeId ? 'yuzu-light' : s.theme,
+              }));
+              showNotice('ok', 'Custom theme deleted.');
+            }}
+            onImportTheme={(importedTheme) => {
+              updateGlobalSettings((s) => {
+                if (importedTheme.origin === 'community') {
+                  const exists = s.communityThemes.some((t) => t.id === importedTheme.id);
+                  return {
+                    ...s,
+                    communityThemes: exists
+                      ? s.communityThemes.map((t) => (t.id === importedTheme.id ? importedTheme : t))
+                      : [importedTheme, ...s.communityThemes],
+                    installedThemeIds: s.installedThemeIds.includes(importedTheme.id)
+                      ? s.installedThemeIds
+                      : [...s.installedThemeIds, importedTheme.id],
+                  };
+                }
+                const asCustom: ThemeDefinition = { ...importedTheme, origin: 'custom' };
+                const exists = s.customThemes.some((t) => t.id === asCustom.id);
+                return {
+                  ...s,
+                  customThemes: exists
+                    ? s.customThemes.map((t) => (t.id === asCustom.id ? asCustom : t))
+                    : [asCustom, ...s.customThemes],
+                  installedThemeIds: s.installedThemeIds.includes(asCustom.id)
+                    ? s.installedThemeIds
+                    : [...s.installedThemeIds, asCustom.id],
+                };
+              });
+              showNotice('ok', `Imported theme "${importedTheme.name}".`);
+            }}
+            onDeleteCommunityTheme={(themeId) => {
+              updateGlobalSettings((s) => ({
+                ...s,
+                communityThemes: s.communityThemes.filter((t) => t.id !== themeId),
+                installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
+                favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
+                theme: s.theme === themeId ? 'yuzu-light' : s.theme,
+              }));
+              showNotice('ok', 'Imported community theme removed.');
+            }}
+            onRefreshAll={() => {
+              void refreshPublishedThemes(false);
+              void refreshLocalExtensions();
+            }}
+            onPublishTheme={async (themeToPublish, publisher) => {
+              const published = await publishThemeToStore(themeToPublish, publisher);
+              setPublishedThemes((prev) => {
+                const exists = prev.some((t) => t.id === published.id);
+                return exists
+                  ? prev.map((t) => (t.id === published.id ? published : t))
+                  : [published, ...prev];
+              });
+              updateGlobalSettings((s) => ({
+                ...s,
+                customThemes: s.customThemes.map((t) =>
+                  t.id === themeToPublish.id ? { ...t, publishedThemeId: published.id } : t
+                ),
+                communityThemes: s.communityThemes.some((t) => t.id === published.id)
+                  ? s.communityThemes.map((t) => (t.id === published.id ? published : t))
+                  : [published, ...s.communityThemes],
+                installedThemeIds: s.installedThemeIds.includes(published.id)
+                  ? s.installedThemeIds
+                  : [...s.installedThemeIds, published.id],
+              }));
+              showNotice('ok', `Published "${published.name}" to the public Theme Store!`);
+              return published;
+            }}
+            onUnpublishTheme={async (themeId) => {
+              await unpublishThemeFromStore(themeId);
+              setPublishedThemes((prev) => prev.filter((t) => t.id !== themeId));
+              updateGlobalSettings((s) => ({
+                ...s,
+                customThemes: s.customThemes.map((t) =>
+                  t.publishedThemeId === themeId ? { ...t, publishedThemeId: undefined } : t
+                ),
+                communityThemes: s.communityThemes.filter((t) => t.id !== themeId),
+                installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
+                favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
+                theme: s.theme === themeId ? 'yuzu-light' : s.theme,
+              }));
+              showNotice('ok', 'Theme unpublished from public store.');
+            }}
+            onToggleLikePublishedTheme={async (themeId, uid) => {
+              const res = await toggleLikePublishedTheme(themeId, uid);
+              setPublishedThemes((prev) =>
+                prev.map((t) =>
+                  t.id === themeId
+                    ? { ...t, likeCount: Math.max(0, (t.likeCount || 0) + res.delta) }
+                    : t
+                )
+              );
+              return res.liked;
+            }}
+            onOpenCreatorProfile={openCreatorProfile}
+            onOpenCreatorsDirectory={openCreatorsDirectory}
+            onOpenMyProfile={openMyProfile}
+            onNotice={showNotice}
+          />
+        </Suspense>
+      ) : fullScreenView?.view === 'devhub' ? (
+        <Suspense fallback={<FullScreenFallback />}>
+          <DeveloperHubView
+            initialSection={fullScreenView.section}
+            initialProjectId={fullScreenView.projectId}
+            bridge={extensionHostBridge}
+            themeSnapshot={{
+              background: effectiveThemeDef.colors.background,
+              surface: effectiveThemeDef.colors.surface,
+              surfaceAlt: effectiveThemeDef.colors.surfaceAlt,
+              border: effectiveThemeDef.colors.border,
+              text: effectiveThemeDef.colors.text,
+              textMuted: effectiveThemeDef.colors.textMuted,
+              accent: effectiveThemeDef.colors.accent,
+              accentText: effectiveThemeDef.colors.accentText,
+              green: effectiveThemeDef.colors.green,
+              red: effectiveThemeDef.colors.red,
+            }}
+            publishedExtensions={publishedExtensions}
+            onRefreshPublished={() => {
+              void refreshPublishedThemes(false);
+              void refreshLocalExtensions();
+            }}
+            onApplyThemeNow={(themeDef) => {
+              setPreviewTheme(null);
+              updateGlobalSettings((s) => ({
+                ...s,
+                customThemes: s.customThemes.some((t) => t.id === themeDef.id)
+                  ? s.customThemes.map((t) => (t.id === themeDef.id ? themeDef : t))
+                  : [themeDef, ...s.customThemes],
+                installedThemeIds: s.installedThemeIds.includes(themeDef.id)
+                  ? s.installedThemeIds
+                  : [...s.installedThemeIds, themeDef.id],
+                theme: themeDef.id,
+              }));
+              showNotice('ok', `Applied theme "${themeDef.name}" immediately.`);
+            }}
+            onOpenMarketplace={() => openMarketplaceView('discover')}
+            onBackToIde={closeFullScreenView}
+            onNotice={showNotice}
+            cloudSyncState={cloudSyncState}
+            lastSyncedAt={lastCloudSyncedAt}
+            onSyncNow={() => void handleSyncNow()}
+            onOpenProfile={openMyProfile}
+            onOpenCreators={openCreatorsDirectory}
+          />
+        </Suspense>
+      ) : !activeProject || !ideContext ? (
         <Suspense fallback={<FullScreenFallback />}>
           <HomeView
             projects={projects}
@@ -3557,7 +4288,9 @@ export default function App() {
             onRestoreProject={(pid) => void handleRestoreProject(pid)}
             onDeletePermanently={(pid) => void handleDeletePermanently(pid)}
             onEmptyTrash={() => void handleEmptyTrash()}
-            onOpenThemeStore={() => setShowThemeStore(true)}
+            onOpenThemeStore={() => openMarketplaceView('themes')}
+            onOpenMarketplace={() => openMarketplaceView('discover')}
+            onOpenDeveloperHub={() => openDeveloperHubView('overview')}
             onOpenSettings={() => setShowGlobalSettings(true)}
             onOpenProfile={openMyProfile}
             onOpenCreators={openCreatorsDirectory}
@@ -3602,7 +4335,9 @@ export default function App() {
             onOpenConnectionEditor={() => setShowConnectionEditor((v) => !v)}
             onToggleBottomPanel={() => setBottomPanelOpen((v) => !v)}
             onOpenSettings={() => setShowGlobalSettings(true)}
-            onOpenThemeStore={() => setShowThemeStore(true)}
+            onOpenThemeStore={() => openMarketplaceView('themes')}
+            onOpenMarketplace={() => openMarketplaceView('discover')}
+            onOpenDeveloperHub={() => openDeveloperHubView('overview')}
             onOpenProfile={openMyProfile}
             onOpenCreators={openCreatorsDirectory}
             onOpenAiAdmin={() => setShowAiAdminModal(true)}
@@ -3708,8 +4443,8 @@ export default function App() {
                         );
                       }
                     }}
-                    onAddWidgetAt={(type, col, row, dockTarget, customDefId) =>
-                      addWidgetToWorkspace(type, col, row, undefined, dockTarget, customDefId)
+                    onAddWidgetAt={(type, col, row, dockTarget, customDefId, extensionId) =>
+                      addWidgetToWorkspace(type, col, row, undefined, dockTarget, customDefId, extensionId)
                     }
                     onOpenWidgetSettings={(wId) => {
                       setSettingsPanelWidgetId(wId);
@@ -3772,7 +4507,7 @@ export default function App() {
                 lineEnding: p.lineEnding === 'CRLF' ? 'LF' : 'CRLF',
               }))
             }
-            onOpenThemeStore={() => setShowThemeStore(true)}
+            onOpenThemeStore={() => openMarketplaceView('themes')}
             onOpenWidgetsPanel={() =>
               updateGlobalSettings((s) => ({
                 ...s,
@@ -3791,9 +4526,11 @@ export default function App() {
                 addOrder={settings.widgetAddOrder}
                 usageCounts={settings.widgetUsageCounts}
                 customWidgets={settings.customWidgetDefs}
+                installedExtensionWidgets={installedExtensionWidgets}
                 onClose={() => setShowStore(false)}
                 onAddWidget={(type) => addWidgetToWorkspace(type)}
                 onAddCustomWidget={handleAddCustomWidget}
+                onAddExtensionWidget={handleAddExtensionWidgetToWorkspace}
                 onCreateCustomWidget={(def) => {
                   updateGlobalSettings((s) => ({
                     ...s,
@@ -3816,6 +4553,14 @@ export default function App() {
                       : [...s.favoriteWidgetIds, type],
                   }))
                 }
+                onOpenMarketplace={() => {
+                  setShowStore(false);
+                  openMarketplaceView('widgets');
+                }}
+                onOpenDeveloperHub={() => {
+                  setShowStore(false);
+                  openDeveloperHubView('widget-studio');
+                }}
               />
             </Suspense>
           )}
@@ -3925,7 +4670,7 @@ export default function App() {
             importError={importError}
             onClose={() => setShowGlobalSettings(false)}
             onUpdateSettings={updateGlobalSettings}
-            onOpenThemeStore={() => setShowThemeStore(true)}
+            onOpenThemeStore={() => openMarketplaceView('themes')}
             onApplyLayoutPresetToProject={(preset) => {
               if (!activeProject) return;
               const nextWorkspace = buildWorkspaceFromPreset(
@@ -3958,200 +4703,6 @@ export default function App() {
             onClearExecutionHistory={() => void handleClearExecutionHistoryAll()}
             onEmptyTrash={() => void handleEmptyTrash()}
             onResetAllData={() => void handleResetAllLocalData()}
-          />
-        </Suspense>
-      )}
-
-      {/* Right-Side Slide-In Theme Store Drawer */}
-      {showThemeStore && (
-        <Suspense fallback={null}>
-          <ThemeStoreView
-            settings={settings}
-            publishedThemes={publishedThemes}
-            isLoadingPublished={isLoadingPublished}
-            previewTheme={previewTheme}
-            returnLabel={activeProject ? `Back to ${activeProject.name}` : 'Back to Home'}
-            onBack={() => setShowThemeStore(false)}
-            onStartPreview={(t) => setPreviewTheme(t)}
-            onCancelPreview={() => setPreviewTheme(null)}
-            onApplyTheme={(t) => {
-              setPreviewTheme(null);
-              updateGlobalSettings((s) => {
-                let nextCommunity = s.communityThemes;
-                if (t.origin === 'community' && t.authorUid) {
-                  const exists = s.communityThemes.some((c) => c.id === t.id);
-                  nextCommunity = exists
-                    ? s.communityThemes.map((c) => (c.id === t.id ? t : c))
-                    : [t, ...s.communityThemes];
-                }
-                return {
-                  ...s,
-                  theme: t.id,
-                  communityThemes: nextCommunity,
-                  installedThemeIds: s.installedThemeIds.includes(t.id)
-                    ? s.installedThemeIds
-                    : [...s.installedThemeIds, t.id],
-                };
-              });
-              showNotice('ok', `Applied theme "${t.name}".`);
-            }}
-            onInstallTheme={(t) => {
-              updateGlobalSettings((s) => {
-                let nextCommunity = s.communityThemes;
-                if (t.origin === 'community' && t.authorUid) {
-                  const exists = s.communityThemes.some((c) => c.id === t.id);
-                  nextCommunity = exists
-                    ? s.communityThemes.map((c) => (c.id === t.id ? t : c))
-                    : [t, ...s.communityThemes];
-                }
-                return {
-                  ...s,
-                  communityThemes: nextCommunity,
-                  installedThemeIds: s.installedThemeIds.includes(t.id)
-                    ? s.installedThemeIds
-                    : [...s.installedThemeIds, t.id],
-                };
-              });
-              showNotice('ok', `Installed theme "${t.name}".`);
-            }}
-            onToggleFavorite={(themeId) => {
-              updateGlobalSettings((s) => ({
-                ...s,
-                favoriteThemeIds: s.favoriteThemeIds.includes(themeId)
-                  ? s.favoriteThemeIds.filter((id) => id !== themeId)
-                  : [...s.favoriteThemeIds, themeId],
-              }));
-            }}
-            onSaveCustomTheme={(customTheme, applyImmediately) => {
-              const cleaned: ThemeDefinition = {
-                ...customTheme,
-                origin: 'custom',
-                updatedAt: new Date().toISOString().slice(0, 10),
-              };
-              if (applyImmediately) setPreviewTheme(null);
-              updateGlobalSettings((s) => {
-                const exists = s.customThemes.some((t) => t.id === cleaned.id);
-                const nextCustom = exists
-                  ? s.customThemes.map((t) => (t.id === cleaned.id ? cleaned : t))
-                  : [cleaned, ...s.customThemes];
-                return {
-                  ...s,
-                  customThemes: nextCustom,
-                  installedThemeIds: s.installedThemeIds.includes(cleaned.id)
-                    ? s.installedThemeIds
-                    : [...s.installedThemeIds, cleaned.id],
-                  theme: applyImmediately ? cleaned.id : s.theme,
-                };
-              });
-              showNotice(
-                'ok',
-                applyImmediately
-                  ? `Saved & applied "${cleaned.name}".`
-                  : `Saved custom theme "${cleaned.name}".`
-              );
-            }}
-            onDeleteCustomTheme={(themeId) => {
-              updateGlobalSettings((s) => ({
-                ...s,
-                customThemes: s.customThemes.filter((t) => t.id !== themeId),
-                installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
-                favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
-                theme: s.theme === themeId ? 'yuzu-light' : s.theme,
-              }));
-              showNotice('ok', 'Custom theme deleted.');
-            }}
-            onImportTheme={(importedTheme) => {
-              updateGlobalSettings((s) => {
-                if (importedTheme.origin === 'community') {
-                  const exists = s.communityThemes.some((t) => t.id === importedTheme.id);
-                  return {
-                    ...s,
-                    communityThemes: exists
-                      ? s.communityThemes.map((t) => (t.id === importedTheme.id ? importedTheme : t))
-                      : [importedTheme, ...s.communityThemes],
-                    installedThemeIds: s.installedThemeIds.includes(importedTheme.id)
-                      ? s.installedThemeIds
-                      : [...s.installedThemeIds, importedTheme.id],
-                  };
-                }
-                const asCustom: ThemeDefinition = { ...importedTheme, origin: 'custom' };
-                const exists = s.customThemes.some((t) => t.id === asCustom.id);
-                return {
-                  ...s,
-                  customThemes: exists
-                    ? s.customThemes.map((t) => (t.id === asCustom.id ? asCustom : t))
-                    : [asCustom, ...s.customThemes],
-                  installedThemeIds: s.installedThemeIds.includes(asCustom.id)
-                    ? s.installedThemeIds
-                    : [...s.installedThemeIds, asCustom.id],
-                };
-              });
-              showNotice('ok', `Imported theme "${importedTheme.name}".`);
-            }}
-            onDeleteCommunityTheme={(themeId) => {
-              updateGlobalSettings((s) => ({
-                ...s,
-                communityThemes: s.communityThemes.filter((t) => t.id !== themeId),
-                installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
-                favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
-                theme: s.theme === themeId ? 'yuzu-light' : s.theme,
-              }));
-              showNotice('ok', 'Imported community theme removed.');
-            }}
-            onRefreshPublished={() => void refreshPublishedThemes(false)}
-            onPublishTheme={async (themeToPublish, publisher) => {
-              const published = await publishThemeToStore(themeToPublish, publisher);
-              setPublishedThemes((prev) => {
-                const exists = prev.some((t) => t.id === published.id);
-                return exists
-                  ? prev.map((t) => (t.id === published.id ? published : t))
-                  : [published, ...prev];
-              });
-              updateGlobalSettings((s) => ({
-                ...s,
-                customThemes: s.customThemes.map((t) =>
-                  t.id === themeToPublish.id ? { ...t, publishedThemeId: published.id } : t
-                ),
-                communityThemes: s.communityThemes.some((t) => t.id === published.id)
-                  ? s.communityThemes.map((t) => (t.id === published.id ? published : t))
-                  : [published, ...s.communityThemes],
-                installedThemeIds: s.installedThemeIds.includes(published.id)
-                  ? s.installedThemeIds
-                  : [...s.installedThemeIds, published.id],
-              }));
-              showNotice('ok', `Published "${published.name}" to the public Theme Store!`);
-              return published;
-            }}
-            onUnpublishTheme={async (themeId) => {
-              await unpublishThemeFromStore(themeId);
-              setPublishedThemes((prev) => prev.filter((t) => t.id !== themeId));
-              updateGlobalSettings((s) => ({
-                ...s,
-                customThemes: s.customThemes.map((t) =>
-                  t.publishedThemeId === themeId ? { ...t, publishedThemeId: undefined } : t
-                ),
-                communityThemes: s.communityThemes.filter((t) => t.id !== themeId),
-                installedThemeIds: s.installedThemeIds.filter((id) => id !== themeId),
-                favoriteThemeIds: s.favoriteThemeIds.filter((id) => id !== themeId),
-                theme: s.theme === themeId ? 'yuzu-light' : s.theme,
-              }));
-              showNotice('ok', 'Theme unpublished from public store.');
-            }}
-            onToggleLikePublished={async (themeId, uid) => {
-              const res = await toggleLikePublishedTheme(themeId, uid);
-              setPublishedThemes((prev) =>
-                prev.map((t) =>
-                  t.id === themeId
-                    ? { ...t, likeCount: Math.max(0, (t.likeCount || 0) + res.delta) }
-                    : t
-                )
-              );
-              return res.liked;
-            }}
-            onOpenCreatorProfile={openCreatorProfile}
-            onOpenCreatorsDirectory={openCreatorsDirectory}
-            onOpenMyProfile={openMyProfile}
-            onNotice={showNotice}
           />
         </Suspense>
       )}
@@ -4190,9 +4741,9 @@ export default function App() {
             }}
             onStartPreviewTheme={(t) => {
               setPreviewTheme(t);
-              showNotice('ok', `Previewing "${t.name}". Open Theme Store or apply to keep it.`);
+              showNotice('ok', `Previewing "${t.name}". Open Marketplace Themes or apply to keep it.`);
             }}
-            onOpenThemeStore={() => setShowThemeStore(true)}
+            onOpenThemeStore={() => openMarketplaceView('themes')}
             onNotice={showNotice}
           />
         </Suspense>

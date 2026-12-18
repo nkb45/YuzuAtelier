@@ -7,7 +7,9 @@ import express, { NextFunction, Request, Response } from 'express';
 import { getApps as getAdminApps, initializeApp as initializeAdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import fs from 'fs';
+import dns from 'node:dns/promises';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
@@ -1495,6 +1497,39 @@ const gitRateLimiter = createRateLimiter({
   message: 'Too many Git requests. Please wait a moment.',
 });
 
+const extensionProxyRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 30,
+  keyPrefix: 'ext-proxy',
+  keyFn: (req) => (req as VerifiedAuthRequest).authUser?.uid || req.ip || 'unknown',
+  message: 'Too many extension HTTPS proxy requests. Please wait a moment.',
+});
+
+function isBlockedPrivateIp(ip: string): boolean {
+  const normalized = ip.trim().toLowerCase();
+  const v4Mapped = normalized.startsWith('::ffff:') ? normalized.slice(7) : normalized;
+  if (net.isIPv4(v4Mapped)) {
+    const parts = v4Mapped.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (net.isIPv6(normalized)) {
+    if (normalized === '::' || normalized === '::1') return true;
+    if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true;
+    if (/^fe[89ab]/.test(normalized)) return true;
+    if (normalized.startsWith('ff')) return true;
+    return false;
+  }
+  return true;
+}
+
 async function createServer() {
   const app = express();
   const httpServer = http.createServer(app);
@@ -2299,6 +2334,111 @@ async function createServer() {
   app.post('/api/judge0/run', verifiedUserGuard, compilerRateLimiter, (req, res) => {
     void handleCompilerRequest(req, res, false);
   });
+
+  app.post(
+    '/api/extensions/http-proxy',
+    verifiedUserGuard,
+    extensionProxyRateLimiter,
+    async (req: Request, res: Response) => {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+        url?: unknown;
+        method?: unknown;
+        headers?: unknown;
+        body?: unknown;
+      };
+
+      const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(rawUrl);
+      } catch {
+        res.status(400).json({ error: 'Invalid target URL.' });
+        return;
+      }
+
+      if (parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) {
+        res.status(400).json({ error: 'Only credential-free https:// URLs are permitted.' });
+        return;
+      }
+
+      const host = parsedUrl.hostname.toLowerCase();
+      if (
+        !host ||
+        host === 'localhost' ||
+        host.endsWith('.local') ||
+        host.endsWith('.internal') ||
+        (net.isIP(host) !== 0 && isBlockedPrivateIp(host))
+      ) {
+        res.status(403).json({ error: 'Loopback and private network addresses are blocked.' });
+        return;
+      }
+
+      try {
+        const records = await dns.lookup(host, { all: true });
+        if (!records.length || records.some((r) => isBlockedPrivateIp(r.address))) {
+          res.status(403).json({ error: 'Resolved IP address is in a blocked private/reserved range.' });
+          return;
+        }
+      } catch {
+        res.status(502).json({ error: 'Could not resolve target hostname.' });
+        return;
+      }
+
+      const rawMethod = typeof body.method === 'string' ? body.method.toUpperCase() : 'GET';
+      const allowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']);
+      if (!allowedMethods.has(rawMethod)) {
+        res.status(400).json({ error: 'Unsupported HTTP method.' });
+        return;
+      }
+
+      const safeHeaders: Record<string, string> = {};
+      if (body.headers && typeof body.headers === 'object' && !Array.isArray(body.headers)) {
+        for (const [k, v] of Object.entries(body.headers as Record<string, unknown>).slice(0, 16)) {
+          const lower = k.toLowerCase().trim();
+          if (
+            !lower ||
+            lower === 'host' ||
+            lower === 'cookie' ||
+            lower === 'authorization' ||
+            lower === 'connection' ||
+            lower === 'content-length'
+          ) {
+            continue;
+          }
+          if (typeof v === 'string') {
+            safeHeaders[lower] = v.slice(0, 512);
+          }
+        }
+      }
+
+      const reqBody =
+        typeof body.body === 'string' && rawMethod !== 'GET' && rawMethod !== 'HEAD'
+          ? body.body.slice(0, 128 * 1024)
+          : undefined;
+
+      try {
+        const upstream = await fetch(parsedUrl.toString(), {
+          method: rawMethod,
+          headers: safeHeaders,
+          body: reqBody,
+          redirect: 'manual',
+          signal: AbortSignal.timeout(5000),
+        });
+
+        const text = await upstream.text();
+        const maxBytes = 256 * 1024;
+        const capped = text.length > maxBytes ? text.slice(0, maxBytes) : text;
+        res.json({
+          status: upstream.status,
+          ok: upstream.ok,
+          body: capped,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Upstream HTTPS request failed.';
+        res.status(502).json({ error: message });
+      }
+    }
+  );
 
   app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const errObj = err && typeof err === 'object' ? (err as { status?: unknown; statusCode?: unknown; type?: unknown }) : {};

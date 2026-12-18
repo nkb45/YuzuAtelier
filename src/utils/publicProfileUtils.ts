@@ -27,6 +27,11 @@ export function normalizeProfileHandle(raw: string): string {
     .replace(/[^a-z0-9_-]/g, '');
 }
 
+export function isAdminHandle(handle?: string | null): boolean {
+  if (!handle) return false;
+  return normalizeProfileHandle(handle) === 'nqb';
+}
+
 export function buildDefaultHandle(displayName?: string | null, uid?: string): string {
   const fromName = normalizeProfileHandle(displayName || '');
   if (HANDLE_REGEX.test(fromName)) {

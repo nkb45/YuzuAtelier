@@ -17,8 +17,10 @@ import {
   Search,
   Settings,
   Star,
+  Store,
   Trash2,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import { STANDARD_LAYOUT_PRESETS } from '../data/layouts';
@@ -55,6 +57,8 @@ interface HomeViewProps {
   onDeletePermanently: (projectId: string) => void;
   onEmptyTrash: () => void;
   onOpenThemeStore: () => void;
+  onOpenMarketplace?: () => void;
+  onOpenDeveloperHub?: () => void;
   onOpenSettings: () => void;
   onOpenProfile?: () => void;
   onOpenCreators?: () => void;
@@ -84,6 +88,8 @@ export function HomeView({
   onDeletePermanently,
   onEmptyTrash,
   onOpenThemeStore,
+  onOpenMarketplace,
+  onOpenDeveloperHub,
   onOpenSettings,
   onOpenProfile,
   onOpenCreators,
@@ -308,6 +314,28 @@ export function HomeView({
             aria-hidden="true"
           />
 
+          {onOpenMarketplace && (
+            <button
+              type="button"
+              onClick={onOpenMarketplace}
+              className="px-2.5 py-1.5 hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 rounded-[var(--yuzu-control-radius)]"
+              style={{ color: 'var(--yuzu-text-muted)' }}
+            >
+              <Store className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+              <span>Marketplace</span>
+            </button>
+          )}
+          {onOpenDeveloperHub && (
+            <button
+              type="button"
+              onClick={onOpenDeveloperHub}
+              className="px-2.5 py-1.5 hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 rounded-[var(--yuzu-control-radius)]"
+              style={{ color: 'var(--yuzu-text-muted)' }}
+            >
+              <Wrench className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+              <span>Developer Hub</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenThemeStore}
@@ -349,6 +377,8 @@ export function HomeView({
             onOpenProfile={onOpenProfile}
             onOpenCreators={onOpenCreators}
             onOpenThemeStore={onOpenThemeStore}
+            onOpenMarketplace={onOpenMarketplace}
+            onOpenDeveloperHub={onOpenDeveloperHub}
             onOpenAiAdmin={onOpenAiAdmin}
             onNotice={onNotice}
           />
@@ -410,6 +440,28 @@ export function HomeView({
           aria-hidden="true"
         />
 
+        {onOpenMarketplace && (
+          <button
+            type="button"
+            onClick={onOpenMarketplace}
+            className="px-2.5 py-1.5 hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 rounded-[var(--yuzu-control-radius)]"
+            style={{ color: 'var(--yuzu-text-muted)' }}
+          >
+            <Store className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+            <span>Marketplace</span>
+          </button>
+        )}
+        {onOpenDeveloperHub && (
+          <button
+            type="button"
+            onClick={onOpenDeveloperHub}
+            className="px-2.5 py-1.5 hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 rounded-[var(--yuzu-control-radius)]"
+            style={{ color: 'var(--yuzu-text-muted)' }}
+          >
+            <Wrench className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+            <span>Developer Hub</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onOpenThemeStore}

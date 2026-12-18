@@ -429,6 +429,74 @@
         }
       },
       "required": ["uid", "email", "displayName", "note", "status", "createdAt", "updatedAt"]
+    },
+    "PublishedExtension": {
+      "title": "PublishedExtension",
+      "description": "Publicly browseable widget, plugin, or theme extension published to the YuzuAtelier Marketplace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "extensionId": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "kind": { "type": "string", "enum": ["widget", "plugin", "theme"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "longDescription": { "type": "string", "minLength": 0, "maxLength": 8000 },
+        "author": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorHandle": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "authorPhotoUrl": { "type": "string", "format": "uri", "maxLength": 500 },
+        "icon": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "version": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "sdkVersion": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "yuzuVersion": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "permissions": { "type": "array", "items": { "type": "string" } },
+        "dependencies": { "type": "object" },
+        "changelog": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["published", "unpublished"] },
+        "manifest": { "type": "object" },
+        "files": { "type": "array" },
+        "likeCount": { "type": "integer" },
+        "installCount": { "type": "integer" },
+        "featured": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "extensionId", "kind", "name", "displayName", "description", "longDescription",
+        "author", "authorUid", "icon", "category", "tags", "version", "sdkVersion", "yuzuVersion",
+        "permissions", "dependencies", "changelog", "status", "manifest", "files",
+        "likeCount", "installCount", "featured", "createdAt", "updatedAt"
+      ]
+    },
+    "PublishedExtensionVersion": {
+      "title": "PublishedExtensionVersion",
+      "description": "Immutable version snapshot for a published YuzuAtelier extension.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "extensionId": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "changelog": { "type": "string", "maxLength": 1000 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "manifest": { "type": "object" },
+        "files": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "extensionId", "version", "changelog", "authorUid", "manifest", "files", "createdAt"]
+    },
+    "PublishedExtensionLike": {
+      "title": "PublishedExtensionLike",
+      "description": "Atomic per-user like record for published extensions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "extensionId": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "extensionId", "createdAt"]
     }
   },
   "firestore": {
@@ -455,6 +523,18 @@
     "/publishedThemes/{themeId}/likes/{userId}": {
       "schema": { "$ref": "#/entities/ThemeLike" },
       "description": "Atomic per-user like documents for published themes."
+    },
+    "/publishedExtensions/{extensionId}": {
+      "schema": { "$ref": "#/entities/PublishedExtension" },
+      "description": "Publicly browseable Widget, Plugin, and Theme extensions in YuzuAtelier Marketplace."
+    },
+    "/publishedExtensions/{extensionId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/PublishedExtensionVersion" },
+      "description": "Immutable release snapshots per published extension version."
+    },
+    "/publishedExtensions/{extensionId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/PublishedExtensionLike" },
+      "description": "Atomic per-user like documents for published extensions."
     },
     "/aiAccessConfig/{configId}": {
       "schema": { "$ref": "#/entities/AiAccessConfig" },

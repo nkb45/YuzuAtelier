@@ -4,6 +4,7 @@ import {
   buildDefaultHandle,
   buildExternalProfileLinks,
   buildProfileShareUrl,
+  isAdminHandle,
   normalizeProfileHandle,
   validatePublicProfileDraft,
 } from './publicProfileUtils';
@@ -11,6 +12,14 @@ import {
 test('normalizeProfileHandle strips @ and invalid symbols', () => {
   assert.equal(normalizeProfileHandle('  @Yuzu_Coder! '), 'yuzu_coder');
   assert.equal(normalizeProfileHandle('Alice-2026'), 'alice-2026');
+});
+
+test('isAdminHandle identifies @nqb case-insensitively and rejects others', () => {
+  assert.equal(isAdminHandle('nqb'), true);
+  assert.equal(isAdminHandle('@nqb'), true);
+  assert.equal(isAdminHandle('  @NQB '), true);
+  assert.equal(isAdminHandle('yuzu_dev'), false);
+  assert.equal(isAdminHandle(null), false);
 });
 
 test('validatePublicProfileDraft accepts valid public profile payload', () => {

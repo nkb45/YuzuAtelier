@@ -1,0 +1,189 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { appendRuntimeLog } from '../extensions/extensionDb';
+import {
+  executeExtensionRpcMethod,
+  ExtensionHostBridge,
+} from '../extensions/runtimeHost';
+import { buildWidgetSandboxSrcdoc, SandboxThemeSnapshot } from '../extensions/sandboxFrame';
+import type { ExtensionPermissionId, InstalledExtensionRecord } from '../extensions/types';
+
+export interface ExtensionSandboxWidgetProps {
+  extension: InstalledExtensionRecord;
+  widgetInstanceId?: string;
+  grantedPermissions?: ExtensionPermissionId[];
+  initialState?: Record<string, unknown>;
+  bridge: ExtensionHostBridge;
+  theme: SandboxThemeSnapshot;
+  reloadKey?: number;
+  onLog?: (level: 'info' | 'warn' | 'error', message: string, detail?: string) => void;
+}
+
+export function ExtensionSandboxWidget({
+  extension,
+  widgetInstanceId,
+  grantedPermissions,
+  initialState,
+  bridge,
+  theme,
+  reloadKey = 0,
+  onLog,
+}: ExtensionSandboxWidgetProps) {
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
+
+  const instanceToken = useMemo(
+    () => `inst_${extension.id}_${widgetInstanceId || 'preview'}_${reloadKey}_${Math.random().toString(36).slice(2, 8)}`,
+    [extension.id, widgetInstanceId, reloadKey]
+  );
+
+  const entryFile = extension.files[extension.manifest.entry]?.content || '';
+  const cssFile = extension.files['styles.css']?.content || '';
+
+  const srcDoc = useMemo(
+    () =>
+      buildWidgetSandboxSrcdoc({
+        extensionId: extension.id,
+        instanceToken,
+        manifest: extension.manifest,
+        visualDoc: extension.visualWidget,
+        entryJs: entryFile,
+        customCss: cssFile,
+        initialState,
+        theme,
+      }),
+    [extension.id, extension.manifest, extension.visualWidget, entryFile, cssFile, initialState, theme, instanceToken]
+  );
+
+  useEffect(() => {
+    setRuntimeError(null);
+  }, [srcDoc]);
+
+  useEffect(() => {
+    const onMessage = async (event: MessageEvent) => {
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
+      const msg = event.data as Record<string, unknown> | null;
+      if (!msg || msg.__yuzuExt !== true || msg.instanceToken !== instanceToken) return;
+
+      if (msg.type === 'log') {
+        const level = msg.level === 'error' || msg.level === 'warn' ? msg.level : 'info';
+        const text = String(msg.message || '');
+        const detail = typeof msg.detail === 'string' ? msg.detail : undefined;
+        if (level === 'error') setRuntimeError(text);
+        onLog?.(level, text, detail);
+        void appendRuntimeLog({
+          extensionId: extension.id,
+          level,
+          message: text,
+          detail,
+        }).catch(() => undefined);
+        return;
+      }
+
+      if (msg.type === 'rpc-call') {
+        const reqId = String(msg.reqId || '');
+        const method = String(msg.method || '');
+        const args = Array.isArray(msg.args) ? msg.args : [];
+        try {
+          const result = await executeExtensionRpcMethod({
+            extensionId: extension.id,
+            method,
+            args,
+            widgetInstanceId,
+            grantedOverride: grantedPermissions,
+            bridge,
+          });
+          iframeRef.current?.contentWindow?.postMessage(
+            {
+              __yuzuHost: true,
+              type: 'rpc-result',
+              instanceToken,
+              reqId,
+              result,
+            },
+            '*'
+          );
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : 'RPC call failed';
+          setRuntimeError(errMsg);
+          iframeRef.current?.contentWindow?.postMessage(
+            {
+              __yuzuHost: true,
+              type: 'rpc-result',
+              instanceToken,
+              reqId,
+              error: errMsg,
+            },
+            '*'
+          );
+        }
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [extension.id, instanceToken, widgetInstanceId, grantedPermissions, bridge, onLog]);
+
+  useEffect(() => {
+    const onIdeEvent = (e: Event) => {
+      const detail = (e as CustomEvent<{ eventName: string; payload: unknown }>).detail;
+      if (!detail || !iframeRef.current?.contentWindow) return;
+      iframeRef.current.contentWindow.postMessage(
+        {
+          __yuzuHost: true,
+          type: 'host-event',
+          instanceToken,
+          eventName: detail.eventName,
+          payload: detail.payload,
+        },
+        '*'
+      );
+    };
+    window.addEventListener('yuzu-extension-host-event', onIdeEvent);
+    return () => window.removeEventListener('yuzu-extension-host-event', onIdeEvent);
+  }, [instanceToken]);
+
+  if (!extension.enabled) {
+    return (
+      <div
+        className="h-full w-full flex flex-col items-center justify-center p-4 text-center text-xs gap-1.5"
+        style={{ color: 'var(--yuzu-text-muted)' }}
+      >
+        <AlertTriangle className="w-5 h-5 opacity-70" style={{ color: 'var(--yuzu-warning)' }} aria-hidden="true" />
+        <div className="font-semibold">Extension Disabled</div>
+        <div className="text-[11px]">Enable &ldquo;{extension.manifest.displayName}&rdquo; in Marketplace to resume.</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative h-full w-full flex flex-col overflow-hidden">
+      {runtimeError && (
+        <div
+          className="px-2.5 py-1 border-b text-[11px] flex items-center justify-between gap-2 shrink-0"
+          style={{
+            backgroundColor: 'var(--yuzu-red-soft)',
+            borderColor: 'var(--yuzu-red)',
+            color: 'var(--yuzu-red)',
+          }}
+        >
+          <span className="truncate font-mono">{runtimeError}</span>
+          <button
+            type="button"
+            onClick={() => setRuntimeError(null)}
+            className="text-[10px] underline shrink-0 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      <iframe
+        ref={iframeRef}
+        title={`${extension.manifest.displayName} sandbox`}
+        sandbox="allow-scripts"
+        srcDoc={srcDoc}
+        className="flex-1 w-full h-full border-0 bg-transparent"
+      />
+    </div>
+  );
+}

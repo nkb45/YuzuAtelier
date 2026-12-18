@@ -545,6 +545,7 @@ export const WIDGET_CATALOG: WidgetCatalogItem[] = [
 export const VALID_WIDGET_TYPE_IDS = new Set<WidgetTypeId>([
   ...WIDGET_CATALOG.map((w) => w.type),
   'custom-widget',
+  'extension-widget',
 ]);
 
 export const DEFAULT_SNIPPETS: CodeSnippet[] = [
@@ -744,6 +745,20 @@ export function getCatalogItem(type: WidgetTypeId): WidgetCatalogItem {
       minColSpan: 1,
       minRowSpan: 1,
       previewHighlights: ['User created widget'],
+    };
+  }
+  if (type === 'extension-widget') {
+    return {
+      type: 'extension-widget',
+      name: 'Extension Widget',
+      category: 'Widget Management',
+      description: 'Sandboxed community or developer-built workspace widget.',
+      icon: 'Boxes',
+      defaultColSpan: 8,
+      defaultRowSpan: 8,
+      minColSpan: 2,
+      minRowSpan: 2,
+      previewHighlights: ['Sandboxed iframe widget', 'SDK permission guarded'],
     };
   }
   return WIDGET_CATALOG.find((w) => w.type === type) || WIDGET_CATALOG[0];

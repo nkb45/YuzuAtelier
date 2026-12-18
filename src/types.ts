@@ -184,8 +184,9 @@ export type WidgetTypeId =
   | 'layout-settings'
   | 'widget-list'
   | 'connection-editor'
-  // H. Custom User Widgets
-  | 'custom-widget';
+  // H. Custom User Widgets & Extension Platform Widgets
+  | 'custom-widget'
+  | 'extension-widget';
 
 export interface CustomWidgetDefinition {
   id: string;
@@ -232,6 +233,7 @@ export interface WidgetInstance {
   id: string;
   type: WidgetTypeId;
   customDefId?: string;
+  extensionId?: string;
   appearance: WidgetAppearance;
   state: Record<string, unknown>;
 }

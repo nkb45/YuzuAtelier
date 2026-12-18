@@ -77,6 +77,12 @@ const GitClientWidget = lazy(() =>
 const GlobalSearchWidget = lazy(() =>
   import('./AdvancedWidgets').then((m) => ({ default: m.GlobalSearchWidget }))
 );
+const ExtensionSandboxWidget = lazy(() =>
+  import('./ExtensionSandboxWidget').then((m) => ({ default: m.ExtensionSandboxWidget }))
+);
+
+import type { ExtensionHostBridge } from '../extensions/runtimeHost';
+import type { ExtensionPermissionId, InstalledExtensionRecord } from '../extensions/types';
 
 function WidgetInlineFallback({ label = 'Loading widget...' }: { label?: string }) {
   return (
@@ -160,6 +166,11 @@ export interface IdeActionsContext {
   onClearConnectionLogsAndErrors: () => void;
   onSaveProjectNow: () => void;
   onNotice: (kind: 'ok' | 'err', text: string) => void;
+  installedExtensions?: InstalledExtensionRecord[];
+  extensionPermissionsMap?: Record<string, ExtensionPermissionId[]>;
+  extensionHostBridge?: ExtensionHostBridge;
+  openMarketplace?: (tab?: string, focusId?: string) => void;
+  openDeveloperHub?: (section?: string, projectId?: string) => void;
 }
 
 function VerdictBadge({ verdict }: { verdict: string }) {
@@ -3148,6 +3159,67 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
         <Suspense fallback={<WidgetInlineFallback />}>
           <CustomUserWidget widget={widget} def={def} ctx={ctx} />
         </Suspense>
+      );
+    }
+
+    case 'extension-widget': {
+      const ext = (ctx.installedExtensions || []).find(
+        (e) => e.id === widget.extensionId && e.kind === 'widget'
+      );
+      if (!ext || !ctx.extensionHostBridge) {
+        return (
+          <div
+            className="h-full w-full flex flex-col items-center justify-center p-4 text-center text-xs gap-2"
+            style={{ color: 'var(--yuzu-text-muted)' }}
+          >
+            <Wrench className="w-5 h-5 opacity-75" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+            <div className="font-semibold">
+              {ext ? 'Widget Runtime Unavailable' : 'Extension Widget Not Installed'}
+            </div>
+            <p className="text-[11px] max-w-xs">
+              {ext
+                ? 'Enable this extension or reload the workspace.'
+                : `Extension "${widget.extensionId || 'unknown'}" was uninstalled or missing.`}
+            </p>
+            {ctx.openMarketplace && (
+              <button
+                type="button"
+                onClick={() => ctx.openMarketplace?.('installed', widget.extensionId)}
+                className="px-3 py-1.5 text-[11px] font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+              >
+                Open Marketplace
+              </button>
+            )}
+          </div>
+        );
+      }
+
+      const activeColors = ctx.activeThemeDef.colors;
+      return (
+        <WidgetErrorBoundary title={widget.appearance.title} onClose={() => ctx.closeWidget(widget.id)}>
+          <Suspense fallback={<WidgetInlineFallback label="Loading extension widget..." />}>
+            <ExtensionSandboxWidget
+              extension={ext}
+              widgetInstanceId={widget.id}
+              grantedPermissions={ctx.extensionPermissionsMap?.[ext.id]}
+              initialState={widget.state}
+              bridge={ctx.extensionHostBridge}
+              theme={{
+                background: activeColors.background,
+                surface: activeColors.surface,
+                surfaceAlt: activeColors.surfaceAlt,
+                border: activeColors.border,
+                text: activeColors.text,
+                textMuted: activeColors.textMuted,
+                accent: activeColors.accent,
+                accentText: activeColors.accentText,
+                green: activeColors.green,
+                red: activeColors.red,
+              }}
+            />
+          </Suspense>
+        </WidgetErrorBoundary>
       );
     }
 

@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ChevronDown, Cloud, CloudOff, Globe, LogIn, LogOut, Palette, RefreshCw, ShieldCheck, Users, WifiOff } from 'lucide-react';
+import { AlertCircle, ChevronDown, Cloud, CloudOff, Globe, LogIn, LogOut, Palette, RefreshCw, ShieldCheck, Store, Users, WifiOff, Wrench } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchPublicProfileByUid } from '../services/publicProfileService';
 import type { PublicProfile } from '../types';
+import { isAdminHandle } from '../utils/publicProfileUtils';
 
 export type CloudSyncState = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
@@ -14,6 +15,8 @@ interface AccountMenuProps {
   onOpenProfile?: () => void;
   onOpenCreators?: () => void;
   onOpenThemeStore?: () => void;
+  onOpenMarketplace?: () => void;
+  onOpenDeveloperHub?: () => void;
   onOpenAiAdmin?: () => void;
   onNotice?: (kind: 'ok' | 'err', text: string) => void;
 }
@@ -26,12 +29,15 @@ export function AccountMenu({
   onOpenProfile,
   onOpenCreators,
   onOpenThemeStore,
+  onOpenMarketplace,
+  onOpenDeveloperHub,
   onOpenAiAdmin,
   onNotice,
 }: AccountMenuProps) {
   const { user, authReady, openAuthModal, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const [profileOverride, setProfileOverride] = useState<{
+    handle?: string;
     displayName?: string;
     photoURL?: string;
   } | null>(null);
@@ -86,6 +92,7 @@ export function AccountMenu({
       .then((profile) => {
         if (cancelled || !profile) return;
         setProfileOverride({
+          handle: profile.handle,
           displayName: profile.displayName,
           photoURL: profile.photoURL,
         });
@@ -99,6 +106,7 @@ export function AccountMenu({
       if (!detail || detail.uid !== user.uid) return;
       setAvatarFailed(false);
       setProfileOverride({
+        handle: detail.handle,
         displayName: detail.displayName,
         photoURL: detail.photoURL || '',
       });
@@ -283,7 +291,22 @@ export function AccountMenu({
                 </span>
               )}
               <div className="min-w-0 flex-1">
-                <div className="font-semibold truncate">{displayName}</div>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-semibold truncate">{displayName}</span>
+                  {isAdminHandle(profileOverride?.handle) && (
+                    <span
+                      className="px-1.5 py-0.5 text-[10px] font-semibold inline-flex items-center gap-0.5 shrink-0 border rounded-[var(--yuzu-control-radius)]"
+                      style={{
+                        backgroundColor: 'var(--yuzu-accent-soft)',
+                        borderColor: 'var(--yuzu-accent)',
+                        color: 'var(--yuzu-accent)',
+                      }}
+                    >
+                      <ShieldCheck className="w-2.5 h-2.5" aria-hidden="true" />
+                      Admin
+                    </span>
+                  )}
+                </div>
                 {user.email && (
                   <div className="text-[11px] truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
                     {user.email}
@@ -399,6 +422,34 @@ export function AccountMenu({
               >
                 <Palette className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
                 <span>Theme Store & Publish</span>
+              </button>
+            )}
+
+            {onOpenMarketplace && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenMarketplace();
+                }}
+                className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+              >
+                <Store className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                <span>Extension Marketplace</span>
+              </button>
+            )}
+
+            {onOpenDeveloperHub && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenDeveloperHub();
+                }}
+                className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+              >
+                <Wrench className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                <span>Developer Hub</span>
               </button>
             )}
 

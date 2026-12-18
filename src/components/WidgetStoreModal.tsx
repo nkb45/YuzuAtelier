@@ -2,16 +2,20 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpDown,
+  Boxes,
   Check,
   Eye,
   Plus,
   Search,
   Sparkles,
   Star,
+  Store,
   Trash2,
+  Wrench,
   X,
 } from 'lucide-react';
 import { WIDGET_CATALOG, WIDGET_CATEGORIES, WidgetCatalogItem } from '../data/catalog';
+import type { InstalledExtensionRecord } from '../extensions/types';
 import { CustomWidgetDefinition, WidgetCategory, WidgetTypeId } from '../types';
 import { searchWidgetsByName } from '../utils/cppUtils';
 import { createId } from '../utils/storage';
@@ -25,12 +29,16 @@ interface WidgetStoreModalProps {
   addOrder: WidgetTypeId[];
   usageCounts: Record<string, number>;
   customWidgets: CustomWidgetDefinition[];
+  installedExtensionWidgets?: InstalledExtensionRecord[];
   onClose: () => void;
   onAddWidget: (type: WidgetTypeId) => void;
   onAddCustomWidget: (def: CustomWidgetDefinition) => void;
+  onAddExtensionWidget?: (ext: InstalledExtensionRecord) => void;
   onCreateCustomWidget: (def: CustomWidgetDefinition) => void;
   onDeleteCustomWidget: (id: string) => void;
   onToggleFavorite: (type: WidgetTypeId) => void;
+  onOpenMarketplace?: () => void;
+  onOpenDeveloperHub?: () => void;
 }
 
 type StoreSort = 'category' | 'name' | 'added' | 'popular';
@@ -43,14 +51,18 @@ export function WidgetStoreModal({
   addOrder,
   usageCounts,
   customWidgets,
+  installedExtensionWidgets = [],
   onClose,
   onAddWidget,
   onAddCustomWidget,
+  onAddExtensionWidget,
   onCreateCustomWidget,
   onDeleteCustomWidget,
   onToggleFavorite,
+  onOpenMarketplace,
+  onOpenDeveloperHub,
 }: WidgetStoreModalProps) {
-  const [selectedCategory, setSelectedCategory] = useState<WidgetCategory | 'All' | 'Custom'>('All');
+  const [selectedCategory, setSelectedCategory] = useState<WidgetCategory | 'All' | 'Custom' | 'Extensions'>('All');
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<StoreSort>('category');
   const [subView, setSubView] = useState<StoreSubView>('browse');
@@ -115,7 +127,7 @@ export function WidgetStoreModal({
 
     if (selectedCategory === 'Favorites') {
       list = list.filter((item) => favoriteIds.includes(item.type));
-    } else if (selectedCategory === 'Custom') {
+    } else if (selectedCategory === 'Custom' || selectedCategory === 'Extensions') {
       list = [];
     } else if (selectedCategory !== 'All') {
       list = list.filter((item) => item.category === selectedCategory);
@@ -155,6 +167,19 @@ export function WidgetStoreModal({
       ? customWidgets.filter((cw) => cw.name.toLowerCase().includes(q))
       : customWidgets;
   }, [customWidgets, selectedCategory, query]);
+
+  const filteredExtensionWidgets = useMemo(() => {
+    if (selectedCategory !== 'All' && selectedCategory !== 'Extensions') return [];
+    const enabledOnes = installedExtensionWidgets.filter((e) => e.enabled);
+    const q = query.trim().toLowerCase();
+    return q
+      ? enabledOnes.filter(
+          (e) =>
+            e.manifest.displayName.toLowerCase().includes(q) ||
+            e.manifest.description.toLowerCase().includes(q)
+        )
+      : enabledOnes;
+  }, [installedExtensionWidgets, selectedCategory, query]);
 
   const selectedWidget = useMemo(
     () => WIDGET_CATALOG.find((w) => w.type === selectedWidgetType) || WIDGET_CATALOG[0],
@@ -323,6 +348,36 @@ export function WidgetStoreModal({
                   Favorites ({favoriteIds.length})
                 </button>
 
+                {onOpenMarketplace && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenMarketplace();
+                    }}
+                    className="hidden sm:flex px-2.5 py-1.5 border text-xs font-medium items-center gap-1.5 cursor-pointer whitespace-nowrap hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                    style={{ borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}
+                  >
+                    <Store className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                    <span>Marketplace</span>
+                  </button>
+                )}
+
+                {onOpenDeveloperHub && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenDeveloperHub();
+                    }}
+                    className="hidden sm:flex px-2.5 py-1.5 border text-xs font-medium items-center gap-1.5 cursor-pointer whitespace-nowrap hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                    style={{ borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}
+                  >
+                    <Wrench className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                    <span>Dev Hub</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setSubView('creator')}
@@ -379,7 +434,26 @@ export function WidgetStoreModal({
                 className="tabular-nums text-[11px]"
                 style={{ color: selectedCategory === 'All' ? 'var(--yuzu-accent)' : 'var(--yuzu-text-subtle)' }}
               >
-                {WIDGET_CATALOG.length + customWidgets.length}
+                {WIDGET_CATALOG.length + customWidgets.length + installedExtensionWidgets.filter((e) => e.enabled).length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('Extensions')}
+              className="px-3 py-1.5 text-left font-medium cursor-pointer flex items-center justify-between gap-2 shrink-0 whitespace-nowrap transition-colors hover:bg-[var(--yuzu-hover-tint)]"
+              style={{
+                backgroundColor: selectedCategory === 'Extensions' ? 'var(--yuzu-active-tint)' : 'transparent',
+                color: selectedCategory === 'Extensions' ? 'var(--yuzu-text)' : 'var(--yuzu-text-muted)',
+                borderRadius: 'var(--yuzu-control-radius)',
+              }}
+            >
+              <span>Extensions</span>
+              <span
+                className="tabular-nums text-[11px]"
+                style={{ color: selectedCategory === 'Extensions' ? 'var(--yuzu-accent)' : 'var(--yuzu-text-subtle)' }}
+              >
+                {installedExtensionWidgets.filter((e) => e.enabled).length}
               </span>
             </button>
 
@@ -486,7 +560,9 @@ export function WidgetStoreModal({
 
             {/* Cards Grid */}
             <main className="flex-1 overflow-y-auto p-5">
-              {filteredItems.length === 0 && filteredCustomWidgets.length === 0 ? (
+              {filteredItems.length === 0 &&
+              filteredCustomWidgets.length === 0 &&
+              filteredExtensionWidgets.length === 0 ? (
                 <div
                   className="yuzu-card border p-12 text-center flex flex-col items-center gap-3 max-w-xl mx-auto"
                   style={{
@@ -515,6 +591,80 @@ export function WidgetStoreModal({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Installed Extension Widgets */}
+                  {filteredExtensionWidgets.map((ext) => {
+                    const justAdded = justAddedKey === ext.id;
+                    return (
+                      <article
+                        key={ext.id}
+                        draggable
+                        onDragStart={(e) =>
+                          startWidgetDrag(
+                            e,
+                            JSON.stringify({ kind: 'extension-widget', extensionId: ext.id })
+                          )
+                        }
+                        onDragEnd={() => setIsDraggingWidget(false)}
+                        className="yuzu-card yuzu-card-interactive border flex flex-col justify-between overflow-hidden group cursor-grab active:cursor-grabbing p-3.5"
+                        style={{
+                          backgroundColor: 'var(--yuzu-bg)',
+                          borderColor: 'var(--yuzu-hairline)',
+                          boxShadow: 'var(--yuzu-shadow)',
+                        }}
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-8 h-8 border flex items-center justify-center shrink-0 rounded-[var(--yuzu-control-radius)]"
+                                style={{
+                                  backgroundColor: 'var(--yuzu-accent-soft)',
+                                  borderColor: 'var(--yuzu-hairline)',
+                                  color: 'var(--yuzu-accent)',
+                                }}
+                              >
+                                <Boxes className="w-4 h-4" aria-hidden="true" />
+                              </span>
+                              <div className="min-w-0">
+                                <h2 className="font-display font-semibold text-sm truncate group-hover:text-[var(--yuzu-accent)]">
+                                  {ext.manifest.displayName}
+                                </h2>
+                                <div className="text-[11px] flex items-center gap-1.5" style={{ color: 'var(--yuzu-text-muted)' }}>
+                                  <span style={{ color: 'var(--yuzu-accent)' }}>Extension</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="tabular-nums">v{ext.installedVersion}</span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                          <p className="text-[11px] line-clamp-2 min-h-[2rem]" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                            {ext.manifest.description}
+                          </p>
+                        </div>
+                        <div className="mt-3 pt-2.5 border-t flex items-center justify-between gap-2" style={{ borderColor: 'var(--yuzu-hairline)' }}>
+                          <span className="text-[11px] truncate" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                            {ext.manifest.author}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onAddExtensionWidget?.(ext);
+                              setJustAddedKey(ext.id);
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1 cursor-pointer hover:opacity-90 rounded-[var(--yuzu-control-radius)]"
+                            style={{
+                              backgroundColor: justAdded ? 'var(--yuzu-green)' : 'var(--yuzu-accent)',
+                              color: justAdded ? '#FFFFFF' : 'var(--yuzu-accent-text)',
+                            }}
+                          >
+                            {justAdded ? <Check className="w-3 h-3" aria-hidden="true" /> : <Plus className="w-3 h-3" aria-hidden="true" />}
+                            {justAdded ? 'Added' : 'Add'}
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+
                   {/* Custom Widgets */}
                   {filteredCustomWidgets.map((cw) => {
                     const justAdded = justAddedKey === cw.id;

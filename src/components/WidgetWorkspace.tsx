@@ -51,7 +51,8 @@ interface WidgetWorkspaceProps {
     col?: number,
     row?: number,
     dockTarget?: { targetPanelId: string; zone: DockZone },
-    customDefId?: string
+    customDefId?: string,
+    extensionId?: string
   ) => void;
   onOpenWidgetSettings: (widgetId: string) => void;
   onCloseSettingsPanel: () => void;
@@ -341,17 +342,27 @@ export function WidgetWorkspace({
     }
   };
 
-  const parseNewWidgetTransfer = (raw: string): { type: WidgetTypeId; customDefId?: string } | null => {
+  const parseNewWidgetTransfer = (
+    raw: string
+  ): { type: WidgetTypeId; customDefId?: string; extensionId?: string } | null => {
     const trimmed = raw.trim();
     if (!trimmed) return null;
     if (trimmed.startsWith('{')) {
       try {
-        const parsed = JSON.parse(trimmed) as { kind?: string; customDefId?: string; type?: WidgetTypeId };
+        const parsed = JSON.parse(trimmed) as {
+          kind?: string;
+          customDefId?: string;
+          extensionId?: string;
+          type?: WidgetTypeId;
+        };
         if (parsed.kind === 'custom' && parsed.customDefId) {
           return { type: 'custom-widget', customDefId: parsed.customDefId };
         }
+        if (parsed.kind === 'extension-widget' && parsed.extensionId) {
+          return { type: 'extension-widget', extensionId: parsed.extensionId };
+        }
         if (parsed.type) {
-          return { type: parsed.type, customDefId: parsed.customDefId };
+          return { type: parsed.type, customDefId: parsed.customDefId, extensionId: parsed.extensionId };
         }
       } catch {
         return null;
@@ -641,7 +652,8 @@ export function WidgetWorkspace({
                 panel.col,
                 panel.row,
                 { targetPanelId: panel.id, zone },
-                parsedNew.customDefId
+                parsedNew.customDefId,
+                parsedNew.extensionId
               );
               return;
             }

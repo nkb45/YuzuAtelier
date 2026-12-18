@@ -12,6 +12,7 @@ import {
   Palette,
   RefreshCw,
   Search,
+  ShieldCheck,
   ThumbsUp,
   User as UserIcon,
   Users,
@@ -36,6 +37,7 @@ import {
   buildDefaultHandle,
   buildExternalProfileLinks,
   buildProfileShareUrl,
+  isAdminHandle,
   isValidBannerColor,
   normalizeProfileHandle,
   PROFILE_BANNER_PRESETS,
@@ -622,9 +624,24 @@ export function PublicProfileModal({
 
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-display font-semibold text-sm truncate">
-                                {creator.displayName}
-                              </span>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-display font-semibold text-sm truncate">
+                                  {creator.displayName}
+                                </span>
+                                {isAdminHandle(creator.handle) && (
+                                  <span
+                                    className="px-1.5 py-0.5 text-[10px] font-semibold inline-flex items-center gap-1 shrink-0 rounded-[var(--yuzu-control-radius)] border"
+                                    style={{
+                                      backgroundColor: 'var(--yuzu-accent-soft)',
+                                      borderColor: 'var(--yuzu-accent)',
+                                      color: 'var(--yuzu-accent)',
+                                    }}
+                                  >
+                                    <ShieldCheck className="w-3 h-3" aria-hidden="true" />
+                                    Admin
+                                  </span>
+                                )}
+                              </div>
                               {creator.favoriteStandard && (
                                 <span
                                   className="px-1.5 py-0.5 text-[10px] font-mono font-semibold shrink-0 rounded-[var(--yuzu-control-radius)]"
@@ -1094,6 +1111,19 @@ export function PublicProfileModal({
                             <h3 className="font-display font-bold text-lg sm:text-xl truncate">
                               {resolvedName}
                             </h3>
+                            {isAdminHandle(viewedProfile?.handle) && (
+                              <span
+                                className="px-2 py-0.5 text-[11px] font-semibold inline-flex items-center gap-1 border rounded-[var(--yuzu-control-radius)]"
+                                style={{
+                                  borderColor: 'var(--yuzu-accent)',
+                                  backgroundColor: 'var(--yuzu-accent-soft)',
+                                  color: 'var(--yuzu-accent)',
+                                }}
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                                Admin
+                              </span>
+                            )}
                             {viewedProfile && !viewedProfile.isPublic && (
                               <span
                                 className="px-1.5 py-0.5 text-[10px] font-semibold border rounded-[var(--yuzu-control-radius)]"

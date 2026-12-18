@@ -578,5 +578,190 @@ service cloud.firestore {
             == get(/databases/$(database)/documents/publishedThemes/$(themeId)).data.likeCount - 1;
       }
     }
+
+    function isValidPublishedExtension(data, extensionDocId) {
+      return data.keys().hasAll([
+          'id', 'extensionId', 'kind', 'name', 'displayName', 'description', 'longDescription',
+          'author', 'authorUid', 'icon', 'category', 'tags', 'version', 'sdkVersion', 'yuzuVersion',
+          'permissions', 'dependencies', 'changelog', 'status', 'manifest', 'files',
+          'likeCount', 'installCount', 'featured', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'extensionId', 'kind', 'name', 'displayName', 'description', 'longDescription',
+          'author', 'authorUid', 'authorHandle', 'authorPhotoUrl', 'icon', 'category', 'tags',
+          'version', 'sdkVersion', 'yuzuVersion', 'permissions', 'dependencies', 'changelog',
+          'status', 'manifest', 'files', 'visualWidget', 'pluginWorkflow', 'themeDoc',
+          'likeCount', 'installCount', 'featured', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string
+        && data.id == extensionDocId
+        && isValidId(data.id)
+        && data.extensionId is string
+        && data.extensionId.size() >= 3
+        && data.extensionId.size() <= 64
+        && data.kind in ['widget', 'plugin', 'theme']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 64
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64
+        && data.description is string && data.description.size() <= 240
+        && data.longDescription is string && data.longDescription.size() <= 8000
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 48
+        && data.authorUid is string && isValidId(data.authorUid)
+        && (!('authorHandle' in data) || (data.authorHandle is string && data.authorHandle.size() <= 32))
+        && (!('authorPhotoUrl' in data) || isValidHttpsUrl(data.authorPhotoUrl, 500))
+        && data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 40
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 48
+        && data.tags is list && data.tags.size() <= 8
+        && data.version is string && data.version.size() >= 1 && data.version.size() <= 24
+        && data.sdkVersion is string && data.sdkVersion.size() >= 1 && data.sdkVersion.size() <= 24
+        && data.yuzuVersion is string && data.yuzuVersion.size() >= 1 && data.yuzuVersion.size() <= 24
+        && data.permissions is list && data.permissions.size() <= 13
+        && data.dependencies is map && data.dependencies.keys().size() <= 25
+        && data.changelog is string && data.changelog.size() <= 1000
+        && data.status in ['published', 'unpublished']
+        && data.manifest is map
+        && data.files is list && data.files.size() >= 1 && data.files.size() <= 40
+        && (!('visualWidget' in data) || data.visualWidget is map)
+        && (!('pluginWorkflow' in data) || data.pluginWorkflow is map)
+        && (!('themeDoc' in data) || data.themeDoc is map)
+        && data.likeCount is int && data.likeCount >= 0
+        && data.installCount is int && data.installCount >= 0
+        && data.featured is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExtensionVersion(data, versionId) {
+      return data.keys().hasAll([
+          'id', 'extensionId', 'version', 'changelog', 'authorUid', 'manifest', 'files', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'extensionId', 'version', 'changelog', 'authorUid', 'manifest', 'files',
+          'visualWidget', 'pluginWorkflow', 'themeDoc', 'createdAt'
+        ])
+        && data.id is string && data.id == versionId && isValidId(data.id)
+        && data.extensionId is string && data.extensionId.size() >= 3 && data.extensionId.size() <= 64
+        && data.version is string && data.version.size() >= 1 && data.version.size() <= 24
+        && data.changelog is string && data.changelog.size() <= 1000
+        && data.authorUid is string && data.authorUid == request.auth.uid
+        && data.manifest is map
+        && data.files is list && data.files.size() >= 1 && data.files.size() <= 40
+        && (!('visualWidget' in data) || data.visualWidget is map)
+        && (!('pluginWorkflow' in data) || data.pluginWorkflow is map)
+        && (!('themeDoc' in data) || data.themeDoc is map)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidExtensionLike(data, extensionDocId, userId) {
+      return data.keys().hasAll(['userId', 'extensionId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'extensionId', 'createdAt'])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.extensionId is string && data.extensionId == extensionDocId
+        && data.createdAt is timestamp;
+    }
+
+    match /publishedExtensions/{extensionDocId} {
+      allow get: if isValidId(extensionDocId) && resource != null && (
+        existing().status == 'published' ||
+        (isVerifiedUser() && existing().authorUid == request.auth.uid)
+      );
+      allow list: if existing().status == 'published' || (isVerifiedUser() && existing().authorUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(extensionDocId)
+        && isValidPublishedExtension(incoming(), extensionDocId)
+        && incoming().status == 'published'
+        && incoming().authorUid == request.auth.uid
+        && incoming().likeCount == 0
+        && incoming().installCount == 0
+        && incoming().featured == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(extensionDocId)
+        && isValidPublishedExtension(incoming(), extensionDocId)
+        && incoming().id == existing().id
+        && incoming().extensionId == existing().extensionId
+        && incoming().kind == existing().kind
+        && incoming().authorUid == existing().authorUid
+        && incoming().featured == existing().featured
+        && incoming().installCount == existing().installCount
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            existing().authorUid == request.auth.uid
+            && incoming().likeCount == existing().likeCount
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'id', 'extensionId', 'kind', 'name', 'displayName', 'description', 'longDescription',
+              'author', 'authorUid', 'authorHandle', 'authorPhotoUrl', 'icon', 'category', 'tags',
+              'version', 'sdkVersion', 'yuzuVersion', 'permissions', 'dependencies', 'changelog',
+              'status', 'manifest', 'files', 'visualWidget', 'pluginWorkflow', 'themeDoc', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            existing().status == 'published'
+            && incoming().status == 'published'
+            && incoming().updatedAt == existing().updatedAt
+            && incoming().likeCount == existing().likeCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likeCount'])
+            && !exists(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)/likes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)/likes/$(request.auth.uid))
+          )
+          ||
+          (
+            existing().status == 'published'
+            && incoming().status == 'published'
+            && incoming().updatedAt == existing().updatedAt
+            && incoming().likeCount == existing().likeCount - 1
+            && incoming().likeCount >= 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likeCount'])
+            && exists(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)/likes/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)/likes/$(request.auth.uid))
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(extensionDocId)
+        && resource != null
+        && existing().authorUid == request.auth.uid;
+
+      match /versions/{versionId} {
+        allow get, list: if isValidId(extensionDocId)
+          && exists(/databases/$(database)/documents/publishedExtensions/$(extensionDocId))
+          && (
+            get(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)).data.status == 'published'
+            || (isVerifiedUser() && get(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)).data.authorUid == request.auth.uid)
+          );
+        allow create: if isVerifiedUser()
+          && isValidId(extensionDocId)
+          && isValidId(versionId)
+          && isValidExtensionVersion(incoming(), versionId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/publishedExtensions/$(extensionDocId))
+          && getAfter(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)).data.authorUid == request.auth.uid;
+        allow update, delete: if false;
+      }
+
+      match /likes/{userId} {
+        allow get: if isValidId(extensionDocId) && isValidId(userId) && isOwner(userId);
+        allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(extensionDocId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidExtensionLike(incoming(), extensionDocId, userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/publishedExtensions/$(extensionDocId))
+          && getAfter(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)).data.likeCount
+            == get(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)).data.likeCount + 1;
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(extensionDocId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/publishedExtensions/$(extensionDocId))
+          && getAfter(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)).data.likeCount
+            == get(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)).data.likeCount - 1;
+      }
+    }
   }
 }

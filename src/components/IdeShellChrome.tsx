@@ -25,6 +25,7 @@ import {
   Save,
   Settings,
   Square,
+  Store,
   Unlock,
   Users,
   Workflow,
@@ -93,6 +94,8 @@ export interface IdeTopBarProps {
   onToggleBottomPanel?: () => void;
   onOpenSettings: () => void;
   onOpenThemeStore: () => void;
+  onOpenMarketplace?: () => void;
+  onOpenDeveloperHub?: () => void;
   onOpenProfile?: () => void;
   onOpenCreators?: () => void;
   onOpenAiAdmin?: () => void;
@@ -129,6 +132,8 @@ export function IdeTopBar({
   onToggleBottomPanel,
   onOpenSettings,
   onOpenThemeStore,
+  onOpenMarketplace,
+  onOpenDeveloperHub,
   onOpenProfile,
   onOpenCreators,
   onOpenAiAdmin,
@@ -402,6 +407,8 @@ export function IdeTopBar({
           onOpenProfile={onOpenProfile}
           onOpenCreators={onOpenCreators}
           onOpenThemeStore={onOpenThemeStore}
+          onOpenMarketplace={onOpenMarketplace}
+          onOpenDeveloperHub={onOpenDeveloperHub}
           onOpenAiAdmin={onOpenAiAdmin}
           onNotice={onNotice}
         />
@@ -465,10 +472,30 @@ export function IdeTopBar({
             },
             {
               id: 'theme-store',
-              label: 'Theme Store',
-              description: 'Browse, preview & create themes',
+              label: 'Themes',
+              description: 'Browse, preview & customize themes',
               icon: <Palette className="w-3.5 h-3.5" />,
             },
+            ...(onOpenMarketplace
+              ? [
+                  {
+                    id: 'marketplace',
+                    label: 'Marketplace',
+                    description: 'Widgets, Plugins & Themes store',
+                    icon: <Store className="w-3.5 h-3.5" />,
+                  },
+                ]
+              : []),
+            ...(onOpenDeveloperHub
+              ? [
+                  {
+                    id: 'developer-hub',
+                    label: 'Developer Hub',
+                    description: 'Build & publish extensions',
+                    icon: <Wrench className="w-3.5 h-3.5" />,
+                  },
+                ]
+              : []),
             ...(onOpenCreators
               ? [
                   {
@@ -520,6 +547,8 @@ export function IdeTopBar({
             else if (actId === 'cmd-palette') onOpenCommandPalette();
             else if (actId === 'connection-editor') onOpenConnectionEditor();
             else if (actId === 'theme-store') onOpenThemeStore();
+            else if (actId === 'marketplace') onOpenMarketplace?.();
+            else if (actId === 'developer-hub') onOpenDeveloperHub?.();
             else if (actId === 'creators-directory') onOpenCreators?.();
             else if (actId === 'toggle-bottom-panel') onToggleBottomPanel?.();
             else if (actId === 'toggle-activity')
@@ -541,7 +570,7 @@ export function IdeTopBar({
 /* ------------------------------------------------------------------ */
 
 const ACTIVITY_ITEMS: Array<{
-  id: ActivitySectionId | 'home' | 'connections' | 'theme-store';
+  id: ActivitySectionId | 'home' | 'connections' | 'theme-store' | 'marketplace' | 'devhub';
   label: string;
   icon: React.ReactNode;
   isAction?: boolean;
@@ -552,7 +581,9 @@ const ACTIVITY_ITEMS: Array<{
   { id: 'widgets', label: 'Widgets', icon: <Boxes className="w-4 h-4" /> },
   { id: 'connections', label: 'Connection Studio', icon: <Workflow className="w-4 h-4" />, isAction: true },
   { id: 'problems', label: 'Problems & Diagnostics', icon: <AlertTriangle className="w-4 h-4" /> },
-  { id: 'theme-store', label: 'Theme Store', icon: <Palette className="w-4 h-4" />, isAction: true },
+  { id: 'marketplace', label: 'Extension Marketplace', icon: <Store className="w-4 h-4" />, isAction: true },
+  { id: 'devhub', label: 'Developer Hub', icon: <Wrench className="w-4 h-4" />, isAction: true },
+  { id: 'theme-store', label: 'Themes', icon: <Palette className="w-4 h-4" />, isAction: true },
   { id: 'git', label: 'Git Source Control', icon: <GitBranch className="w-4 h-4" /> },
   { id: 'ai', label: 'AI Assistant', icon: <Bot className="w-4 h-4" /> },
   { id: 'settings', label: 'Quick Settings', icon: <Settings className="w-4 h-4" /> },
@@ -593,7 +624,9 @@ export function ActivityBarAndSidePanel({
     };
   }, [resizingWidth, settings.activityBarVisible, ctx]);
 
-  const handleSelectActivity = (id: ActivitySectionId | 'home' | 'connections' | 'theme-store') => {
+  const handleSelectActivity = (
+    id: ActivitySectionId | 'home' | 'connections' | 'theme-store' | 'marketplace' | 'devhub'
+  ) => {
     if (id === 'home') {
       onGoHome?.();
       return;
@@ -604,6 +637,14 @@ export function ActivityBarAndSidePanel({
     }
     if (id === 'theme-store') {
       ctx.openThemeStore();
+      return;
+    }
+    if (id === 'marketplace') {
+      ctx.openMarketplace?.('discover');
+      return;
+    }
+    if (id === 'devhub') {
+      ctx.openDeveloperHub?.('overview');
       return;
     }
     if (settings.sidePanelOpen && settings.activeActivitySection === id) {
