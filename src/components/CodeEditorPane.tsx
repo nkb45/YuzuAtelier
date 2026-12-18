@@ -5,6 +5,7 @@ import {
   closeBracketsKeymap,
   Completion,
   CompletionContext,
+  snippetCompletion,
 } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { cpp } from '@codemirror/lang-cpp';
@@ -26,11 +27,16 @@ import {
   SearchQuery,
   setSearchQuery,
 } from '@codemirror/search';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
 import {
+  Decoration,
+  DecorationSet,
   EditorView,
+  gutter,
+  GutterMarker,
   highlightActiveLine,
   highlightActiveLineGutter,
+  hoverTooltip,
   keymap,
   lineNumbers,
 } from '@codemirror/view';
@@ -47,8 +53,10 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { ALGORITHM_TEMPLATES, DEFAULT_SNIPPETS } from '../data/catalog';
 import { computeEffectiveThemeColors } from '../data/themes';
-import { ProjectFile, ThemeDefinition } from '../types';
+import { CodeSnippet, ProjectFile, ThemeDefinition } from '../types';
+import { filterDiagnosticsForFile, ParsedCppDiagnostic } from '../utils/cppDiagnostics';
 import {
   computeCodeMinimapLayout,
   computeEditorScrollFromMinimapY,
@@ -74,24 +82,232 @@ const CPP_KEYWORDS: Completion[] = [
   type: label.startsWith('std') || label.includes('vector') || label.includes('map') ? 'type' : 'keyword',
 }));
 
-function cppIdentifierCompletion(context: CompletionContext) {
-  const word = context.matchBefore(/[A-Za-z_][A-Za-z0-9_]*/);
-  if (!word || (word.from === word.to && !context.explicit)) return null;
+const ALGO_PREFIX_MAP: Record<string, string> = {
+  'algo-dsu': 'dsu',
+  'algo-segtree': 'segtree',
+  'algo-dijkstra': 'dijkstra',
+  'algo-modint': 'modint',
+  'algo-binsearch': 'binsearch',
+};
 
-  const docText = context.state.doc.toString();
-  const matches = docText.match(/\b[A-Za-z_][A-Za-z0-9_]{1,40}\b/g) || [];
-  const seen = new Set<string>(CPP_KEYWORDS.map((k) => k.label));
-  const dynamicOptions: Completion[] = [];
-  for (const token of matches) {
-    if (!seen.has(token) && token !== word.text) {
-      seen.add(token);
-      dynamicOptions.push({ label: token, type: 'variable' });
-    }
+function buildSnippetCompletions(projectSnippets: ReadonlyArray<CodeSnippet>): Completion[] {
+  const byPrefix = new Map<string, Completion>();
+
+  const registerSnippet = (prefix: string, code: string, labelDetail: string, info: string, boost: number) => {
+    const cleanPrefix = prefix.trim();
+    if (!cleanPrefix || !code.trim()) return;
+    const key = cleanPrefix.toLowerCase();
+    if (byPrefix.has(key)) return;
+    // Escape ${ / #{ sequences so raw C++ code is not misread as placeholder syntax unless intentional
+    const safeTemplate = code.replace(/#\{/g, '\\#{');
+    byPrefix.set(key, snippetCompletion(safeTemplate, {
+      label: cleanPrefix,
+      detail: labelDetail,
+      info,
+      type: 'snippet',
+      boost,
+    }));
+  };
+
+  for (const s of projectSnippets) {
+    registerSnippet(s.prefix || s.name, s.code, s.name, s.description || 'Project snippet', 25);
+  }
+  for (const s of DEFAULT_SNIPPETS) {
+    registerSnippet(s.prefix, s.code, s.name, s.description || 'CP snippet', 20);
+  }
+  for (const tpl of ALGORITHM_TEMPLATES) {
+    const prefix = ALGO_PREFIX_MAP[tpl.id] || tpl.id.replace(/^algo-/, '');
+    registerSnippet(prefix, tpl.code, tpl.title, `${tpl.complexity} — ${tpl.description}`, 18);
   }
 
+  return Array.from(byPrefix.values());
+}
+
+const setDiagnosticsEffect = StateEffect.define<ParsedCppDiagnostic[]>();
+
+const diagnosticsDataField = StateField.define<ParsedCppDiagnostic[]>({
+  create: () => [],
+  update(value, tr) {
+    for (const eff of tr.effects) {
+      if (eff.is(setDiagnosticsEffect)) return eff.value;
+    }
+    return value;
+  },
+});
+
+const diagnosticsDecoField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    let nextDeco = tr.docChanged ? value.map(tr.changes) : value;
+    for (const eff of tr.effects) {
+      if (eff.is(setDiagnosticsEffect)) {
+        const builder = new RangeSetBuilder<Decoration>();
+        const doc = tr.state.doc;
+        const rawItems: Array<{ from: number; to: number; deco: Decoration }> = [];
+        const lineSeverity = new Map<number, 'error' | 'warning' | 'note'>();
+
+        for (const diag of eff.value) {
+          if (diag.line < 1 || diag.line > doc.lines) continue;
+          const prevSev = lineSeverity.get(diag.line);
+          if (!prevSev || (prevSev !== 'error' && diag.severity === 'error')) {
+            lineSeverity.set(diag.line, diag.severity);
+          }
+
+          const lineObj = doc.line(diag.line);
+          const colOffset = Math.max(0, Math.min(lineObj.length, diag.col - 1));
+          let markFrom = lineObj.from + colOffset;
+          let markTo = markFrom;
+
+          const sliceAfter = lineObj.text.slice(colOffset);
+          const tokenMatch = /^[A-Za-z0-9_]+|^[^\s]/.exec(sliceAfter);
+          if (tokenMatch) {
+            markTo = Math.min(lineObj.to, markFrom + Math.max(1, tokenMatch[0].length));
+          } else if (lineObj.length > 0) {
+            markFrom = Math.max(lineObj.from, lineObj.to - 1);
+            markTo = lineObj.to;
+          }
+
+          if (markFrom < markTo) {
+            rawItems.push({
+              from: markFrom,
+              to: markTo,
+              deco: Decoration.mark({
+                class:
+                  diag.severity === 'error'
+                    ? 'cm-diag-mark-error'
+                    : diag.severity === 'warning'
+                    ? 'cm-diag-mark-warning'
+                    : 'cm-diag-mark-note',
+              }),
+            });
+          }
+        }
+
+        for (const [lineNum, sev] of lineSeverity.entries()) {
+          const lineObj = doc.line(lineNum);
+          rawItems.push({
+            from: lineObj.from,
+            to: lineObj.from,
+            deco: Decoration.line({
+              class:
+                sev === 'error'
+                  ? 'cm-diag-line-error'
+                  : sev === 'warning'
+                  ? 'cm-diag-line-warning'
+                  : 'cm-diag-line-note',
+            }),
+          });
+        }
+
+        rawItems.sort((a, b) => a.from - b.from || a.to - b.to);
+        for (const item of rawItems) {
+          builder.add(item.from, item.to, item.deco);
+        }
+        nextDeco = builder.finish();
+      }
+    }
+    return nextDeco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+class DiagGutterMarker extends GutterMarker {
+  constructor(readonly severity: 'error' | 'warning' | 'note', readonly tooltipText: string) {
+    super();
+  }
+  eq(other: DiagGutterMarker) {
+    return other.severity === this.severity && other.tooltipText === this.tooltipText;
+  }
+  toDOM() {
+    const dot = document.createElement('span');
+    dot.className = `cm-diag-gutter-dot cm-diag-gutter-dot-${this.severity}`;
+    dot.title = this.tooltipText;
+    dot.setAttribute('aria-label', this.tooltipText);
+    return dot;
+  }
+}
+
+const diagnosticsGutterExtension = gutter({
+  class: 'cm-diag-gutter',
+  markers(view) {
+    const diags = view.state.field(diagnosticsDataField, false) || [];
+    const builder = new RangeSetBuilder<GutterMarker>();
+    if (diags.length === 0) return builder.finish();
+    const byLine = new Map<number, ParsedCppDiagnostic[]>();
+    for (const d of diags) {
+      if (d.line < 1 || d.line > view.state.doc.lines) continue;
+      const list = byLine.get(d.line) || [];
+      list.push(d);
+      byLine.set(d.line, list);
+    }
+    const sortedLines = Array.from(byLine.keys()).sort((a, b) => a - b);
+    for (const lineNum of sortedLines) {
+      const items = byLine.get(lineNum)!;
+      const sev = items.some((x) => x.severity === 'error')
+        ? 'error'
+        : items.some((x) => x.severity === 'warning')
+        ? 'warning'
+        : 'note';
+      const msg = items.map((x) => `${x.severity.toUpperCase()}: ${x.message}`).join('\n');
+      const lineObj = view.state.doc.line(lineNum);
+      builder.add(lineObj.from, lineObj.from, new DiagGutterMarker(sev, msg));
+    }
+    return builder.finish();
+  },
+});
+
+const diagnosticsHoverExtension = hoverTooltip((view, pos) => {
+  const diags = view.state.field(diagnosticsDataField, false) || [];
+  if (diags.length === 0) return null;
+  const line = view.state.doc.lineAt(pos);
+  const matching = diags.filter((d) => d.line === line.number);
+  if (matching.length === 0) return null;
+
   return {
-    from: word.from,
-    options: [...CPP_KEYWORDS, ...dynamicOptions],
+    pos: line.from,
+    end: line.to,
+    above: true,
+    create() {
+      const dom = document.createElement('div');
+      dom.className = 'cm-diag-tooltip';
+      for (const d of matching.slice(0, 4)) {
+        const row = document.createElement('div');
+        row.className = 'cm-diag-tooltip-row';
+        const badge = document.createElement('span');
+        badge.className = `cm-diag-badge cm-diag-badge-${d.severity}`;
+        badge.textContent = `${d.severity.toUpperCase()} L${d.line}:${d.col}`;
+        const text = document.createElement('span');
+        text.textContent = d.message;
+        row.appendChild(badge);
+        row.appendChild(text);
+        dom.appendChild(row);
+      }
+      return { dom };
+    },
+  };
+});
+
+function createCppCompletionSource(getSnippets: () => ReadonlyArray<CodeSnippet>) {
+  return (context: CompletionContext) => {
+    const word = context.matchBefore(/[A-Za-z_][A-Za-z0-9_]*/);
+    if (!word || (word.from === word.to && !context.explicit)) return null;
+
+    const docText = context.state.doc.toString();
+    const matches = docText.match(/\b[A-Za-z_][A-Za-z0-9_]{1,40}\b/g) || [];
+    const seen = new Set<string>(CPP_KEYWORDS.map((k) => k.label));
+    const snippetOptions = buildSnippetCompletions(getSnippets());
+    const dynamicOptions: Completion[] = [];
+    for (const token of matches) {
+      if (!seen.has(token) && token !== word.text) {
+        seen.add(token);
+        dynamicOptions.push({ label: token, type: 'variable' });
+      }
+    }
+
+    return {
+      from: word.from,
+      options: [...snippetOptions, ...CPP_KEYWORDS, ...dynamicOptions],
+    };
   };
 }
 
@@ -188,6 +404,89 @@ function buildYuzuCodeTheme(
         color: colors.text,
         boxShadow: '0 10px 24px rgba(0,0,0,0.22)',
       },
+      '.cm-diag-line-error': {
+        backgroundColor: toThemeAlphaColor(colors.red, isDark ? 0.14 : 0.1),
+      },
+      '.cm-diag-line-warning': {
+        backgroundColor: toThemeAlphaColor(colors.accent, isDark ? 0.11 : 0.08),
+      },
+      '.cm-diag-line-note': {
+        backgroundColor: toThemeAlphaColor(colors.borderStrong || colors.border, 0.12),
+      },
+      '.cm-diag-mark-error': {
+        textDecoration: `underline wavy ${colors.red}`,
+        textUnderlineOffset: '3px',
+      },
+      '.cm-diag-mark-warning': {
+        textDecoration: `underline wavy ${colors.accent}`,
+        textUnderlineOffset: '3px',
+      },
+      '.cm-diag-mark-note': {
+        textDecoration: `underline dotted ${colors.textMuted}`,
+        textUnderlineOffset: '3px',
+      },
+      '.cm-diag-gutter': {
+        width: '14px',
+      },
+      '.cm-diag-gutter .cm-gutterElement': {
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      },
+      '.cm-diag-gutter-dot': {
+        width: '7px',
+        height: '7px',
+        borderRadius: '9999px',
+        display: 'inline-block',
+      },
+      '.cm-diag-gutter-dot-error': {
+        backgroundColor: colors.red,
+      },
+      '.cm-diag-gutter-dot-warning': {
+        backgroundColor: colors.accent,
+      },
+      '.cm-diag-gutter-dot-note': {
+        backgroundColor: colors.textMuted,
+      },
+      '.cm-diag-tooltip': {
+        backgroundColor: colors.surface,
+        border: `1px solid ${colors.borderStrong || colors.border}`,
+        borderRadius: 'var(--yuzu-control-radius)',
+        padding: '6px 8px',
+        color: colors.text,
+        fontSize: '11px',
+        maxWidth: '420px',
+        boxShadow: '0 10px 24px rgba(0,0,0,0.22)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '4px',
+      },
+      '.cm-diag-tooltip-row': {
+        display: 'flex',
+        alignItems: 'baseline',
+        gap: '6px',
+        lineHeight: '1.35',
+      },
+      '.cm-diag-badge': {
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+        fontSize: '10px',
+        fontWeight: '700',
+        padding: '1px 4px',
+        borderRadius: '3px',
+        flexShrink: '0',
+      },
+      '.cm-diag-badge-error': {
+        backgroundColor: toThemeAlphaColor(colors.red, 0.18),
+        color: colors.red,
+      },
+      '.cm-diag-badge-warning': {
+        backgroundColor: toThemeAlphaColor(colors.accent, 0.18),
+        color: colors.accent,
+      },
+      '.cm-diag-badge-note': {
+        backgroundColor: toThemeAlphaColor(colors.textMuted, 0.18),
+        color: colors.textMuted,
+      },
     },
     { dark: isDark }
   );
@@ -210,7 +509,7 @@ function buildYuzuCodeTheme(
 export interface EditorRegisteredActions {
   insertText: (txt: string) => void;
   openSearch: () => void;
-  scrollToLine: (lineNumber: number) => void;
+  scrollToLine: (lineNumber: number, colNumber?: number) => void;
   flushPendingContent?: (emitCallback?: boolean) => Array<{ fileId: string; content: string }>;
 }
 
@@ -234,6 +533,8 @@ interface CodeEditorPaneProps {
   highlightActiveLineEnabled: boolean;
   autoIndentEnabled: boolean;
   bracketMatchingEnabled: boolean;
+  diagnostics?: ParsedCppDiagnostic[];
+  snippets?: CodeSnippet[];
   onSelectTab: (fileId: string) => void;
   onCloseTab: (fileId: string) => void;
   onReorderOrAcceptTab: (sourceWidgetId: string, fileId: string) => void;
@@ -272,6 +573,8 @@ export function CodeEditorPane({
   highlightActiveLineEnabled,
   autoIndentEnabled,
   bracketMatchingEnabled,
+  diagnostics = [],
+  snippets = [],
   onSelectTab,
   onCloseTab,
   onReorderOrAcceptTab,
@@ -296,6 +599,7 @@ export function CodeEditorPane({
   const activeLineCompRef = useRef(new Compartment());
   const autoIndentCompRef = useRef(new Compartment());
   const bracketMatchCompRef = useRef(new Compartment());
+  const diagGutterCompRef = useRef(new Compartment());
   const fileStatesRef = useRef<Map<string, EditorState>>(new Map());
   const loadedFileIdRef = useRef<string | null>(null);
   const suppressUpdateRef = useRef(false);
@@ -323,6 +627,17 @@ export function CodeEditorPane({
     () => openTabs.find((f) => f.id === activeTabId) || openTabs[0] || null,
     [openTabs, activeTabId]
   );
+
+  const activeFileDiagnostics = useMemo(
+    () => filterDiagnosticsForFile(diagnostics, activeFile),
+    [diagnostics, activeFile]
+  );
+
+  const activeFileDiagnosticsRef = useRef(activeFileDiagnostics);
+  activeFileDiagnosticsRef.current = activeFileDiagnostics;
+
+  const snippetsRef = useRef(snippets);
+  snippetsRef.current = snippets;
 
   const activeFileRef = useRef(activeFile);
   activeFileRef.current = activeFile;
@@ -418,6 +733,13 @@ export function CodeEditorPane({
 
     const searchQuery = searchStateRef.current.showSearch ? searchStateRef.current.searchText.trim() : '';
     const searchNeedle = searchStateRef.current.caseSensitive ? searchQuery : searchQuery.toLowerCase();
+    const diagLineSeverity = new Map<number, 'error' | 'warning' | 'note'>();
+    for (const d of activeFileDiagnosticsRef.current) {
+      const prev = diagLineSeverity.get(d.line);
+      if (!prev || (prev !== 'error' && d.severity === 'error')) {
+        diagLineSeverity.set(d.line, d.severity);
+      }
+    }
 
     const leftPad = 4;
     const maxX = cssWidth - 3;
@@ -449,6 +771,18 @@ export function CodeEditorPane({
       const lineText = doc.line(lineNum).text;
       const y = (lineNum - 1) * layout.lineStep - layout.minimapScrollTop + 1;
       if (y > cssHeight || y + layout.lineStep < 0) continue;
+
+      const diagSev = diagLineSeverity.get(lineNum);
+      if (diagSev) {
+        const diagColor = diagSev === 'error' ? colors.red : diagSev === 'warning' ? colors.accent : colors.textMuted;
+        ctx.save();
+        ctx.globalAlpha = 0.22;
+        ctx.fillStyle = diagColor;
+        ctx.fillRect(0, y - 0.5, cssWidth, layout.lineStep);
+        ctx.restore();
+        ctx.fillStyle = diagColor;
+        ctx.fillRect(cssWidth - 3, y - 0.5, 3, Math.max(2, layout.lineStep));
+      }
 
       if (searchNeedle) {
         const hay = searchStateRef.current.caseSensitive ? lineText : lineText.toLowerCase();
@@ -587,6 +921,9 @@ export function CodeEditorPane({
     EditorState.create({
       doc: docText,
       extensions: [
+        diagGutterCompRef.current.of(
+          activeFileDiagnosticsRef.current.length > 0 ? diagnosticsGutterExtension : []
+        ),
         lineNumbersCompRef.current.of(showLineNumbers ? lineNumbers() : []),
         activeLineCompRef.current.of(
           highlightActiveLineEnabled ? [highlightActiveLineGutter(), highlightActiveLine()] : []
@@ -598,7 +935,10 @@ export function CodeEditorPane({
         closeBrackets(),
         highlightSelectionMatches(),
         cpp(),
-        autocompletion({ override: [cppIdentifierCompletion] }),
+        autocompletion({ override: [createCppCompletionSource(() => snippetsRef.current)] }),
+        diagnosticsDataField,
+        diagnosticsDecoField,
+        diagnosticsHoverExtension,
         themeCompRef.current.of(
           buildYuzuCodeTheme(themeDef, fontSize, fontFamily, lineHeight, accentOverride, editorBgOverride, textOverride, borderOverride)
         ),
@@ -674,6 +1014,14 @@ export function CodeEditorPane({
       parent: hostRef.current,
     });
     viewRef.current = view;
+    if (activeFileDiagnosticsRef.current.length > 0) {
+      view.dispatch({
+        effects: [
+          setDiagnosticsEffect.of(activeFileDiagnosticsRef.current),
+          diagGutterCompRef.current.reconfigure(diagnosticsGutterExtension),
+        ],
+      });
+    }
 
     const sel = view.state.selection.main;
     const initLine = view.state.doc.lineAt(sel.head);
@@ -757,14 +1105,16 @@ export function CodeEditorPane({
         view.focus();
       },
       openSearch: () => setShowSearch(true),
-      scrollToLine: (lineNumber: number) => {
+      scrollToLine: (lineNumber: number, colNumber = 1) => {
         const view = viewRef.current;
         if (!view) return;
-        const clamped = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
-        const line = view.state.doc.line(clamped);
+        const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
+        const line = view.state.doc.line(clampedLine);
+        const colOffset = Math.max(0, Math.min(line.length, (colNumber || 1) - 1));
+        const anchor = line.from + colOffset;
         view.dispatch({
-          selection: { anchor: line.from },
-          effects: EditorView.scrollIntoView(line.from, { y: 'center' }),
+          selection: { anchor },
+          effects: EditorView.scrollIntoView(anchor, { y: 'center' }),
         });
         view.focus();
       },
@@ -810,6 +1160,10 @@ export function CodeEditorPane({
             ),
             autoIndentCompRef.current.reconfigure(autoIndentEnabled ? indentOnInput() : []),
             bracketMatchCompRef.current.reconfigure(bracketMatchingEnabled ? bracketMatching() : []),
+            diagGutterCompRef.current.reconfigure(
+              activeFileDiagnosticsRef.current.length > 0 ? diagnosticsGutterExtension : []
+            ),
+            setDiagnosticsEffect.of(activeFileDiagnosticsRef.current),
             setSearchQuery.of(
               new SearchQuery({
                 search: showSearch ? searchText : '',
@@ -914,6 +1268,21 @@ export function CodeEditorPane({
     scheduleMinimapDrawRef.current(view);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showSearch, searchText, replaceText, caseSensitive]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: [
+        diagGutterCompRef.current.reconfigure(
+          activeFileDiagnostics.length > 0 ? diagnosticsGutterExtension : []
+        ),
+        setDiagnosticsEffect.of(activeFileDiagnostics),
+      ],
+    });
+    scheduleMinimapDrawRef.current(view);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeFileDiagnostics, activeFile?.id]);
 
   const scrollEditorToMinimapClientY = (clientY: number) => {
     const view = viewRef.current;

@@ -404,6 +404,33 @@ function renderBuiltInBody(type: WidgetTypeId): React.ReactNode {
         </div>
       );
 
+    case 'test-runner-suite':
+      return (
+        <div className="flex-1 p-2 flex flex-col gap-1.5 text-[9px]">
+          <div className="flex items-center justify-between gap-1">
+            <span
+              className="px-1.5 py-0.5 font-mono font-bold rounded-[var(--yuzu-control-radius)]"
+              style={{ backgroundColor: 'var(--yuzu-green-soft)', color: 'var(--yuzu-green)' }}
+            >
+              AC · 2/2
+            </span>
+            <span className="font-mono text-[8px] tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>
+              14ms · 3.1MB
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1 flex-1">
+            <div className="border p-1 font-mono text-[8px] rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+              <div>● Sample 1</div>
+              <div>● Sample 2</div>
+            </div>
+            <div className="border p-1 font-mono text-[8px] rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+              <div style={{ color: 'var(--yuzu-green)' }}>Exp: 5</div>
+              <div>Act: 5</div>
+            </div>
+          </div>
+        </div>
+      );
+
     case 'test-case-manager':
       return (
         <div className="flex-1 p-2 flex flex-col gap-1 text-[9px]">

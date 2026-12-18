@@ -1296,7 +1296,7 @@ function buildWidgetInputDispatch(
     if (portId === 'log') return { kind: 'append-terminal-log', widgetId, text: formatScalarForDisplay(payload) };
     if (portId === 'command') return { kind: 'run-terminal-command', widgetId, command: formatScalarForDisplay(payload) };
   }
-  if (wType === 'test-case-manager') {
+  if (wType === 'test-case-manager' || wType === 'test-runner-suite') {
     if (portId === 'run-tests-trigger') return { kind: 'run-tests', widgetId };
     if (portId === 'execution-result') {
       const rec = payload as { errorType?: string } | null;

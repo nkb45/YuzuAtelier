@@ -14,6 +14,7 @@ import {
   Trash2,
   Upload,
   X,
+  BookmarkPlus,
 } from 'lucide-react';
 import { AI_MODEL_OPTIONS } from '../data/catalog';
 import { STANDARD_LAYOUT_PRESETS } from '../data/layouts';
@@ -56,6 +57,8 @@ interface SettingsPanelProps {
   onOpenThemeStore: () => void;
   onApplyLayoutPresetToProject: (preset: DefaultLayoutPreset) => void;
   onApplySavedLayoutToProject?: (layout: SavedLayoutDefinition) => void;
+  onOpenSaveLayoutPreset?: () => void;
+  onDeleteCustomLayout?: (layoutId: string) => void;
   onApplyExecutionDefaultsToProject: () => void;
   onExportBackup: () => void;
   onImportBackupFile: (file: File) => void;
@@ -102,6 +105,8 @@ export function SettingsPanel({
   onOpenThemeStore,
   onApplyLayoutPresetToProject,
   onApplySavedLayoutToProject,
+  onOpenSaveLayoutPreset,
+  onDeleteCustomLayout,
   onApplyExecutionDefaultsToProject,
   onExportBackup,
   onImportBackupFile,
@@ -1189,16 +1194,32 @@ export function SettingsPanel({
                     borderColor: highlightSectionId === 'setting-workspace-layout' ? 'var(--yuzu-accent)' : 'var(--yuzu-border)',
                   }}
                 >
-                  <div>
-                    <div className="font-semibold">Default Layout Preset (11 Built-in + Custom)</div>
-                    <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-                      Select the default workspace layout for new projects, or apply any preset to the active project.
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="font-semibold">Default Layout Preset (Built-in &amp; Custom)</div>
+                      <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                        Select the default workspace layout for new projects, or save &amp; restore custom presets.
+                      </div>
                     </div>
+                    {activeProject && onOpenSaveLayoutPreset && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenSaveLayoutPreset();
+                        }}
+                        className="px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1 cursor-pointer rounded-[var(--yuzu-control-radius)] shrink-0"
+                        style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+                      >
+                        <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                        Save Current Layout
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {[...STANDARD_LAYOUT_PRESETS, ...settings.customLayouts].map((preset) => {
-                      const selected = (settings.defaultLayoutId || 'layout-blank') === preset.id;
+                      const selected = (settings.defaultLayoutId || 'layout-default') === preset.id;
                       return (
                         <div
                           key={preset.id}
@@ -1253,6 +1274,18 @@ export function SettingsPanel({
                                 style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
                               >
                                 Apply Now
+                              </button>
+                            )}
+                            {!preset.isBuiltin && onDeleteCustomLayout && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteCustomLayout(preset.id)}
+                                className="ml-auto p-1 cursor-pointer rounded-[var(--yuzu-control-radius)] hover:bg-[var(--yuzu-red-soft)]"
+                                style={{ color: 'var(--yuzu-red)' }}
+                                aria-label={`Delete preset ${preset.name}`}
+                                title="Delete custom preset"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
                             )}
                           </div>

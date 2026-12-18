@@ -155,6 +155,7 @@ export type WidgetTypeId =
   | 'runtime-memory'
   | 'debug-information'
   // C. Competitive Programming
+  | 'test-runner-suite'
   | 'test-case-manager'
   | 'test-results'
   | 'verdict'

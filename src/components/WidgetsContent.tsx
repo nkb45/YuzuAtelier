@@ -33,6 +33,7 @@ import {
   ThemeDefinition,
   WidgetInstance,
 } from '../types';
+import { parseCppDiagnostics } from '../utils/cppDiagnostics';
 import {
   computeOutputDiff,
   evaluateMathExpression,
@@ -51,6 +52,9 @@ import { WidgetErrorBoundary } from './WidgetErrorBoundary';
 
 const CodeEditorPane = lazy(() =>
   import('./CodeEditorPane').then((m) => ({ default: m.CodeEditorPane }))
+);
+const TestRunnerSuiteWidget = lazy(() =>
+  import('./TestRunnerSuiteWidget').then((m) => ({ default: m.TestRunnerSuiteWidget }))
 );
 const ConnectionEditorView = lazy(() =>
   import('./ConnectionEditorView').then((m) => ({ default: m.ConnectionEditorView }))
@@ -117,7 +121,7 @@ export interface IdeActionsContext {
   stopExecution: () => void;
   switchProject: (projectId: string) => void;
   openInNewEditorWidget: (fileId: string) => void;
-  jumpToFileLine: (fileId: string, lineNumber: number) => void;
+  jumpToFileLine: (fileId: string, lineNumber: number, colNumber?: number) => void;
   applySavedLayout: (layout: SavedLayoutDefinition, preserveStates?: boolean) => void;
   createNewFile: (name: string) => { ok: boolean; fileId?: string; error?: string };
   renameFile: (fileId: string, name: string) => { ok: boolean; error?: string };
@@ -640,24 +644,67 @@ function TerminalWidget({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActio
       }}
     >
       <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
-        {lines.map((l) => (
-          <pre
-            key={l.id}
-            className="whitespace-pre-wrap break-words leading-relaxed"
-            style={{
-              color:
-                l.kind === 'cmd'
-                  ? 'var(--yuzu-accent)'
-                  : l.kind === 'err'
-                  ? 'var(--yuzu-red)'
-                  : l.kind === 'ok'
-                  ? 'var(--yuzu-green)'
-                  : 'var(--yuzu-terminal-text)',
-            }}
-          >
-            {l.text}
-          </pre>
-        ))}
+        {lines.map((l) => {
+          const lineDiags =
+            l.kind === 'err'
+              ? parseCppDiagnostics(l.text, {
+                  files: ctx.project.files,
+                  entryFileName:
+                    ctx.project.files.find((f) => f.id === ctx.project.activeFileId)?.name ||
+                    ctx.project.files[0]?.name ||
+                    'main.cpp',
+                  compilerOptions: ctx.project.compiler.options,
+                })
+              : [];
+          return (
+            <div key={l.id} className="space-y-1">
+              <pre
+                className="whitespace-pre-wrap break-words leading-relaxed"
+                style={{
+                  color:
+                    l.kind === 'cmd'
+                      ? 'var(--yuzu-accent)'
+                      : l.kind === 'err'
+                      ? 'var(--yuzu-red)'
+                      : l.kind === 'ok'
+                      ? 'var(--yuzu-green)'
+                      : 'var(--yuzu-terminal-text)',
+                }}
+              >
+                {l.text}
+              </pre>
+              {lineDiags.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {lineDiags.slice(0, 6).map((d) => {
+                    const target =
+                      (d.fileId && ctx.project.files.find((f) => f.id === d.fileId)) ||
+                      ctx.project.files.find((f) => f.name.endsWith(d.fileName)) ||
+                      ctx.project.files[0];
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (target) ctx.jumpToFileLine(target.id, d.line, d.col);
+                        }}
+                        className="px-1.5 py-0.5 border text-[10px] font-mono cursor-pointer hover:brightness-110 rounded-[var(--yuzu-control-radius)]"
+                        style={{
+                          borderColor: 'var(--yuzu-red)',
+                          backgroundColor: 'var(--yuzu-red-soft)',
+                          color: 'var(--yuzu-red)',
+                        }}
+                        title={d.message}
+                      >
+                        Jump {d.fileName}:{d.line}:{d.col}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
 
         <div className="pt-0.5">
           <TerminalPromptLine
@@ -720,6 +767,17 @@ function CodeEditorWithIoWidget({ widget, ctx }: { widget: WidgetInstance; ctx: 
   const [copiedIo, setCopiedIo] = useState(false);
 
   const rec = project.lastExecution;
+  const parsedDiagnostics = useMemo(() => {
+    if (!rec) return [];
+    const combined = [rec.compileOutput, rec.stderr].filter(Boolean).join('\n');
+    return parseCppDiagnostics(combined, {
+      fallbackFileName: rec.fileName,
+      entryFileName: rec.fileName,
+      files: project.files,
+      compilerOptions: rec.compilerOptions || project.compiler.options,
+    });
+  }, [rec, project.files, project.compiler.options]);
+
   const outputText = !rec
     ? 'Run your C++ code to see stdout and compiler diagnostics here.'
     : rec.errorType === 'compilation_error'
@@ -769,6 +827,8 @@ function CodeEditorWithIoWidget({ widget, ctx }: { widget: WidgetInstance; ctx: 
             highlightActiveLineEnabled={ctx.settings.editorHighlightActiveLine}
             autoIndentEnabled={ctx.settings.editorAutoIndent}
             bracketMatchingEnabled={ctx.settings.editorBracketMatching}
+            diagnostics={parsedDiagnostics}
+            snippets={project.snippets}
             onSelectTab={(fileId) => {
               ctx.updateWidgetState(widget.id, { activeTabId: fileId });
               ctx.updateProject((p) => ({ ...p, activeFileId: fileId }));
@@ -977,6 +1037,32 @@ function CodeEditorWithIoWidget({ widget, ctx }: { widget: WidgetInstance; ctx: 
                     </button>
                   )}
                 </div>
+                {parsedDiagnostics.length > 0 && (
+                  <div className="flex flex-wrap gap-1 shrink-0">
+                    {parsedDiagnostics.slice(0, 4).map((d) => {
+                      const target =
+                        (d.fileId && project.files.find((f) => f.id === d.fileId)) ||
+                        project.files.find((f) => f.name.toLowerCase() === d.fileName.toLowerCase()) ||
+                        project.files[0];
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => target && ctx.jumpToFileLine(target.id, d.line, d.col)}
+                          className="px-1.5 py-0.5 border font-mono text-[10px] truncate max-w-full cursor-pointer hover:brightness-95 rounded-[var(--yuzu-control-radius)]"
+                          style={{
+                            borderColor: d.severity === 'error' ? 'var(--yuzu-red)' : 'var(--yuzu-accent)',
+                            backgroundColor: d.severity === 'error' ? 'var(--yuzu-red-soft)' : 'var(--yuzu-accent-soft)',
+                            color: d.severity === 'error' ? 'var(--yuzu-red)' : 'var(--yuzu-accent)',
+                          }}
+                          title={d.message}
+                        >
+                          {d.fileName}:{d.line}:{d.col} · {d.message}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 <pre
                   className="flex-1 min-h-0 p-1.5 border font-mono text-[11px] overflow-auto whitespace-pre-wrap break-words rounded-[var(--yuzu-control-radius)]"
                   style={{
@@ -1631,6 +1717,14 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
 
     case 'debug-information': {
       const rec = project.lastExecution;
+      const diags = rec
+        ? parseCppDiagnostics([rec.compileOutput, rec.stderr].filter(Boolean).join('\n'), {
+            fallbackFileName: rec.fileName,
+            entryFileName: rec.fileName,
+            files: project.files,
+            compilerOptions: rec.compilerOptions || project.compiler.options,
+          })
+        : [];
       return (
         <div className="h-full overflow-y-auto p-3 space-y-2 text-xs">
           {!rec ? (
@@ -1646,6 +1740,42 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
               {rec.note && (
                 <div className="p-2 border text-[11px]" style={{ borderColor: 'var(--yuzu-accent)', backgroundColor: 'var(--yuzu-accent-soft)' }}>
                   {rec.note}
+                </div>
+              )}
+              {diags.length > 0 && (
+                <div className="space-y-1">
+                  <div className="font-semibold">Diagnostics ({diags.length}) — click to jump</div>
+                  {diags.map((d) => {
+                    const target =
+                      (d.fileId && project.files.find((f) => f.id === d.fileId)) ||
+                      project.files.find((f) => f.name.toLowerCase() === d.fileName.toLowerCase()) ||
+                      project.files[0];
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => target && ctx.jumpToFileLine(target.id, d.line, d.col)}
+                        className="w-full p-2 border text-left flex items-start justify-between gap-2 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                        style={{
+                          borderColor: d.severity === 'error' ? 'var(--yuzu-red)' : 'var(--yuzu-border)',
+                          backgroundColor: d.severity === 'error' ? 'var(--yuzu-red-soft)' : 'var(--yuzu-bg)',
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium break-words">{d.message}</div>
+                          <div className="font-mono text-[10px] tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>
+                            {d.fileName}:{d.line}:{d.col}
+                          </div>
+                        </div>
+                        <span
+                          className="px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase shrink-0"
+                          style={{ color: d.severity === 'error' ? 'var(--yuzu-red)' : 'var(--yuzu-accent)' }}
+                        >
+                          {d.severity}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
               <div>
@@ -1667,6 +1797,13 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
     }
 
     /* ---------------- C. COMPETITIVE PROGRAMMING ---------------- */
+    case 'test-runner-suite':
+      return (
+        <Suspense fallback={<WidgetInlineFallback label="Loading Test Runner Suite..." />}>
+          <TestRunnerSuiteWidget widget={widget} ctx={ctx} />
+        </Suspense>
+      );
+
     case 'test-case-manager':
       return (
         <div className="h-full flex flex-col p-3 gap-2.5 text-xs overflow-hidden">

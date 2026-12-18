@@ -18,12 +18,6 @@ import {
   parseAllowlistEmails,
   parseAllowlistUids,
 } from './src/utils/aiAccessUtils';
-import {
-  extractAojProblemId,
-  extractSamplesFromHtml,
-  ParsedSampleCase,
-  validateSampleSourceUrl,
-} from './src/utils/sampleParser';
 
 dotenv.config();
 
@@ -1493,14 +1487,6 @@ const compilerRateLimiter = createRateLimiter({
   message: 'Too many compiler requests. Please wait a moment before running again.',
 });
 
-const samplesRateLimiter = createRateLimiter({
-  windowMs: 60_000,
-  maxRequests: 10,
-  keyPrefix: 'samples',
-  keyFn: (req) => (req as VerifiedAuthRequest).authUser?.uid || req.ip || 'unknown',
-  message: 'Too many sample fetch requests. Please wait a moment or paste samples directly.',
-});
-
 const gitRateLimiter = createRateLimiter({
   windowMs: 60_000,
   maxRequests: 60,
@@ -1508,9 +1494,6 @@ const gitRateLimiter = createRateLimiter({
   keyFn: (req) => (req as VerifiedAuthRequest).authUser?.uid || req.ip || 'unknown',
   message: 'Too many Git requests. Please wait a moment.',
 });
-
-const sampleFetchCache = new Map<string, { expiresAt: number; payload: unknown }>();
-const SAMPLE_CACHE_TTL_MS = 10 * 60 * 1000;
 
 async function createServer() {
   const app = express();
@@ -2317,216 +2300,6 @@ async function createServer() {
     void handleCompilerRequest(req, res, false);
   });
 
-  /* ---------------------------------------------------------------- */
-  /* Competitive Programming Problem URL Sample Fetcher               */
-  /* ---------------------------------------------------------------- */
-
-  const MAX_SAMPLE_FETCH_BYTES = 2 * 1024 * 1024;
-
-  async function fetchAllowlistedUrlWithTimeout(
-    initialUrl: URL,
-    acceptHeader: string
-  ): Promise<{ ok: true; status: number; text: string; finalUrl: URL } | { ok: false; status: number; message: string }> {
-    let currentUrl = initialUrl;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-
-    try {
-      for (let hop = 0; hop < 4; hop += 1) {
-        const res = await fetch(currentUrl.toString(), {
-          method: 'GET',
-          redirect: 'manual',
-          signal: controller.signal,
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (compatible; YuzuCode-SampleFetcher/1.0)',
-            Accept: acceptHeader,
-            'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8',
-          },
-        });
-
-        if (res.status >= 300 && res.status < 400) {
-          const location = res.headers.get('location');
-          if (!location) {
-            return { ok: false, status: 502, message: 'Redirect response had no destination.' };
-          }
-          let resolvedTarget: string;
-          try {
-            resolvedTarget = new URL(location, currentUrl).toString();
-          } catch {
-            return { ok: false, status: 502, message: 'Invalid redirect destination.' };
-          }
-          const checkRedirect = validateSampleSourceUrl(resolvedTarget);
-          if (!checkRedirect.ok) {
-            return { ok: false, status: 400, message: `Redirect blocked: ${checkRedirect.error}` };
-          }
-          currentUrl = checkRedirect.url;
-          continue;
-        }
-
-        const contentLen = Number(res.headers.get('content-length') || '0');
-        if (Number.isFinite(contentLen) && contentLen > MAX_SAMPLE_FETCH_BYTES) {
-          return { ok: false, status: 413, message: 'Problem page exceeds 2 MB size limit.' };
-        }
-
-        const rawText = await res.text();
-        if (Buffer.byteLength(rawText, 'utf8') > MAX_SAMPLE_FETCH_BYTES) {
-          return { ok: false, status: 413, message: 'Problem page exceeds 2 MB size limit.' };
-        }
-
-        return { ok: true, status: res.status, text: rawText, finalUrl: currentUrl };
-      }
-
-      return { ok: false, status: 502, message: 'Too many redirects while fetching problem URL.' };
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        return { ok: false, status: 504, message: 'Timed out while fetching the problem page.' };
-      }
-      return {
-        ok: false,
-        status: 502,
-        message: err instanceof Error ? err.message : 'Failed to fetch problem URL.',
-      };
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  app.post('/api/samples/fetch', verifiedUserGuard, samplesRateLimiter, async (req: VerifiedAuthRequest, res: Response) => {
-    const body = (req.body || {}) as Record<string, unknown>;
-    const rawUrl = typeof body.url === 'string' ? body.url : '';
-    const lang = body.lang === 'ja' ? 'ja' : 'en';
-    const namePrefix = lang === 'ja' ? 'サンプル' : 'Sample';
-
-    const urlCheck = validateSampleSourceUrl(rawUrl);
-    if (!urlCheck.ok) {
-      res.status(400).json({ errorType: 'invalid_url', message: urlCheck.error });
-      return;
-    }
-
-    const cacheKey = `${urlCheck.url.toString()}::${lang}`;
-    const cachedSample = sampleFetchCache.get(cacheKey);
-    if (cachedSample && cachedSample.expiresAt > Date.now()) {
-      res.json(cachedSample.payload);
-      return;
-    }
-
-    const cacheAndRespond = (payload: unknown) => {
-      if (sampleFetchCache.size >= 100) {
-        const firstKey = sampleFetchCache.keys().next().value;
-        if (firstKey) sampleFetchCache.delete(firstKey);
-      }
-      sampleFetchCache.set(cacheKey, {
-        expiresAt: Date.now() + SAMPLE_CACHE_TTL_MS,
-        payload,
-      });
-      res.json(payload);
-    };
-
-    if (urlCheck.provider === 'aoj') {
-      const problemId = extractAojProblemId(urlCheck.url);
-      if (!problemId) {
-        res.status(400).json({
-          errorType: 'invalid_url',
-          message: 'Could not determine AOJ problem ID from the provided URL.',
-        });
-        return;
-      }
-
-      const apiUrl = new URL(`https://judgeapi.u-aizu.ac.jp/testcases/samples/${encodeURIComponent(problemId)}`);
-      const apiOutcome = await fetchAllowlistedUrlWithTimeout(apiUrl, 'application/json');
-      if (!apiOutcome.ok) {
-        res.status(apiOutcome.status).json({ errorType: 'fetch_failed', message: apiOutcome.message });
-        return;
-      }
-      if (apiOutcome.status >= 400) {
-        res.status(422).json({
-          errorType: 'no_samples_found',
-          message: `AOJ returned HTTP ${apiOutcome.status} for problem "${problemId}".`,
-        });
-        return;
-      }
-
-      try {
-        const parsedJson = JSON.parse(apiOutcome.text) as Array<{
-          serial?: number;
-          in?: string;
-          out?: string;
-        }>;
-        const cases: ParsedSampleCase[] = Array.isArray(parsedJson)
-          ? parsedJson
-              .filter((row) => row && typeof row === 'object' && (typeof row.in === 'string' || typeof row.out === 'string'))
-              .map((row, idx) => ({
-                name: `${namePrefix} ${typeof row.serial === 'number' ? row.serial : idx + 1}`,
-                input: String(row.in ?? '').replace(/\r\n?/g, '\n').replace(/\n+$/, ''),
-                expectedOutput: String(row.out ?? '').replace(/\r\n?/g, '\n').replace(/\n+$/, ''),
-              }))
-          : [];
-        if (cases.length === 0) {
-          res.status(422).json({
-            errorType: 'no_samples_found',
-            message: `No sample test cases found for AOJ problem "${problemId}".`,
-          });
-          return;
-        }
-        cacheAndRespond({ provider: 'aoj', title: `AOJ ${problemId}`, cases });
-        return;
-      } catch {
-        res.status(502).json({ errorType: 'parse_failed', message: 'Invalid JSON response from AOJ API.' });
-        return;
-      }
-    }
-
-    const htmlOutcome = await fetchAllowlistedUrlWithTimeout(
-      urlCheck.url,
-      'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-    );
-    if (!htmlOutcome.ok) {
-      res.status(htmlOutcome.status).json({ errorType: 'fetch_failed', message: htmlOutcome.message });
-      return;
-    }
-
-    const looksBlocked =
-      htmlOutcome.status === 403 ||
-      htmlOutcome.status === 429 ||
-      /cf-browser-verification|Just a moment\.\.\.|challenge-platform/i.test(htmlOutcome.text);
-    if (looksBlocked) {
-      res.status(422).json({
-        errorType: 'blocked_by_site',
-        message:
-          'The target site blocked automated fetching (e.g., anti-bot protection or rate limit). Please copy and paste the sample text directly into the box below.',
-      });
-      return;
-    }
-
-    if (htmlOutcome.status >= 400) {
-      res.status(422).json({
-        errorType: 'fetch_failed',
-        message: `Target site returned HTTP ${htmlOutcome.status}. Make sure the problem page is public (not an active private contest).`,
-      });
-      return;
-    }
-
-    const extracted = extractSamplesFromHtml(htmlOutcome.text, {
-      namePrefix,
-      preferLang: lang,
-    });
-
-    if (extracted.cases.length === 0) {
-      res.status(422).json({
-        errorType: 'no_samples_found',
-        message:
-          'Could not detect sample cases from this page (it may require login or use an unsupported layout). Copy and paste the sample text below instead.',
-      });
-      return;
-    }
-
-    cacheAndRespond({
-      provider: urlCheck.provider,
-      title: extracted.title,
-      cases: extracted.cases,
-    });
-  });
-
   app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const errObj = err && typeof err === 'object' ? (err as { status?: unknown; statusCode?: unknown; type?: unknown }) : {};
     const status =
@@ -2557,10 +2330,32 @@ async function createServer() {
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
+    const disableHmr = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
+      plugins: disableHmr
+        ? [
+            {
+              name: 'yuzucode-disable-hmr-ws-client',
+              enforce: 'post',
+              transform(code, id) {
+                const normalizedId = id.split('?')[0].replace(/\\/g, '/');
+                if (
+                  (normalizedId.endsWith('/vite/dist/client/client.mjs') || normalizedId === '/@vite/client') &&
+                  code.includes('const transport = normalizeModuleRunnerTransport')
+                ) {
+                  return code.replace(
+                    /const transport = normalizeModuleRunnerTransport\(\(\(\) => \{[\s\S]*?\}\)\(\)\);/,
+                    'const transport = normalizeModuleRunnerTransport({ async connect() {}, async disconnect() {}, send() {} });'
+                  );
+                }
+                return null;
+              },
+            },
+          ]
+        : [],
       server: {
         middlewareMode: true,
-        ws: { server: httpServer },
+        ws: disableHmr ? false : { server: httpServer },
       },
       appType: 'spa',
     });

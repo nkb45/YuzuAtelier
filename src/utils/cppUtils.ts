@@ -294,11 +294,16 @@ function extractCodeWithoutCommentsOnLine(
  * Resolves local #include "header.h" directives from project files and safe -D macros
  * so multi-file C++ projects compile cleanly on single-unit OnlineCompiler.io endpoints.
  */
-export function bundleCppSourceForExecution(
+export interface BundledLineOrigin {
+  fileName: string;
+  line: number;
+}
+
+export function bundleCppSourceWithLineMap(
   entryFile: { name: string; content: string },
   files: ReadonlyArray<{ name: string; content: string }>,
   compilerOptions?: string
-): { code: string; includedFiles: string[] } {
+): { code: string; includedFiles: string[]; lineMap: Array<BundledLineOrigin | null> } {
   const fileMap = new Map<string, { name: string; content: string }>();
   for (const f of files) {
     const norm = f.name.replace(/\\/g, '/').replace(/^\/+/, '');
@@ -313,21 +318,32 @@ export function bundleCppSourceForExecution(
   const MAX_TOTAL_CHARS = 512 * 1024;
   let totalChars = 0;
 
-  const expandFile = (fileName: string, rawContent: string, depth: number): string => {
+  const expandFile = (
+    fileName: string,
+    rawContent: string,
+    depth: number
+  ): { lines: string[]; origins: Array<BundledLineOrigin | null> } => {
     if (depth > MAX_DEPTH || totalChars > MAX_TOTAL_CHARS) {
-      return rawContent;
+      const fallbackLines = rawContent.replace(/\r\n/g, '\n').split('\n');
+      return {
+        lines: fallbackLines,
+        origins: fallbackLines.map((_, idx) => ({ fileName, line: idx + 1 })),
+      };
     }
     const normSelf = fileName.replace(/\\/g, '/').replace(/^\/+/, '');
     activeStack.add(normSelf);
 
     const lines = rawContent.replace(/\r\n/g, '\n').split('\n');
     const outLines: string[] = [];
+    const outOrigins: Array<BundledLineOrigin | null> = [];
     const lexState: { inBlockComment: boolean; rawStringDelim: string | null } = {
       inBlockComment: false,
       rawStringDelim: null,
     };
 
-    for (const line of lines) {
+    for (let idx = 0; idx < lines.length; idx++) {
+      const line = lines[idx];
+      const origin: BundledLineOrigin = { fileName: normSelf, line: idx + 1 };
       const effective = extractCodeWithoutCommentsOnLine(line, lexState);
       if (/^\s*#\s*pragma\s+once\b/.test(effective)) {
         pragmaOnceSet.add(normSelf);
@@ -352,22 +368,30 @@ export function bundleCppSourceForExecution(
           totalChars += target.content.length;
           if (totalChars > MAX_TOTAL_CHARS) {
             outLines.push(line);
+            outOrigins.push(origin);
             continue;
           }
+          const expanded = expandFile(targetKey, target.content, depth + 1);
           outLines.push(`// --- begin ${targetKey} ---`);
-          outLines.push(expandFile(targetKey, target.content, depth + 1));
+          outOrigins.push(origin);
+          outLines.push(...expanded.lines);
+          outOrigins.push(...expanded.origins);
           outLines.push(`// --- end ${targetKey} ---`);
+          outOrigins.push(origin);
           continue;
         }
       }
       outLines.push(line);
+      outOrigins.push(origin);
     }
 
     activeStack.delete(normSelf);
-    return outLines.join('\n');
+    return { lines: outLines, origins: outOrigins };
   };
 
-  let bundled = expandFile(entryFile.name, entryFile.content, 0);
+  const expandedEntry = expandFile(entryFile.name, entryFile.content, 0);
+  let bundledLines = expandedEntry.lines;
+  let lineMap = expandedEntry.origins;
 
   if (typeof compilerOptions === 'string' && compilerOptions.trim()) {
     const defines: string[] = [];
@@ -382,14 +406,25 @@ export function bundleCppSourceForExecution(
       );
     }
     if (defines.length > 0) {
-      bundled = `${defines.join('\n')}\n${bundled}`;
+      bundledLines = [...defines, ...bundledLines];
+      lineMap = [...defines.map(() => null), ...lineMap];
     }
   }
 
   return {
-    code: bundled,
+    code: bundledLines.join('\n'),
     includedFiles: includedOrder,
+    lineMap,
   };
+}
+
+export function bundleCppSourceForExecution(
+  entryFile: { name: string; content: string },
+  files: ReadonlyArray<{ name: string; content: string }>,
+  compilerOptions?: string
+): { code: string; includedFiles: string[] } {
+  const { code, includedFiles } = bundleCppSourceWithLineMap(entryFile, files, compilerOptions);
+  return { code, includedFiles };
 }
 
 export type ParsedTerminalCommand =

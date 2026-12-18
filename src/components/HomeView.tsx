@@ -110,7 +110,7 @@ export function HomeView({
   const [newDesc, setNewDesc] = useState('');
   const [newType, setNewType] = useState<ProjectType>('multi-file');
   const [newTemplate, setNewTemplate] = useState<ProjectTemplateKind>('hello-world');
-  const [newLayoutId, setNewLayoutId] = useState<string>(settings.defaultLayoutId || 'layout-blank');
+  const [newLayoutId, setNewLayoutId] = useState<string>(settings.defaultLayoutId || 'layout-default');
   const [newIcon, setNewIcon] = useState('FolderCode');
   const [newColor, setNewColor] = useState('#D97706');
   const [newTagsText, setNewTagsText] = useState('');
@@ -152,7 +152,7 @@ export function HomeView({
     const ids =
       settings.recentLayoutIds.length > 0
         ? settings.recentLayoutIds
-        : ['layout-blank', 'layout-default', 'layout-competitive'];
+        : ['layout-default', 'layout-competitive', 'layout-blank'];
     return ids
       .map((id) => allLayouts.find((l) => l.id === id))
       .filter((l): l is NonNullable<typeof l> => Boolean(l))
@@ -198,7 +198,7 @@ export function HomeView({
     setNewDesc('');
     setNewType('multi-file');
     setNewTemplate('hello-world');
-    setNewLayoutId(settings.defaultLayoutId || 'layout-blank');
+    setNewLayoutId(settings.defaultLayoutId || 'layout-default');
     setNewIcon('FolderCode');
     setNewColor('#D97706');
     setNewTagsText('');

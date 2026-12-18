@@ -233,6 +233,18 @@ export const WIDGET_CATALOG: WidgetCatalogItem[] = [
 
   // C. Competitive Programming
   {
+    type: 'test-runner-suite',
+    name: 'Test Runner Suite',
+    category: 'Competitive Programming',
+    description: 'All-in-one judge suite with test case management, verdicts, output diff, runtime/memory metrics, and error jumps.',
+    icon: 'FlaskConical',
+    defaultColSpan: 10,
+    defaultRowSpan: 14,
+    minColSpan: 4,
+    minRowSpan: 3,
+    previewHighlights: ['Cases, diff & verdict unified', 'Runtime (ms) & memory (KB)', 'Clickable compiler errors'],
+  },
+  {
     type: 'test-case-manager',
     name: 'Test Case Manager',
     category: 'Competitive Programming',

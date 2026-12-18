@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BookmarkPlus,
   Bot,
   Boxes,
   ChevronDown,
@@ -41,6 +42,7 @@ import {
   ThemeDefinition,
   WidgetTypeId,
 } from '../types';
+import { parseCppDiagnostics } from '../utils/cppDiagnostics';
 import { packPanelsTightly } from '../utils/cppUtils';
 import { FileExplorerView } from './FileExplorerView';
 
@@ -84,6 +86,7 @@ export interface IdeTopBarProps {
   onCompileOnly: () => void;
   onStopExecution: () => void;
   onApplyLayout: (layout: SavedLayoutDefinition) => void;
+  onOpenSaveLayoutPreset?: () => void;
   onToggleEditMode: () => void;
   onOpenWidgetStore: () => void;
   onOpenConnectionEditor: () => void;
@@ -119,6 +122,7 @@ export function IdeTopBar({
   onCompileOnly,
   onStopExecution,
   onApplyLayout,
+  onOpenSaveLayoutPreset,
   onToggleEditMode,
   onOpenWidgetStore,
   onOpenConnectionEditor,
@@ -296,13 +300,13 @@ export function IdeTopBar({
         <div className="hidden md:flex items-center gap-0.5">
           <Dropdown
             align="right"
-            widthClass="w-64"
+            widthClass="w-72"
             trigger={({ toggle }) => (
               <button
                 type="button"
                 onClick={toggle}
                 aria-label="Switch workspace layout"
-                title="Quick Switch Workspace Layout"
+                title="Quick Switch Workspace Layout & Save Presets"
                 className="px-2 py-1 flex items-center gap-1.5 text-xs font-medium cursor-pointer hover:bg-[var(--yuzu-hover-tint)]"
                 style={{ color: 'var(--yuzu-text-muted)' }}
               >
@@ -311,12 +315,28 @@ export function IdeTopBar({
                 <ChevronDown className="w-3 h-3 opacity-50" aria-hidden="true" />
               </button>
             )}
-            items={availableLayouts.map((l) => ({
-              id: l.id,
-              label: l.name,
-              description: l.isBuiltin ? l.description : `Custom · ${l.slots.length} panels`,
-            }))}
+            items={[
+              ...(onOpenSaveLayoutPreset
+                ? [
+                    {
+                      id: '__action__:save-preset',
+                      label: 'Save / Manage Presets...',
+                      description: 'Save current workspace & restore custom presets',
+                      icon: <BookmarkPlus className="w-3.5 h-3.5" />,
+                    },
+                  ]
+                : []),
+              ...availableLayouts.map((l) => ({
+                id: l.id,
+                label: l.name,
+                description: l.isBuiltin ? l.description : `Custom · ${l.slots.length} panels`,
+              })),
+            ]}
             onSelect={(lid) => {
+              if (lid === '__action__:save-preset') {
+                onOpenSaveLayoutPreset?.();
+                return;
+              }
               const found = availableLayouts.find((l) => l.id === lid);
               if (found) onApplyLayout(found);
             }}
@@ -839,33 +859,71 @@ export function ActivityBarAndSidePanel({
               </div>
             )}
 
-            {settings.activeActivitySection === 'problems' && (
-              <div className="h-full overflow-y-auto p-3 space-y-3 text-xs">
-                <div className="space-y-1.5">
-                  <div className="font-semibold text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-                    Last Compiler / Runtime Diagnostics
-                  </div>
-                  {!project.lastExecution || project.lastExecution.errorType === 'none' ? (
-                    <div
-                      className="p-2.5 border text-[11px]"
-                      style={{ borderColor: 'var(--yuzu-border)', backgroundColor: 'var(--yuzu-bg)' }}
-                    >
-                      No compiler or runtime errors recorded in latest execution.
+            {settings.activeActivitySection === 'problems' && (() => {
+              const rec = project.lastExecution;
+              const sideDiags = rec
+                ? parseCppDiagnostics([rec.compileOutput, rec.stderr].filter(Boolean).join('\n'), {
+                    fallbackFileName: rec.fileName,
+                    entryFileName: rec.fileName,
+                    files: project.files,
+                    compilerOptions: rec.compilerOptions || project.compiler.options,
+                  })
+                : [];
+              return (
+                <div className="h-full overflow-y-auto p-3 space-y-3 text-xs">
+                  <div className="space-y-1.5">
+                    <div className="font-semibold text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                      Last Compiler / Runtime Diagnostics
                     </div>
-                  ) : (
-                    <div
-                      className="p-2.5 border space-y-1"
-                      style={{ borderColor: 'var(--yuzu-red)', backgroundColor: 'var(--yuzu-red-soft)' }}
-                    >
-                      <div className="font-semibold" style={{ color: 'var(--yuzu-red)' }}>
-                        {project.lastExecution.statusDescription}
+                    {!rec || (rec.errorType === 'none' && sideDiags.length === 0) ? (
+                      <div
+                        className="p-2.5 border text-[11px]"
+                        style={{ borderColor: 'var(--yuzu-border)', backgroundColor: 'var(--yuzu-bg)' }}
+                      >
+                        No compiler or runtime errors recorded in latest execution.
                       </div>
-                      <pre className="font-mono text-[11px] whitespace-pre-wrap break-words">
-                        {project.lastExecution.compileOutput || project.lastExecution.stderr}
-                      </pre>
-                    </div>
-                  )}
-                </div>
+                    ) : sideDiags.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {sideDiags.map((d) => {
+                          const target =
+                            (d.fileId && project.files.find((f) => f.id === d.fileId)) ||
+                            project.files.find((f) => f.name.toLowerCase() === d.fileName.toLowerCase()) ||
+                            project.files[0];
+                          return (
+                            <button
+                              key={d.id}
+                              type="button"
+                              onClick={() => target && ctx.jumpToFileLine(target.id, d.line, d.col)}
+                              className="w-full p-2 border text-left space-y-0.5 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                              style={{
+                                borderColor: d.severity === 'error' ? 'var(--yuzu-red)' : 'var(--yuzu-border)',
+                                backgroundColor: d.severity === 'error' ? 'var(--yuzu-red-soft)' : 'var(--yuzu-bg)',
+                              }}
+                            >
+                              <div className="font-semibold text-[11px] break-words" style={{ color: d.severity === 'error' ? 'var(--yuzu-red)' : 'var(--yuzu-text)' }}>
+                                {d.message}
+                              </div>
+                              <div className="font-mono text-[10px] tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>
+                                {d.fileName}:{d.line}:{d.col}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div
+                        className="p-2.5 border space-y-1"
+                        style={{ borderColor: 'var(--yuzu-red)', backgroundColor: 'var(--yuzu-red-soft)' }}
+                      >
+                        <div className="font-semibold" style={{ color: 'var(--yuzu-red)' }}>
+                          {rec.statusDescription}
+                        </div>
+                        <pre className="font-mono text-[11px] whitespace-pre-wrap break-words">
+                          {rec.compileOutput || rec.stderr}
+                        </pre>
+                      </div>
+                    )}
+                  </div>
 
                 <div className="space-y-1.5">
                   <div className="font-semibold text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
@@ -898,7 +956,8 @@ export function ActivityBarAndSidePanel({
                   )}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {settings.activeActivitySection === 'settings' && (
               <div className="h-full overflow-y-auto p-3 space-y-3 text-xs">

@@ -189,6 +189,7 @@ export function getDefaultPortsForWidgetType(type: WidgetTypeId): PortDefinition
         makePort('on-execution-completed', 'Execution Completed', 'output', 'event', 'Fires after terminal execution completes.'),
       ];
 
+    case 'test-runner-suite':
     case 'test-case-manager':
       return [
         makePort('run-tests-trigger', 'Run All Tests', 'input', 'event', 'Execute all project test cases automatically.'),

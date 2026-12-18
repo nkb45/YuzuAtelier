@@ -30,6 +30,9 @@ const WidgetStoreModal = lazy(() =>
 const SampleImportModal = lazy(() =>
   import('./components/SampleImportModal').then((m) => ({ default: m.SampleImportModal }))
 );
+const SaveLayoutPresetModal = lazy(() =>
+  import('./components/SaveLayoutPresetModal').then((m) => ({ default: m.SaveLayoutPresetModal }))
+);
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
@@ -70,6 +73,7 @@ function PanelFallback() {
 import { getCatalogItem, WIDGET_CATALOG } from './data/catalog';
 import {
   buildWorkspaceFromSavedLayout,
+  extractSavedSlotsFromWorkspace,
   mapLegacyPresetToLayoutId,
   STANDARD_LAYOUT_PRESETS,
 } from './data/layouts';
@@ -181,6 +185,7 @@ export default function App() {
   const [showGlobalSettings, setShowGlobalSettings] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showSampleImport, setShowSampleImport] = useState(false);
+  const [showSaveLayoutModal, setShowSaveLayoutModal] = useState(false);
   const [showAiAdminModal, setShowAiAdminModal] = useState(false);
   const [previewTheme, setPreviewTheme] = useState<ThemeDefinition | null>(null);
 
@@ -282,7 +287,7 @@ export default function App() {
   const autosaveTimerRef = useRef<number | null>(null);
   const dirtyProjectRef = useRef<ProjectData | null>(null);
   const activeExecAbortRef = useRef<AbortController | null>(null);
-  const pendingScrollRef = useRef<{ fileId: string; line: number } | null>(null);
+  const pendingScrollRef = useRef<{ fileId: string; line: number; col?: number } | null>(null);
   const activeProjectRef = useRef<ProjectData | null>(null);
   const connectionInputsRef = useRef<Record<string, Record<string, unknown>>>({});
   const connectionOutputsRef = useRef<Record<string, Record<string, unknown>>>({});
@@ -1490,6 +1495,92 @@ export default function App() {
     ]
   );
 
+  const handleSaveNewLayoutPreset = useCallback(
+    ({ name, description, setAsDefault }: { name: string; description: string; setAsDefault: boolean }) => {
+      if (!activeProject) return;
+      const slots = extractSavedSlotsFromWorkspace(activeProject.workspace);
+      if (slots.length === 0) {
+        showNotice('err', 'Add at least one widget before saving a layout preset.');
+        return;
+      }
+      const newLayout: SavedLayoutDefinition = {
+        id: createId('layout'),
+        name,
+        description,
+        presetId: 'custom',
+        gridCols: activeProject.workspace.gridCols || 24,
+        slots,
+        isBuiltin: false,
+        isFavorite: false,
+        updatedAt: Date.now(),
+      };
+      updateGlobalSettings((s) => ({
+        ...s,
+        customLayouts: [newLayout, ...s.customLayouts].slice(0, 30),
+        defaultLayoutId: setAsDefault ? newLayout.id : s.defaultLayoutId,
+        recentLayoutIds: [newLayout.id, ...s.recentLayoutIds.filter((id) => id !== newLayout.id)].slice(0, 8),
+      }));
+      updateActiveProject((p) => ({
+        ...p,
+        activeLayoutId: newLayout.id,
+      }));
+      showNotice('ok', `Saved custom preset "${newLayout.name}".`);
+    },
+    [activeProject, showNotice, updateActiveProject, updateGlobalSettings]
+  );
+
+  const handleOverwriteLayoutPreset = useCallback(
+    (
+      layoutId: string,
+      { name, description, setAsDefault }: { name: string; description: string; setAsDefault: boolean }
+    ) => {
+      if (!activeProject) return;
+      const slots = extractSavedSlotsFromWorkspace(activeProject.workspace);
+      if (slots.length === 0) {
+        showNotice('err', 'Add at least one widget before updating a layout preset.');
+        return;
+      }
+      updateGlobalSettings((s) => ({
+        ...s,
+        customLayouts: s.customLayouts.map((l) =>
+          l.id === layoutId
+            ? {
+                ...l,
+                name,
+                description,
+                gridCols: activeProject.workspace.gridCols || 24,
+                slots,
+                updatedAt: Date.now(),
+              }
+            : l
+        ),
+        defaultLayoutId: setAsDefault ? layoutId : s.defaultLayoutId,
+      }));
+      updateActiveProject((p) => ({
+        ...p,
+        activeLayoutId: layoutId,
+      }));
+      showNotice('ok', `Updated custom preset "${name}".`);
+    },
+    [activeProject, showNotice, updateActiveProject, updateGlobalSettings]
+  );
+
+  const handleDeleteCustomLayoutPreset = useCallback(
+    (layoutId: string) => {
+      updateGlobalSettings((s) => ({
+        ...s,
+        customLayouts: s.customLayouts.filter((l) => l.id !== layoutId),
+        defaultLayoutId: s.defaultLayoutId === layoutId ? 'layout-default' : s.defaultLayoutId,
+        recentLayoutIds: s.recentLayoutIds.filter((id) => id !== layoutId),
+      }));
+      if (activeProject?.activeLayoutId === layoutId) {
+        updateActiveProject((p) => ({ ...p, activeLayoutId: 'layout-custom' }));
+      }
+      showNotice('ok', 'Deleted custom layout preset.');
+    },
+    [activeProject?.activeLayoutId, showNotice, updateActiveProject, updateGlobalSettings]
+  );
+
   const buildWorkspaceFromPreset = useCallback(
     (preset: DefaultLayoutPreset, files: ProjectFile[], rowHeight: number): WorkspaceLayout => {
       const mappedId = mapLegacyPresetToLayoutId(preset);
@@ -1536,10 +1627,10 @@ export default function App() {
       defaultRowHeight: settings.defaultWidgetRowHeight,
     });
     const fallbackLayoutId =
-      data.initialLayoutId || settings.defaultLayoutId || mapLegacyPresetToLayoutId(settings.defaultLayoutPreset) || 'layout-blank';
+      data.initialLayoutId || settings.defaultLayoutId || mapLegacyPresetToLayoutId(settings.defaultLayoutPreset) || 'layout-default';
     const chosenLayout =
       allAvailableLayouts.find((l) => l.id === fallbackLayoutId) ||
-      allAvailableLayouts.find((l) => l.id === 'layout-blank') ||
+      allAvailableLayouts.find((l) => l.id === 'layout-default') ||
       STANDARD_LAYOUT_PRESETS[0];
     const workspace = buildWorkspaceFromSavedLayout({
       layout: chosenLayout,
@@ -2234,9 +2325,13 @@ export default function App() {
   );
 
   const jumpToFileLine = useCallback(
-    (fileId: string, lineNumber: number) => {
+    (fileId: string, lineNumber: number, colNumber = 1) => {
       if (!activeProject) return;
-      pendingScrollRef.current = { fileId, line: Math.max(1, lineNumber) };
+      pendingScrollRef.current = {
+        fileId,
+        line: Math.max(1, lineNumber),
+        col: Math.max(1, colNumber || 1),
+      };
 
       const editors = Object.values(activeProject.workspace.widgets).filter(
         (w) => w.type === 'code-editor'
@@ -2252,7 +2347,10 @@ export default function App() {
 
       const firstEditor = editors[0];
       if (activeProject.activeFileId === fileId && firstEditor.state.activeTabId === fileId) {
-        editorActionsRef.current[firstEditor.id]?.scrollToLine(Math.max(1, lineNumber));
+        editorActionsRef.current[firstEditor.id]?.scrollToLine(
+          Math.max(1, lineNumber),
+          Math.max(1, colNumber || 1)
+        );
         pendingScrollRef.current = null;
         return;
       }
@@ -2272,7 +2370,7 @@ export default function App() {
     const raf = window.requestAnimationFrame(() => {
       const act = editorActionsRef.current[firstEditor.id];
       if (act) {
-        act.scrollToLine(pending.line);
+        act.scrollToLine(pending.line, pending.col);
         pendingScrollRef.current = null;
       }
     });
@@ -2667,13 +2765,13 @@ export default function App() {
             maxTimeMs: results.reduce((m, r) => Math.max(m, r.executionTimeMs), 0),
           };
           const evtType: ConnectionEventType = failedCount > 0 ? 'test.failed' : 'test.completed';
-          emitWidgetTypeSignals(['test-case-manager', 'test-results'], 'test-results', results, evtType);
-          emitWidgetTypeSignals(['test-case-manager'], 'verdict-summary', summaryObj, evtType);
+          emitWidgetTypeSignals(['test-case-manager', 'test-runner-suite', 'test-results'], 'test-results', results, evtType);
+          emitWidgetTypeSignals(['test-case-manager', 'test-runner-suite'], 'verdict-summary', summaryObj, evtType);
           emitWidgetTypeSignals(['test-results', 'verdict'], 'overall-verdict', overall, evtType);
           emitWidgetTypeSignals(['test-results'], 'failed-count', failedCount, evtType);
           emitWidgetTypeSignals(['verdict'], 'is-ac', failedCount === 0 && results.length > 0, evtType);
           emitWidgetTypeSignals(
-            ['test-case-manager'],
+            ['test-case-manager', 'test-runner-suite'],
             failedCount > 0 ? 'on-test-failed' : 'on-test-completed',
             summaryObj,
             evtType
@@ -3166,6 +3264,13 @@ export default function App() {
         disabledReason: !activeProject ? 'Open a project first.' : undefined,
         run: () => activeProject && handleExportProjectJson(activeProject.id),
       },
+      {
+        id: 'layout-save-preset',
+        title: 'Save / Manage Custom Layout Presets',
+        category: 'Layout',
+        disabledReason: !activeProject ? 'Open a project first.' : undefined,
+        run: () => setShowSaveLayoutModal(true),
+      },
     ];
 
     // Switch saved / preset layouts
@@ -3489,6 +3594,7 @@ export default function App() {
             onCompileOnly={() => void runActiveCode('', true)}
             onStopExecution={handleStopExecution}
             onApplyLayout={(lay) => applySavedLayout(lay, true)}
+            onOpenSaveLayoutPreset={() => setShowSaveLayoutModal(true)}
             onToggleEditMode={() =>
               updateGlobalSettings((s) => ({ ...s, workspaceEditMode: !s.workspaceEditMode }))
             }
@@ -3762,6 +3868,29 @@ export default function App() {
               />
             </Suspense>
           )}
+
+          {showSaveLayoutModal && (
+            <Suspense fallback={null}>
+              <SaveLayoutPresetModal
+                open={showSaveLayoutModal}
+                activeProjectName={activeProject.name}
+                activeLayoutId={activeProject.activeLayoutId || 'layout-default'}
+                defaultLayoutId={settings.defaultLayoutId || 'layout-default'}
+                customLayouts={settings.customLayouts}
+                currentPanelCount={activeProject.workspace.panels.length}
+                currentWidgetCount={Object.keys(activeProject.workspace.widgets).length}
+                onClose={() => setShowSaveLayoutModal(false)}
+                onSaveNewPreset={handleSaveNewLayoutPreset}
+                onOverwritePreset={handleOverwriteLayoutPreset}
+                onApplyPreset={(lay) => applySavedLayout(lay, true)}
+                onSetDefaultPreset={(layoutId) => {
+                  updateGlobalSettings((s) => ({ ...s, defaultLayoutId: layoutId }));
+                  showNotice('ok', 'Updated default layout preset for new projects.');
+                }}
+                onDeletePreset={handleDeleteCustomLayoutPreset}
+              />
+            </Suspense>
+          )}
         </div>
         </Suspense>
       )}
@@ -3808,6 +3937,8 @@ export default function App() {
               showNotice('ok', `Applied "${preset}" workspace layout to "${activeProject.name}".`);
             }}
             onApplySavedLayoutToProject={(layout) => applySavedLayout(layout, true)}
+            onOpenSaveLayoutPreset={() => setShowSaveLayoutModal(true)}
+            onDeleteCustomLayout={handleDeleteCustomLayoutPreset}
             onApplyExecutionDefaultsToProject={() => {
               if (!activeProject) return;
               updateActiveProject((p) => ({

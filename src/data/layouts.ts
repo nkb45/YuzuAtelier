@@ -16,15 +16,14 @@ export const STANDARD_LAYOUT_PRESETS: SavedLayoutDefinition[] = [
   {
     id: 'layout-default',
     name: 'Default',
-    description: 'Balanced workspace with File Explorer, Code Editor, and Terminal.',
+    description: 'Clean starter workspace with File Explorer and Code Editor (built-in Input / Output).',
     presetId: 'default',
     gridCols: 24,
     isBuiltin: true,
     updatedAt: 1764547200000,
     slots: [
-      { col: 0, row: 0, colSpan: 6, rowSpan: 16, widgetTypes: ['file-explorer'] },
-      { col: 6, row: 0, colSpan: 18, rowSpan: 10, widgetTypes: ['code-editor'] },
-      { col: 6, row: 10, colSpan: 18, rowSpan: 6, widgetTypes: ['terminal'] },
+      { col: 0, row: 0, colSpan: 5, rowSpan: 16, widgetTypes: ['file-explorer'] },
+      { col: 5, row: 0, colSpan: 19, rowSpan: 16, widgetTypes: ['code-editor'] },
     ],
   },
   {
@@ -74,17 +73,14 @@ export const STANDARD_LAYOUT_PRESETS: SavedLayoutDefinition[] = [
   {
     id: 'layout-competitive',
     name: 'Competitive Programming',
-    description: 'Editor, Test Case Manager, Stdin, Test Results, Verdict, and Output Diff.',
+    description: 'Streamlined CP cockpit pairing Code Editor with the unified Test Runner Suite.',
     presetId: 'competitive-programming',
     gridCols: 24,
     isBuiltin: true,
     updatedAt: 1764547200000,
     slots: [
-      { col: 0, row: 0, colSpan: 14, rowSpan: 12, widgetTypes: ['code-editor'] },
-      { col: 14, row: 0, colSpan: 10, rowSpan: 8, widgetTypes: ['test-case-manager', 'algorithm-templates'] },
-      { col: 14, row: 8, colSpan: 10, rowSpan: 8, widgetTypes: ['test-results', 'output-diff', 'verdict'] },
-      { col: 0, row: 12, colSpan: 8, rowSpan: 6, widgetTypes: ['stdin-input', 'random-test'] },
-      { col: 8, row: 12, colSpan: 16, rowSpan: 6, widgetTypes: ['terminal', 'runtime-memory'] },
+      { col: 0, row: 0, colSpan: 14, rowSpan: 16, widgetTypes: ['code-editor'] },
+      { col: 14, row: 0, colSpan: 10, rowSpan: 16, widgetTypes: ['test-runner-suite', 'algorithm-templates'] },
     ],
   },
   {

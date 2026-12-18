@@ -16,6 +16,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { parseCppDiagnostics } from '../utils/cppDiagnostics';
 import { evaluateMathExpression, parseTerminalCommand } from '../utils/cppUtils';
 import { createId } from '../utils/storage';
 import { TerminalPromptLine } from './TerminalPromptLine';
@@ -28,40 +29,6 @@ interface TerminalLine {
   id: string;
   kind: 'cmd' | 'out' | 'err' | 'ok';
   text: string;
-}
-
-interface ParsedDiagnostic {
-  id: string;
-  fileName: string;
-  line: number;
-  col: number;
-  severity: 'error' | 'warning' | 'note';
-  message: string;
-}
-
-function parseDiagnosticsFromCompiler(rawText: string, fallbackFile: string): ParsedDiagnostic[] {
-  if (!rawText.trim()) return [];
-  const lines = rawText.replace(/\r\n/g, '\n').split('\n');
-  const results: ParsedDiagnostic[] = [];
-  const pattern = /^(.+?):(\d+):(?:(\d+):)?\s*(error|fatal error|warning|note):\s*(.+)$/i;
-
-  for (let i = 0; i < lines.length; i++) {
-    const lineStr = lines[i].trim();
-    if (!lineStr) continue;
-    const match = lineStr.match(pattern);
-    if (match) {
-      const sevRaw = match[4].toLowerCase();
-      results.push({
-        id: `diag-${i}`,
-        fileName: match[1].split('/').pop() || fallbackFile,
-        line: Math.max(1, Number(match[2]) || 1),
-        col: Math.max(1, Number(match[3]) || 1),
-        severity: sevRaw.includes('error') ? 'error' : sevRaw.includes('warn') ? 'warning' : 'note',
-        message: match[5],
-      });
-    }
-  }
-  return results;
 }
 
 export function BottomPanel({
@@ -149,8 +116,13 @@ export function BottomPanel({
   const parsedDiagnostics = useMemo(() => {
     if (!lastExec) return [];
     const combined = [lastExec.compileOutput, lastExec.stderr].filter(Boolean).join('\n');
-    return parseDiagnosticsFromCompiler(combined, lastExec.fileName);
-  }, [lastExec]);
+    return parseCppDiagnostics(combined, {
+      fallbackFileName: lastExec.fileName,
+      entryFileName: lastExec.fileName,
+      files: project.files,
+      compilerOptions: lastExec.compilerOptions || project.compiler.options,
+    });
+  }, [lastExec, project.files, project.compiler.options]);
 
   const problemBadgeCount = useMemo(() => {
     if (parsedDiagnostics.length > 0) return parsedDiagnostics.length;
@@ -772,9 +744,10 @@ export function BottomPanel({
                       type="button"
                       onClick={() => {
                         const target =
+                          (d.fileId && project.files.find((f) => f.id === d.fileId)) ||
                           project.files.find((f) => f.name.toLowerCase() === d.fileName.toLowerCase()) ||
                           activeFile;
-                        if (target) ctx.jumpToFileLine(target.id, d.line);
+                        if (target) ctx.jumpToFileLine(target.id, d.line, d.col);
                       }}
                       className="w-full px-3 py-2 border text-left flex items-start justify-between gap-3 hover:bg-[var(--yuzu-hover-tint)] cursor-pointer"
                       style={{
