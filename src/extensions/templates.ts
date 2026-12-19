@@ -100,7 +100,10 @@ export function parseVisualCodeSync(
 }
 
 export function generatePluginSourceFromWorkflow(doc: PluginWorkflowDocument, manifest: ExtensionManifest): string {
-  const workflowJson = JSON.stringify({ nodes: doc.nodes, edges: doc.edges }, null, 2);
+  const payload = doc.steps
+    ? { schemaVersion: doc.schemaVersion ?? 2, nodes: doc.nodes, edges: doc.edges, steps: doc.steps }
+    : { nodes: doc.nodes, edges: doc.edges };
+  const workflowJson = JSON.stringify(payload, null, 2);
   const customBody =
     (doc.codeOnlyBody || '').trim() ||
     `// Custom plugin handlers preserved cleanly between @yuzu-code-only markers\nyuzu.command.register('${manifest.id}.hello', 'Run ${manifest.displayName}', async function () {\n  await yuzu.notification.show('ok', '${manifest.displayName} executed!');\n});`;

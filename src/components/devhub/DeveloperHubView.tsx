@@ -828,6 +828,8 @@ export function DeveloperHubView({
                 onChangeProject={handleProjectLocalChange}
                 onSaveProject={handleSaveProject}
                 onInstallLocal={handleInstallLocal}
+                onDuplicateProject={(p) => void handleDuplicateProject(p)}
+                onExportZip={handleExportZip}
                 onNotice={onNotice}
               />
             );
@@ -859,6 +861,8 @@ export function DeveloperHubView({
                 onChangeProject={handleProjectLocalChange}
                 onSaveProject={handleSaveProject}
                 onInstallLocal={handleInstallLocal}
+                onDuplicateProject={(p) => void handleDuplicateProject(p)}
+                onExportZip={handleExportZip}
                 onNotice={onNotice}
               />
             );

@@ -354,19 +354,50 @@ ${safeCss}
     if (!style) return;
     if (style.backgroundColor) el.style.backgroundColor = style.backgroundColor;
     if (style.color) el.style.color = style.color;
-    if (style.borderColor) el.style.borderColor = style.borderColor;
+    if (style.borderColor) {
+      el.style.borderColor = style.borderColor;
+      if (!el.style.borderStyle) el.style.borderStyle = 'solid';
+      if (!el.style.borderWidth) el.style.borderWidth = style.borderWidth || '1px';
+    } else if (style.borderWidth) {
+      el.style.borderWidth = style.borderWidth;
+      el.style.borderStyle = 'solid';
+    }
     if (style.borderRadius) el.style.borderRadius = style.borderRadius;
     if (style.padding) el.style.padding = style.padding;
+    if (style.margin) el.style.margin = style.margin;
+    if (style.gap) el.style.gap = style.gap;
+    if (style.fontFamily) el.style.fontFamily = style.fontFamily;
     if (style.fontSize) el.style.fontSize = style.fontSize;
     if (style.fontWeight) el.style.fontWeight = style.fontWeight;
     if (style.width) el.style.width = style.width;
+    if (style.height) el.style.height = style.height;
+    if (style.minHeight) el.style.minHeight = style.minHeight;
+    if (style.opacity) el.style.opacity = style.opacity;
+    if (style.flex) el.style.flex = style.flex;
+    if (style.boxShadow && style.boxShadow !== 'none') {
+      el.style.boxShadow =
+        style.boxShadow === 'sm' ? '0 1px 3px rgba(0,0,0,0.12)' :
+        style.boxShadow === 'md' ? '0 4px 12px rgba(0,0,0,0.16)' :
+        style.boxShadow === 'lg' ? '0 10px 24px rgba(0,0,0,0.22)' : style.boxShadow;
+    }
+    if (style.align) {
+      el.style.alignItems = style.align === 'start' ? 'flex-start' : style.align === 'end' ? 'flex-end' : style.align;
+    }
+    if (style.justify) {
+      el.style.justifyContent =
+        style.justify === 'start' ? 'flex-start' :
+        style.justify === 'end' ? 'flex-end' :
+        style.justify === 'between' ? 'space-between' :
+        style.justify === 'around' ? 'space-around' : style.justify;
+    }
   }
 
   function handleNodeClick(node) {
+    if (node.disabled) return;
     const ev = node.events || {};
     const action = ev.onClickAction || 'none';
     if (action === 'notify') {
-      yuzu.notification.show('ok', renderInterp(ev.actionParam || node.props.text || 'Action triggered')).catch(reportError);
+      yuzu.notification.show(ev.notificationKind || 'ok', renderInterp(ev.actionParam || node.props.text || 'Action triggered')).catch(reportError);
     } else if (action === 'increment-state') {
       const key = ev.actionParam || 'count';
       const next = Number(state[key] || 0) + 1;
@@ -374,6 +405,32 @@ ${safeCss}
       if (BOOT.permissions.includes('storage.write')) {
         yuzu.storage.set(key, next).catch(function(){});
       }
+    } else if (action === 'save-data') {
+      const key = ev.storageKey || ev.actionParam || (node.props && node.props.stateKey) || 'savedValue';
+      const val = state[key] !== undefined ? state[key] : (ev.targetValue || '');
+      yuzu.storage.set(key, val)
+        .then(function() {
+          if (BOOT.permissions.includes('notification.show')) {
+            yuzu.notification.show('ok', 'Saved "' + key + '".').catch(function(){});
+          }
+        })
+        .catch(reportError);
+    } else if (action === 'update-widget' || action === 'update-component') {
+      const key = ev.targetStateKey || ev.actionParam || 'value';
+      const val = renderInterp(ev.targetValue || ev.actionParam || 'Updated');
+      yuzu.widget.setState({ [key]: val }).catch(reportError);
+    } else if (action === 'switch-tab') {
+      const tabName = ev.actionParam || '';
+      if (ev.targetNodeId) {
+        state['__tab_' + ev.targetNodeId] = tabName;
+      } else {
+        Object.keys(BOOT.nodes || []).forEach(function() {});
+        const tabsNode = (BOOT.nodes || []).find(function(n) { return n.type === 'tabs'; });
+        if (tabsNode) state['__tab_' + tabsNode.id] = tabName;
+      }
+      render();
+    } else if (action === 'open-panel') {
+      yuzu.notification.show('ok', 'Requested panel: ' + (ev.panelId || ev.actionParam || 'Output')).catch(reportError);
     } else if (action === 'run-code') {
       yuzu.execution.run().catch(reportError);
     } else if (action === 'insert-snippet') {
@@ -390,11 +447,26 @@ ${safeCss}
   }
 
   function buildElement(node) {
+    if (node.hidden) {
+      const empty = document.createElement('span');
+      empty.style.display = 'none';
+      return empty;
+    }
     const p = node.props || {};
     const stateKey = p.stateKey || (node.events && node.events.onChangeStateKey);
     let el;
 
     switch (node.type) {
+      case 'heading': {
+        const lvl = p.headingLevel === 1 ? 'h1' : p.headingLevel === 2 ? 'h2' : p.headingLevel === 4 ? 'h4' : 'h3';
+        el = document.createElement(lvl);
+        el.style.margin = '0';
+        el.style.lineHeight = '1.25';
+        el.style.fontWeight = '700';
+        el.style.fontSize = p.headingLevel === 1 ? '20px' : p.headingLevel === 2 ? '16px' : p.headingLevel === 4 ? '13px' : '14.5px';
+        el.textContent = renderInterp(p.text || node.label);
+        break;
+      }
       case 'text': {
         el = document.createElement('div');
         el.textContent = renderInterp(p.text || node.label);
@@ -407,6 +479,12 @@ ${safeCss}
         if (p.tone === 'accent') {
           el.style.borderColor = 'var(--yuzu-accent)';
           el.style.color = 'var(--yuzu-accent)';
+        } else if (p.tone === 'green') {
+          el.style.borderColor = 'var(--yuzu-green)';
+          el.style.color = 'var(--yuzu-green)';
+        } else if (p.tone === 'red') {
+          el.style.borderColor = 'var(--yuzu-red)';
+          el.style.color = 'var(--yuzu-red)';
         }
         break;
       }
@@ -420,13 +498,16 @@ ${safeCss}
       case 'icon': {
         el = document.createElement('span');
         el.className = 'yuzu-badge';
-        el.textContent = '[' + (p.iconName || 'Sparkles') + ']';
+        el.textContent = p.iconName || 'Icon';
         break;
       }
       case 'button': {
         el = document.createElement('button');
         el.type = 'button';
+        el.disabled = Boolean(node.disabled);
         el.className = 'yuzu-btn' + (p.tone === 'accent' ? ' accent' : '');
+        if (p.tone === 'green') { el.style.background = 'var(--yuzu-green)'; el.style.color = '#fff'; el.style.borderColor = 'var(--yuzu-green)'; }
+        if (p.tone === 'red') { el.style.background = 'var(--yuzu-red)'; el.style.color = '#fff'; el.style.borderColor = 'var(--yuzu-red)'; }
         el.textContent = renderInterp(p.text || node.label);
         el.addEventListener('click', function() { handleNodeClick(node); });
         break;
@@ -434,6 +515,7 @@ ${safeCss}
       case 'input': {
         el = document.createElement('input');
         el.type = 'text';
+        el.disabled = Boolean(node.disabled);
         el.className = 'yuzu-input';
         el.placeholder = p.placeholder || '';
         el.value = stateKey && state[stateKey] !== undefined ? String(state[stateKey]) : String(p.defaultValue || '');
@@ -445,6 +527,7 @@ ${safeCss}
       case 'textarea': {
         el = document.createElement('textarea');
         el.rows = 3;
+        el.disabled = Boolean(node.disabled);
         el.className = 'yuzu-textarea';
         el.placeholder = p.placeholder || '';
         el.value = stateKey && state[stateKey] !== undefined ? String(state[stateKey]) : String(p.defaultValue || '');
@@ -460,12 +543,51 @@ ${safeCss}
         el.style.gap = '6px';
         const cb = document.createElement('input');
         cb.type = 'checkbox';
+        cb.disabled = Boolean(node.disabled);
         cb.checked = Boolean(stateKey ? state[stateKey] : p.defaultValue);
         cb.addEventListener('change', function(e) {
           if (stateKey) { state[stateKey] = e.target.checked; render(); }
         });
         el.appendChild(cb);
         el.appendChild(document.createTextNode(p.text || node.label));
+        break;
+      }
+      case 'toggle': {
+        const checked = Boolean(stateKey ? state[stateKey] : p.defaultValue);
+        el = document.createElement('label');
+        el.style.display = 'flex';
+        el.style.alignItems = 'center';
+        el.style.justifyContent = 'space-between';
+        el.style.gap = '8px';
+        el.style.cursor = node.disabled ? 'not-allowed' : 'pointer';
+        const txt = document.createElement('span');
+        txt.textContent = p.text || node.label;
+        const track = document.createElement('button');
+        track.type = 'button';
+        track.disabled = Boolean(node.disabled);
+        track.style.width = '36px';
+        track.style.height = '20px';
+        track.style.borderRadius = '999px';
+        track.style.border = '1px solid var(--yuzu-border)';
+        track.style.background = checked ? 'var(--yuzu-accent)' : 'var(--yuzu-surface-alt)';
+        track.style.position = 'relative';
+        track.style.padding = '0';
+        track.style.cursor = 'pointer';
+        const knob = document.createElement('span');
+        knob.style.position = 'absolute';
+        knob.style.top = '2px';
+        knob.style.left = checked ? '17px' : '2px';
+        knob.style.width = '14px';
+        knob.style.height = '14px';
+        knob.style.borderRadius = '999px';
+        knob.style.background = '#FFFFFF';
+        knob.style.transition = 'left 150ms ease';
+        track.appendChild(knob);
+        track.addEventListener('click', function() {
+          if (stateKey) { state[stateKey] = !checked; render(); }
+        });
+        el.appendChild(txt);
+        el.appendChild(track);
         break;
       }
       case 'radio': {
@@ -480,6 +602,7 @@ ${safeCss}
           const r = document.createElement('input');
           r.type = 'radio';
           r.name = node.id;
+          r.disabled = Boolean(node.disabled);
           r.checked = stateKey ? state[stateKey] === opt : false;
           r.addEventListener('change', function() { if (stateKey) state[stateKey] = opt; });
           lbl.appendChild(r);
@@ -491,6 +614,7 @@ ${safeCss}
       case 'select':
       case 'dropdown': {
         el = document.createElement('select');
+        el.disabled = Boolean(node.disabled);
         el.className = 'yuzu-select';
         (p.options || ['Default']).forEach(function(opt) {
           const o = document.createElement('option');
@@ -505,11 +629,28 @@ ${safeCss}
       case 'slider': {
         el = document.createElement('input');
         el.type = 'range';
+        el.disabled = Boolean(node.disabled);
         el.min = String(p.min ?? 0);
         el.max = String(p.max ?? 100);
         el.step = String(p.step ?? 1);
         el.value = String(stateKey && state[stateKey] !== undefined ? state[stateKey] : (p.defaultValue ?? 50));
         el.addEventListener('input', function(e) { if (stateKey) state[stateKey] = Number(e.target.value); });
+        break;
+      }
+      case 'data-display': {
+        el = document.createElement('div');
+        el.className = 'yuzu-card';
+        const lbl = document.createElement('div');
+        lbl.style.fontSize = '10px';
+        lbl.style.color = 'var(--yuzu-text-muted)';
+        lbl.textContent = p.label || node.label;
+        const valRow = document.createElement('div');
+        valRow.style.fontVariantNumeric = 'tabular-nums';
+        valRow.style.fontWeight = '700';
+        const displayRaw = stateKey && state[stateKey] !== undefined ? String(state[stateKey]) : renderInterp(String(p.value ?? p.text ?? '0'));
+        valRow.textContent = displayRaw + (p.unit ? ' ' + p.unit : '');
+        el.appendChild(lbl);
+        el.appendChild(valRow);
         break;
       }
       case 'progress': {
@@ -557,16 +698,31 @@ ${safeCss}
         el.style.display = 'flex';
         el.style.alignItems = 'flex-end';
         el.style.gap = '6px';
-        el.style.height = '76px';
+        el.style.height = '88px';
         const vals = p.chartValues || [30, 60, 45, 85];
+        const lbls = p.chartLabels || [];
         const maxV = Math.max.apply(null, vals.concat([1]));
-        vals.forEach(function(v) {
+        vals.forEach(function(v, idx) {
+          const col = document.createElement('div');
+          col.style.flex = '1';
+          col.style.display = 'flex';
+          col.style.flexDirection = 'column';
+          col.style.alignItems = 'center';
+          col.style.gap = '3px';
           const bar = document.createElement('div');
-          bar.style.flex = '1';
+          bar.style.width = '100%';
           bar.style.height = Math.max(8, Math.round((v / maxV) * 52)) + 'px';
           bar.style.background = 'var(--yuzu-accent)';
           bar.style.borderRadius = '2px';
-          el.appendChild(bar);
+          col.appendChild(bar);
+          if (lbls[idx]) {
+            const cap = document.createElement('span');
+            cap.style.fontSize = '9px';
+            cap.style.color = 'var(--yuzu-text-muted)';
+            cap.textContent = lbls[idx];
+            col.appendChild(cap);
+          }
+          el.appendChild(col);
         });
         break;
       }
@@ -581,12 +737,41 @@ ${safeCss}
         });
         break;
       }
+      case 'row': {
+        el = document.createElement('div');
+        el.style.display = 'flex';
+        el.style.flexDirection = 'row';
+        el.style.flexWrap = 'wrap';
+        el.style.gap = (node.style && node.style.gap) || '8px';
+        (node.children || []).forEach(function(child) { el.appendChild(buildElement(child)); });
+        break;
+      }
+      case 'column':
       case 'container':
       case 'grid':
       case 'flex':
-      case 'stack': {
+      case 'stack':
+      case 'card': {
         el = document.createElement('div');
-        el.className = node.type === 'grid' ? 'yuzu-grid' : node.type === 'flex' ? 'yuzu-flex' : 'yuzu-card yuzu-stack';
+        if (node.type === 'grid') {
+          el.className = 'yuzu-grid';
+          if (node.style && node.style.columns) {
+            el.style.gridTemplateColumns = 'repeat(' + node.style.columns + ', minmax(0, 1fr))';
+          }
+        } else if (node.type === 'flex') {
+          el.className = 'yuzu-flex';
+        } else if (node.type === 'card' || node.type === 'container') {
+          el.className = 'yuzu-card yuzu-stack';
+        } else {
+          el.className = 'yuzu-stack';
+        }
+        if (p.caption) {
+          const cap = document.createElement('div');
+          cap.style.fontSize = '10px';
+          cap.style.color = 'var(--yuzu-text-muted)';
+          cap.textContent = renderInterp(p.caption);
+          el.appendChild(cap);
+        }
         (node.children || []).forEach(function(child) {
           el.appendChild(buildElement(child));
         });
@@ -614,10 +799,26 @@ ${safeCss}
         });
         break;
       }
+      case 'accordion': {
+        el = document.createElement('details');
+        el.className = 'yuzu-card';
+        const sum = document.createElement('summary');
+        sum.style.fontWeight = '600';
+        sum.style.cursor = 'pointer';
+        sum.textContent = renderInterp(p.accordionTitle || node.label);
+        const body = document.createElement('div');
+        body.style.marginTop = '6px';
+        body.style.color = 'var(--yuzu-text-muted)';
+        body.textContent = renderInterp(p.accordionBody || 'Details content');
+        el.appendChild(sum);
+        el.appendChild(body);
+        break;
+      }
       case 'modal': {
         el = document.createElement('div');
         const btn = document.createElement('button');
         btn.type = 'button';
+        btn.disabled = Boolean(node.disabled);
         btn.className = 'yuzu-btn';
         btn.textContent = p.text || 'Open Dialog';
         btn.addEventListener('click', function() { openModalId = node.id; render(); });
@@ -658,7 +859,7 @@ ${safeCss}
       case 'image': {
         el = document.createElement('img');
         el.alt = p.alt || node.label;
-        if (p.src && /^https:|^data:image\//.test(p.src)) el.src = p.src;
+        if (p.src && /^https:|^data:image\/|^\//.test(p.src)) el.src = p.src;
         el.style.maxWidth = '100%';
         el.style.borderRadius = '4px';
         break;

@@ -295,17 +295,25 @@ export function validateExtensionProject(
   if (project.manifest.kind === 'plugin' && project.pluginWorkflow) {
     const nodePermMap: Partial<Record<string, ExtensionPermissionId>> = {
       'api.get-editor-content': 'editor.read',
+      'api.insert-text': 'editor.write',
       'api.get-active-file': 'file.read',
       'api.get-project-info': 'file.read',
       'api.read-file': 'file.read',
       'api.write-file': 'file.write',
       'api.execute-code': 'execution.run',
+      'api.get-execution-result': 'execution.run',
+      'api.get-execution-status': 'execution.run',
       'api.show-notification': 'notification.show',
+      'api.open-panel': 'notification.show',
+      'api.send-widget-event': 'widget.connect',
+      'data.get-value': 'storage.read',
+      'data.set-value': 'storage.write',
       'network.http-request': 'network.request',
       'output.notification': 'notification.show',
       'output.widget-update': 'widget.connect',
     };
     for (const node of project.pluginWorkflow.nodes) {
+      if (node.enabled === false) continue;
       const req = nodePermMap[node.kind];
       if (req) {
         detectedPermsSet.add(req);
@@ -315,7 +323,7 @@ export function validateExtensionProject(
             code: 'PERM_UNDECLARED_NODE',
             severity: 'error',
             file: 'plugin-workflow.json',
-            message: `Workflow node "${node.title}" requires permission "${req}" in manifest.permissions.`,
+            message: `Workflow step "${node.title}" requires permission "${req}" in manifest.permissions.`,
           });
         }
       }

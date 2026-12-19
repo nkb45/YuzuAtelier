@@ -145,12 +145,13 @@ export interface ExtensionManifest {
 }
 
 /* ------------------------------------------------------------------ */
-/* Visual Widget Builder AST (26 Standard Components + Hybrid Mode)    */
+/* Visual Widget Builder AST (33 Standard Components + Hybrid Mode)    */
 /* ------------------------------------------------------------------ */
 
 export type VisualComponentType =
   // Basic
   | 'text'
+  | 'heading'
   | 'button'
   | 'icon'
   | 'divider'
@@ -162,22 +163,28 @@ export type VisualComponentType =
   | 'radio'
   | 'select'
   | 'slider'
+  | 'toggle'
   // Layout
   | 'container'
+  | 'row'
+  | 'column'
   | 'grid'
   | 'flex'
   | 'stack'
   | 'tabs'
+  | 'card'
   // Data
   | 'table'
   | 'chart'
   | 'progress'
   | 'list'
+  | 'data-display'
   // Interactive
   | 'dropdown'
   | 'modal'
   | 'popover'
   | 'tooltip'
+  | 'accordion'
   // Media
   | 'image'
   | 'video';
@@ -193,33 +200,86 @@ export type VisualComponentGroup =
 export interface VisualNodeStyle {
   width?: string;
   height?: string;
+  minHeight?: string;
   padding?: string;
+  margin?: string;
   gap?: string;
   backgroundColor?: string;
   color?: string;
   borderColor?: string;
   borderWidth?: string;
   borderRadius?: string;
+  fontFamily?: string;
   fontSize?: string;
   fontWeight?: string;
+  boxShadow?: 'none' | 'sm' | 'md' | 'lg' | string;
+  opacity?: string;
   columns?: number;
   direction?: 'row' | 'column';
   align?: 'start' | 'center' | 'end' | 'stretch';
+  justify?: 'start' | 'center' | 'end' | 'between' | 'around';
+  flex?: string;
+}
+
+export type VisualClickActionType =
+  | 'none'
+  | 'notify'
+  | 'increment-state'
+  | 'save-data'
+  | 'update-widget'
+  | 'switch-tab'
+  | 'open-panel'
+  | 'update-component'
+  | 'run-code'
+  | 'insert-snippet'
+  | 'emit-port'
+  | 'open-modal'
+  | 'custom-handler';
+
+export type VisualDataSourceKind =
+  | 'none'
+  | 'state'
+  | 'editor-code'
+  | 'active-file'
+  | 'execution-result'
+  | 'theme-token'
+  | 'connection-port';
+
+export type VisualDataValueType = 'string' | 'number' | 'boolean' | 'object' | 'array' | 'any';
+
+export interface VisualDataBinding {
+  source: VisualDataSourceKind;
+  key: string;
+  expectedType?: VisualDataValueType;
+  format?: 'raw' | 'number' | 'percent' | 'uppercase' | 'lowercase' | 'json' | 'length';
+  updateMode?: 'live' | 'manual' | 'on-event';
 }
 
 export interface VisualNodeEvents {
-  onClickAction?: 'none' | 'notify' | 'increment-state' | 'run-code' | 'insert-snippet' | 'emit-port' | 'open-modal' | 'custom-handler';
+  onClickAction?: VisualClickActionType;
   actionParam?: string;
   customHandlerName?: string;
   onChangeStateKey?: string;
+  onChangeAction?: VisualClickActionType;
+  notificationKind?: 'ok' | 'warn' | 'err';
+  targetNodeId?: string;
+  targetStateKey?: string;
+  targetValue?: string;
+  storageKey?: string;
+  panelId?: string;
+  binding?: VisualDataBinding;
 }
 
 export interface VisualNode {
   id: string;
   type: VisualComponentType;
   label: string;
+  hidden?: boolean;
+  disabled?: boolean;
   props: {
     text?: string;
+    label?: string;
+    value?: string | number | boolean;
     placeholder?: string;
     stateKey?: string;
     defaultValue?: string | number | boolean;
@@ -241,6 +301,11 @@ export interface VisualNode {
     tooltipText?: string;
     modalTitle?: string;
     modalBody?: string;
+    headingLevel?: 1 | 2 | 3 | 4;
+    accordionTitle?: string;
+    accordionBody?: string;
+    unit?: string;
+    caption?: string;
   };
   style: VisualNodeStyle;
   events: VisualNodeEvents;
@@ -249,6 +314,7 @@ export interface VisualNode {
 
 export interface VisualBuilderDocument {
   version: 1;
+  schemaVersion?: number;
   mode: 'visual' | 'code' | 'hybrid';
   rootLayout: 'stack' | 'grid' | 'flex';
   nodes: VisualNode[];
@@ -257,27 +323,35 @@ export interface VisualBuilderDocument {
 }
 
 /* ------------------------------------------------------------------ */
-/* Plugin Visual Workflow Builder AST (Node Graph)                    */
+/* Plugin Visual Workflow Builder AST (Node Graph + Step Workflow)    */
 /* ------------------------------------------------------------------ */
 
 export type PluginNodeCategory = 'trigger' | 'ide-api' | 'logic' | 'data' | 'network' | 'output';
 
 export type PluginFlowNodeKind =
   // Trigger
+  | 'trigger.startup'
   | 'trigger.button-click'
   | 'trigger.editor-changed'
   | 'trigger.file-opened'
+  | 'trigger.file-saved'
   | 'trigger.code-executed'
+  | 'trigger.execution-completed'
   | 'trigger.widget-event'
   | 'trigger.manual'
   // IDE API
   | 'api.get-editor-content'
+  | 'api.insert-text'
   | 'api.get-active-file'
   | 'api.get-project-info'
   | 'api.execute-code'
+  | 'api.get-execution-result'
+  | 'api.get-execution-status'
   | 'api.read-file'
   | 'api.write-file'
   | 'api.show-notification'
+  | 'api.open-panel'
+  | 'api.send-widget-event'
   // Logic
   | 'logic.condition'
   | 'logic.if-else'
@@ -290,6 +364,8 @@ export type PluginFlowNodeKind =
   | 'data.boolean'
   | 'data.object'
   | 'data.array'
+  | 'data.get-value'
+  | 'data.set-value'
   | 'data.transform'
   // Network
   | 'network.http-request'
@@ -298,6 +374,23 @@ export type PluginFlowNodeKind =
   | 'output.result-display'
   | 'output.widget-update';
 
+export type ConditionOperator =
+  | 'equals'
+  | 'not-equals'
+  | 'greater-than'
+  | 'less-than'
+  | 'contains'
+  | 'is-empty'
+  | 'non-empty'
+  | 'regex';
+
+export interface ConditionRule {
+  id: string;
+  field: string;
+  operator: ConditionOperator;
+  value: string;
+}
+
 export interface PluginFlowNode {
   id: string;
   category: PluginNodeCategory;
@@ -305,6 +398,8 @@ export interface PluginFlowNode {
   title: string;
   x: number;
   y: number;
+  enabled?: boolean;
+  description?: string;
   config: Record<string, unknown>;
 }
 
@@ -316,11 +411,27 @@ export interface PluginFlowEdge {
   targetPort: string;
 }
 
+export interface PluginWorkflowStep {
+  id: string;
+  category: PluginNodeCategory;
+  kind: PluginFlowNodeKind;
+  title: string;
+  description?: string;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  /** Nested steps for condition/if-else blocks */
+  trueBranch?: PluginWorkflowStep[];
+  falseBranch?: PluginWorkflowStep[];
+}
+
 export interface PluginWorkflowDocument {
   version: 1;
+  schemaVersion?: number;
   mode: 'visual' | 'code' | 'hybrid';
   nodes: PluginFlowNode[];
   edges: PluginFlowEdge[];
+  /** Optional step-based no-code workflow representation synced with nodes/edges */
+  steps?: PluginWorkflowStep[];
   codeOnlyBody: string;
 }
 
