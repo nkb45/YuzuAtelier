@@ -1680,12 +1680,131 @@ async function createServer() {
       res.status(401).json({ errorType: 'auth_required', message: 'Authentication required.' });
       return;
     }
-    const isAdmin = await isVerifiedUserAdmin(authUser.uid, authUser.email, authUser.token);
+    const allowlist = getConfiguredAiAllowlist();
+    const isAiAdminEmail = isBootstrappedAdminEmail(authUser.email, allowlist.adminEmails);
+    const isAdmin = isAiAdminEmail || (await checkFirestoreAdminEntry(authUser.uid, authUser.token));
     const claimsUpdated = isAdmin
       ? await syncBootstrappedAdminClaim(authUser.uid, authUser.email, Boolean(authUser.yuzuAdminClaim))
       : false;
-    res.json({ uid: authUser.uid, isAdmin, claimsUpdated });
+    res.json({ uid: authUser.uid, isAdmin, isAiAdminEmail, claimsUpdated });
   });
+
+  const OFFICIAL_PACKAGES_DIR = path.resolve(
+    (process.env.OFFICIAL_PACKAGES_DIR || '/mnt/user-data/outputs/official-packages').trim()
+  );
+  interface OfficialPackageEntry {
+    id: string;
+    fileName: string;
+    displayName: string;
+    kind: 'widget' | 'plugin';
+    version: string;
+  }
+  const OFFICIAL_PACKAGE_ALLOWLIST: OfficialPackageEntry[] = [
+    {
+      id: 'widget.yuzu.problem-board',
+      fileName: 'widget.yuzu.problem-board-1.0.0.yuzuext.zip',
+      displayName: 'Problem Management Board',
+      kind: 'widget',
+      version: '1.0.0',
+    },
+    {
+      id: 'plugin.yuzu.template-autoinsert',
+      fileName: 'plugin.yuzu.template-autoinsert-1.0.0.yuzuext.zip',
+      displayName: 'C++ Template Auto-Insert',
+      kind: 'plugin',
+      version: '1.0.0',
+    },
+    {
+      id: 'plugin.yuzu.submit-checklist',
+      fileName: 'plugin.yuzu.submit-checklist-1.0.0.yuzuext.zip',
+      displayName: 'Pre-Submit C++ Checklist',
+      kind: 'plugin',
+      version: '1.0.0',
+    },
+  ];
+  const OFFICIAL_PACKAGE_BY_FILE = new Map<string, OfficialPackageEntry>(
+    OFFICIAL_PACKAGE_ALLOWLIST.map((entry) => [entry.fileName, entry])
+  );
+
+  function requireAiAdminEmail(req: VerifiedAuthRequest, res: Response, next: NextFunction): void {
+    const authUser = req.authUser;
+    if (!authUser) {
+      res.status(401).json({ errorType: 'auth_required', message: 'Authentication required.' });
+      return;
+    }
+    const allowlist = getConfiguredAiAllowlist();
+    if (!isBootstrappedAdminEmail(authUser.email, allowlist.adminEmails)) {
+      res.status(403).json({ errorType: 'ai_admin_email_only', message: 'AI admin email required.' });
+      return;
+    }
+    next();
+  }
+
+  app.get(
+    '/api/ai/admin/official-packages',
+    (req, res, next) => void requireVerifiedFirebaseUser(req, res, next),
+    requireAiAdminEmail,
+    (_req: VerifiedAuthRequest, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store, private');
+      const packages = OFFICIAL_PACKAGE_ALLOWLIST.map((entry) => {
+        const resolved = path.resolve(OFFICIAL_PACKAGES_DIR, entry.fileName);
+        if (!resolved.startsWith(OFFICIAL_PACKAGES_DIR + path.sep)) {
+          return { ...entry, available: false, sizeBytes: 0 };
+        }
+        try {
+          const stat = fs.statSync(resolved);
+          return {
+            ...entry,
+            available: stat.isFile(),
+            sizeBytes: stat.isFile() ? stat.size : 0,
+          };
+        } catch {
+          return { ...entry, available: false, sizeBytes: 0 };
+        }
+      });
+      res.json({ packages });
+    }
+  );
+
+  app.get(
+    '/api/ai/admin/official-packages/:fileName',
+    (req, res, next) => void requireVerifiedFirebaseUser(req, res, next),
+    requireAiAdminEmail,
+    (req: VerifiedAuthRequest, res: Response) => {
+      const requested = typeof req.params.fileName === 'string' ? req.params.fileName : '';
+      const entry = OFFICIAL_PACKAGE_BY_FILE.get(requested);
+      if (!entry) {
+        res.status(404).json({ errorType: 'not_found', message: 'Official package not found.' });
+        return;
+      }
+      const resolved = path.resolve(OFFICIAL_PACKAGES_DIR, entry.fileName);
+      if (!resolved.startsWith(OFFICIAL_PACKAGES_DIR + path.sep)) {
+        res.status(403).json({ errorType: 'forbidden', message: 'Invalid package path.' });
+        return;
+      }
+      try {
+        const stat = fs.statSync(resolved);
+        if (!stat.isFile()) {
+          res.status(404).json({ errorType: 'not_found', message: 'Official package archive is not available on this server.' });
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store, private');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Type', 'application/zip');
+        res.setHeader('Content-Disposition', `attachment; filename="${entry.fileName}"`);
+        res.setHeader('Content-Length', String(stat.size));
+        fs.createReadStream(resolved).on('error', () => {
+          if (!res.headersSent) {
+            res.status(500).json({ errorType: 'read_error', message: 'Failed to read package archive.' });
+          } else {
+            res.end();
+          }
+        }).pipe(res);
+      } catch {
+        res.status(404).json({ errorType: 'not_found', message: 'Official package archive is not available on this server.' });
+      }
+    }
+  );
 
   app.get('/api/ai/quota', (req, res, next) => void requireVerifiedAiUser(req, res, next), (req: AuthenticatedAiRequest, res: Response) => {
     const uid = req.aiUser?.uid;

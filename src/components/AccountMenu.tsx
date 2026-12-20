@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ChevronDown, Cloud, CloudOff, Globe, LogIn, LogOut, RefreshCw, ShieldCheck, Users, WifiOff } from 'lucide-react';
+import { AlertCircle, ChevronDown, ChevronRight, Cloud, CloudOff, Download, Globe, LogIn, LogOut, Package, RefreshCw, ShieldCheck, Users, WifiOff } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchPublicProfileByUid } from '../services/publicProfileService';
 import type { PublicProfile } from '../types';
@@ -40,11 +40,29 @@ export function AccountMenu({
   } | null>(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [isAiAdmin, setIsAiAdmin] = useState(false);
+  const [isAiAdminEmail, setIsAiAdminEmail] = useState(false);
+  const [packagesOpen, setPackagesOpen] = useState(false);
+  const [officialPackages, setOfficialPackages] = useState<Array<{
+    id: string;
+    fileName: string;
+    displayName: string;
+    kind: 'widget' | 'plugin';
+    version: string;
+    available: boolean;
+    sizeBytes: number;
+  }>>([]);
+  const [packagesLoading, setPackagesLoading] = useState(false);
+  const [packagesError, setPackagesError] = useState<string | null>(null);
+  const [downloadingFile, setDownloadingFile] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    setPackagesOpen(false);
+    setOfficialPackages([]);
+    setPackagesError(null);
     if (!user?.uid || !user.emailVerified) {
       setIsAiAdmin(false);
+      setIsAiAdminEmail(false);
       return;
     }
     let cancelled = false;
@@ -55,16 +73,38 @@ export function AccountMenu({
           headers: { Authorization: `Bearer ${token}` },
         });
         if (!res.ok) {
-          if (!cancelled) setIsAiAdmin(false);
+          if (!cancelled) {
+            setIsAiAdmin(false);
+            setIsAiAdminEmail(false);
+          }
           return;
         }
-        const data = (await res.json()) as { isAdmin?: boolean; claimsUpdated?: boolean };
+        const data = (await res.json()) as {
+          isAdmin?: boolean;
+          isAiAdminEmail?: boolean;
+          claimsUpdated?: boolean;
+        };
         if (data?.claimsUpdated && !cancelled) {
           await user.getIdToken(true).catch(() => undefined);
         }
-        if (!cancelled) setIsAiAdmin(Boolean(data?.isAdmin));
+        if (!cancelled) {
+          const nextIsAiAdminEmail = Boolean(data?.isAiAdminEmail);
+          setIsAiAdmin(Boolean(data?.isAdmin));
+          setIsAiAdminEmail(nextIsAiAdminEmail);
+          if (!nextIsAiAdminEmail) {
+            setPackagesOpen(false);
+            setOfficialPackages([]);
+            setPackagesError(null);
+          }
+        }
       } catch {
-        if (!cancelled) setIsAiAdmin(false);
+        if (!cancelled) {
+          setIsAiAdmin(false);
+          setIsAiAdminEmail(false);
+          setPackagesOpen(false);
+          setOfficialPackages([]);
+          setPackagesError(null);
+        }
       }
     };
     void checkAdminStatus();
@@ -77,6 +117,77 @@ export function AccountMenu({
       window.removeEventListener('yuzu-ai-access-updated', onAccessUpdated);
     };
   }, [user]);
+
+  const loadOfficialPackages = async () => {
+    if (!user?.uid || !user.emailVerified || !isAiAdminEmail) return;
+    setPackagesLoading(true);
+    setPackagesError(null);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/ai/admin/official-packages', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => null)) as { message?: string } | null;
+        throw new Error(errData?.message || '公式パッケージ一覧の取得に失敗しました。');
+      }
+      const data = (await res.json()) as {
+        packages?: Array<{
+          id: string;
+          fileName: string;
+          displayName: string;
+          kind: 'widget' | 'plugin';
+          version: string;
+          available: boolean;
+          sizeBytes: number;
+        }>;
+      };
+      setOfficialPackages(Array.isArray(data.packages) ? data.packages : []);
+    } catch (err) {
+      setPackagesError(err instanceof Error ? err.message : '公式パッケージ一覧の取得に失敗しました。');
+    } finally {
+      setPackagesLoading(false);
+    }
+  };
+
+  const handleToggleOfficialPackages = () => {
+    setPackagesOpen((prev) => {
+      const next = !prev;
+      if (next && officialPackages.length === 0 && !packagesLoading) {
+        void loadOfficialPackages();
+      }
+      return next;
+    });
+  };
+
+  const handleDownloadOfficialPackage = async (fileName: string, displayName: string) => {
+    if (!user?.uid || !user.emailVerified || !isAiAdminEmail) return;
+    setDownloadingFile(fileName);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/ai/admin/official-packages/${encodeURIComponent(fileName)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => null)) as { message?: string } | null;
+        throw new Error(errData?.message || 'ダウンロードに失敗しました。');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      onNotice?.('ok', `${displayName} をダウンロードしました。`);
+    } catch (err) {
+      onNotice?.('err', err instanceof Error ? err.message : 'ダウンロードに失敗しました。');
+    } finally {
+      setDownloadingFile(null);
+    }
+  };
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -424,6 +535,96 @@ export function AccountMenu({
                 <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
                 <span>AI Access Admin</span>
               </button>
+            )}
+
+            {isAiAdminEmail && (
+              <div
+                className="border-t pt-1 mt-0.5"
+                style={{ borderColor: 'var(--yuzu-hairline)' }}
+              >
+                <button
+                  type="button"
+                  onClick={handleToggleOfficialPackages}
+                  aria-expanded={packagesOpen}
+                  className="w-full px-2.5 py-1.5 text-left flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Package className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                    <span className="truncate">Official Packages</span>
+                  </span>
+                  {packagesOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 opacity-60 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+                {packagesOpen && (
+                  <div className="mt-1 px-1 pb-1 flex flex-col gap-0.5">
+                    {packagesLoading ? (
+                      <div
+                        className="px-2 py-1.5 text-[11px] flex items-center gap-1.5"
+                        style={{ color: 'var(--yuzu-text-muted)' }}
+                      >
+                        <RefreshCw className="w-3 h-3 animate-spin" aria-hidden="true" />
+                        <span>読み込み中...</span>
+                      </div>
+                    ) : packagesError ? (
+                      <div
+                        className="px-2 py-1.5 text-[11px]"
+                        style={{ color: 'var(--yuzu-red)' }}
+                      >
+                        {packagesError}
+                      </div>
+                    ) : officialPackages.length === 0 ? (
+                      <div
+                        className="px-2 py-1.5 text-[11px]"
+                        style={{ color: 'var(--yuzu-text-muted)' }}
+                      >
+                        ダウンロード可能なパッケージがありません
+                      </div>
+                    ) : (
+                      officialPackages.map((pkg) => {
+                        const isBusy = downloadingFile === pkg.fileName;
+                        const sizeKb = Math.max(1, Math.round(pkg.sizeBytes / 1024));
+                        return (
+                          <button
+                            key={pkg.id}
+                            type="button"
+                            disabled={!pkg.available || isBusy}
+                            onClick={() => void handleDownloadOfficialPackage(pkg.fileName, pkg.displayName)}
+                            title={pkg.available ? `${pkg.fileName} (${sizeKb} KB)` : 'サーバー上にファイルがありません'}
+                            className="w-full px-2 py-1.5 text-left flex items-center justify-between gap-2 cursor-pointer disabled:opacity-50 hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[11px] font-medium truncate">{pkg.displayName}</div>
+                              <div
+                                className="text-[10px] truncate"
+                                style={{ color: 'var(--yuzu-text-muted)' }}
+                              >
+                                {pkg.kind === 'widget' ? 'Widget' : 'Plugin'} · v{pkg.version}
+                                {pkg.available ? ` · ${sizeKb} KB` : ' · 未配置'}
+                              </div>
+                            </div>
+                            {isBusy ? (
+                              <RefreshCw
+                                className="w-3.5 h-3.5 shrink-0 animate-spin"
+                                style={{ color: 'var(--yuzu-accent)' }}
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Download
+                                className="w-3.5 h-3.5 shrink-0"
+                                style={{ color: pkg.available ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)' }}
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
             )}
 
             <button
