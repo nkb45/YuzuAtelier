@@ -1721,6 +1721,27 @@ async function createServer() {
       kind: 'plugin',
       version: '1.0.0',
     },
+    {
+      id: 'widget.yuzu.modular-tools',
+      fileName: 'widget.yuzu.modular-tools-1.0.0.yuzuext.zip',
+      displayName: 'Modular Arithmetic Tools',
+      kind: 'widget',
+      version: '1.0.0',
+    },
+    {
+      id: 'widget.yuzu.input-generator',
+      fileName: 'widget.yuzu.input-generator-1.0.0.yuzuext.zip',
+      displayName: 'Test Input Generator',
+      kind: 'widget',
+      version: '1.0.0',
+    },
+    {
+      id: 'plugin.yuzu.ac-logger',
+      fileName: 'plugin.yuzu.ac-logger-1.0.0.yuzuext.zip',
+      displayName: 'AC Logger',
+      kind: 'plugin',
+      version: '1.0.0',
+    },
   ];
   const OFFICIAL_PACKAGE_BY_FILE = new Map<string, OfficialPackageEntry>(
     OFFICIAL_PACKAGE_ALLOWLIST.map((entry) => [entry.fileName, entry])
