@@ -22,6 +22,11 @@ import type { ThemeColors, ThemeDefinition } from '../../types';
 import { isAdminHandle } from '../../utils/publicProfileUtils';
 import { ExtensionSandboxWidget } from '../ExtensionSandboxWidget';
 import { ExtensionIcon } from '../IconResolver';
+import {
+  CustomWidgetPanelReplica,
+  ExtensionWidgetPanelReplica,
+  WidgetPanelReplica,
+} from '../WidgetPanelPreview';
 import type { MarketplaceItem, MarketplaceItemKind } from './marketplaceModel';
 
 export function formatKindLabel(kind: MarketplaceItemKind): string {
@@ -113,7 +118,7 @@ export function AuthorInline({
           <span title="Admin Creator" className="inline-flex shrink-0">
             <ShieldCheck
               className="w-3 h-3"
-              style={{ color: 'var(--yuzu-accent-text)' }}
+              style={{ color: 'var(--yuzu-accent)' }}
             />
           </span>
         )}
@@ -396,7 +401,7 @@ export function SafeExtensionSandboxPreview({
                 style={{
                   backgroundColor: active ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
                   borderColor: active ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
-                  color: active ? 'var(--yuzu-accent-text)' : 'var(--yuzu-text-muted)',
+                  color: active ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)',
                   borderRadius: 'var(--yuzu-control-radius)',
                 }}
                 title={label}
@@ -458,6 +463,53 @@ export function SafeExtensionSandboxPreview({
   );
 }
 
+export function MarketplaceWidgetIdePreview({
+  item,
+  height = 128,
+}: {
+  item: MarketplaceItem;
+  height?: number;
+}) {
+  const isWidgetKind = item.targetKind === 'widget' || item.targetKind === 'custom-widget';
+  if (!isWidgetKind) return null;
+
+  const visualWidget =
+    item.publishedExtension?.visualWidget ||
+    item.officialPackage?.visualWidget ||
+    item.installedExtension?.visualWidget ||
+    item.devProject?.visualWidget;
+
+  return (
+    <div
+      className="w-full p-2 border overflow-hidden pointer-events-none select-none"
+      style={{
+        backgroundColor: 'var(--yuzu-surface-alt)',
+        borderColor: 'var(--yuzu-hairline)',
+        borderRadius: 'var(--yuzu-control-radius)',
+        backgroundImage:
+          'radial-gradient(color-mix(in srgb, var(--yuzu-text) 12%, transparent) 1px, transparent 1px)',
+        backgroundSize: '12px 12px',
+      }}
+      aria-hidden="true"
+    >
+      {item.builtinWidget ? (
+        <WidgetPanelReplica item={item.builtinWidget} height={height} />
+      ) : item.customWidgetDef ? (
+        <CustomWidgetPanelReplica def={item.customWidgetDef} height={height} />
+      ) : (
+        <ExtensionWidgetPanelReplica
+          title={item.title}
+          icon={item.icon}
+          iconUrl={item.iconUrl}
+          description={item.description}
+          visualWidget={visualWidget}
+          height={height}
+        />
+      )}
+    </div>
+  );
+}
+
 export interface UnifiedItemCardProps {
   item: MarketplaceItem;
   isBusy?: boolean;
@@ -486,6 +538,7 @@ export function UnifiedItemCard({
   onOpenCreatorProfile,
 }: UnifiedItemCardProps) {
   const isTheme = item.targetKind === 'theme' && item.themeDef;
+  const isWidget = item.targetKind === 'widget' || item.targetKind === 'custom-widget';
   const primaryLabel = (() => {
     if (isBusy) return 'Working...';
     if (item.targetKind === 'theme') {
@@ -539,7 +592,7 @@ export function UnifiedItemCard({
                 borderColor: 'var(--yuzu-hairline)',
                 color:
                   item.isOfficial || item.featured
-                    ? 'var(--yuzu-accent-text)'
+                    ? 'var(--yuzu-accent)'
                     : 'var(--yuzu-text)',
                 borderRadius: 'var(--yuzu-control-radius)',
               }}
@@ -578,7 +631,7 @@ export function UnifiedItemCard({
               style={{
                 backgroundColor: isComparing ? 'var(--yuzu-accent-soft)' : 'transparent',
                 borderColor: isComparing ? 'var(--yuzu-accent)' : 'transparent',
-                color: isComparing ? 'var(--yuzu-accent-text)' : 'var(--yuzu-text-subtle)',
+                color: isComparing ? 'var(--yuzu-accent)' : 'var(--yuzu-text-subtle)',
                 borderRadius: 'var(--yuzu-control-radius)',
               }}
               title={
@@ -636,6 +689,9 @@ export function UnifiedItemCard({
           </div>
         )}
 
+        {/* Real IDE-Placed Panel Preview for Widgets & Custom Widgets */}
+        {isWidget && <MarketplaceWidgetIdePreview item={item} height={128} />}
+
         {/* Description */}
         <p
           className="text-xs leading-relaxed line-clamp-2 min-h-[2.25rem]"
@@ -647,7 +703,7 @@ export function UnifiedItemCard({
         {recommendationReason && (
           <p
             className="text-[11px] truncate border-l-2 pl-2"
-            style={{ borderColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+            style={{ borderColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent)' }}
           >
             {recommendationReason}
           </p>
@@ -670,7 +726,7 @@ export function UnifiedItemCard({
               <span style={{ color: 'var(--yuzu-red)' }}>Incompatible</span>
             )}
             {item.hasUpdate && (
-              <span className="font-semibold" style={{ color: 'var(--yuzu-accent-text)' }}>
+              <span className="font-semibold" style={{ color: 'var(--yuzu-accent)' }}>
                 Update ready
               </span>
             )}

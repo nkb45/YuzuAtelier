@@ -7,8 +7,9 @@ import {
   X,
 } from 'lucide-react';
 import { getCatalogItem, WidgetCatalogItem } from '../data/catalog';
+import type { VisualBuilderDocument, VisualNode } from '../extensions/types';
 import { CustomWidgetDefinition, WidgetTypeId } from '../types';
-import { IconResolver } from './IconResolver';
+import { ExtensionIcon } from './IconResolver';
 
 interface WidgetPanelReplicaProps {
   item: WidgetCatalogItem;
@@ -25,12 +26,14 @@ interface CustomWidgetPanelReplicaProps {
 function PanelChromeShell({
   title,
   icon,
+  iconUrl,
   height = 136,
   interactiveDragPreview = false,
   children,
 }: {
   title: string;
   icon: string;
+  iconUrl?: string;
   height?: number;
   interactiveDragPreview?: boolean;
   children: React.ReactNode;
@@ -61,11 +64,15 @@ function PanelChromeShell({
             className="w-2.5 h-2.5 shrink-0 opacity-45"
             aria-hidden="true"
           />
-          <IconResolver
-            name={icon}
-            className="w-3 h-3 shrink-0"
-            style={{ color: 'var(--yuzu-accent)' }}
-          />
+          <span className="w-3 h-3 shrink-0 overflow-hidden inline-flex items-center justify-center">
+            <ExtensionIcon
+              name={icon}
+              iconUrl={iconUrl}
+              alt=""
+              className="w-3 h-3 shrink-0"
+              style={{ color: 'var(--yuzu-accent)' }}
+            />
+          </span>
           <span className="font-semibold text-[10px] truncate">{title}</span>
         </div>
 
@@ -904,6 +911,470 @@ export function CustomWidgetPanelReplica({
       ) : (
         <div className="flex-1 p-2 font-mono text-[9px] leading-relaxed overflow-hidden" style={{ color: 'var(--yuzu-text-muted)' }}>
           {def.defaultContent || 'Custom interactive workspace note...'}
+        </div>
+      )}
+    </PanelChromeShell>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Extension / Studio Visual Widget IDE Panel Replica                 */
+/* ------------------------------------------------------------------ */
+
+function interpolatePreviewText(
+  raw: string | undefined,
+  state: Record<string, unknown>
+): string {
+  if (!raw) return '';
+  return raw.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_match, key: string) => {
+    const val = state[key];
+    if (val === undefined || val === null) return '';
+    return String(val);
+  });
+}
+
+function renderExtensionPreviewNode(
+  node: VisualNode,
+  state: Record<string, unknown>,
+  depth = 0
+): React.ReactNode {
+  if (node.style?.hidden || depth > 2) return null;
+  const p = node.props || {};
+
+  switch (node.type) {
+    case 'text': {
+      const txt = interpolatePreviewText(p.text ?? node.label, state);
+      const isBold =
+        node.style?.fontWeight === '700' || node.style?.fontWeight === '600';
+      return (
+        <div
+          key={node.id}
+          className={`shrink-0 truncate leading-tight ${isBold ? 'text-[13px] font-semibold' : 'text-[11px]'}`}
+          style={{ color: isBold ? 'var(--yuzu-text)' : 'var(--yuzu-text-muted)' }}
+        >
+          {txt}
+        </div>
+      );
+    }
+
+    case 'badge':
+      return (
+        <span
+          key={node.id}
+          className="shrink-0 inline-flex items-center px-2 py-0.5 text-[10px] font-semibold border w-fit"
+          style={{
+            backgroundColor:
+              p.tone === 'green'
+                ? 'var(--yuzu-green-soft)'
+                : p.tone === 'red'
+                ? 'var(--yuzu-red-soft)'
+                : 'var(--yuzu-accent-soft)',
+            borderColor: 'var(--yuzu-hairline)',
+            color:
+              p.tone === 'green'
+                ? 'var(--yuzu-green)'
+                : p.tone === 'red'
+                ? 'var(--yuzu-red)'
+                : 'var(--yuzu-accent)',
+            borderRadius: 'var(--yuzu-control-radius)',
+          }}
+        >
+          {interpolatePreviewText(p.text ?? node.label, state)}
+        </span>
+      );
+
+    case 'statistic': {
+      const val = interpolatePreviewText(p.statValue ?? '0', state);
+      const lbl = interpolatePreviewText(p.statLabel ?? node.label, state);
+      const delta = interpolatePreviewText(p.statDelta, state);
+      return (
+        <div
+          key={node.id}
+          className="shrink-0 px-2.5 py-2 border flex flex-col justify-center gap-0.5"
+          style={{
+            backgroundColor: 'var(--yuzu-bg)',
+            borderColor: 'var(--yuzu-hairline)',
+            borderRadius: 'var(--yuzu-control-radius)',
+            textAlign: node.style?.textAlign || 'left',
+          }}
+        >
+          {lbl && (
+            <div className="text-[10px] uppercase tracking-wider truncate" style={{ color: 'var(--yuzu-text-subtle)' }}>
+              {lbl}
+            </div>
+          )}
+          <div className="font-mono font-bold text-[19px] leading-tight tabular-nums truncate" style={{ color: 'var(--yuzu-text)' }}>
+            {val}
+          </div>
+          {delta && (
+            <div className="text-[10px] truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
+              {delta}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    case 'progress': {
+      const rawVal =
+        p.stateKey && typeof state[p.stateKey] === 'number'
+          ? (state[p.stateKey] as number)
+          : p.progressValue ?? 60;
+      const max = p.max && p.max > 0 ? p.max : 100;
+      const pct = Math.max(0, Math.min(100, Math.round((rawVal / max) * 100)));
+      return (
+        <div
+          key={node.id}
+          className="h-2 w-full overflow-hidden shrink-0"
+          style={{
+            backgroundColor: 'var(--yuzu-surface-alt)',
+            borderRadius: 'var(--yuzu-control-radius)',
+          }}
+        >
+          <div
+            className="h-full"
+            style={{ width: `${pct}%`, backgroundColor: 'var(--yuzu-accent)' }}
+          />
+        </div>
+      );
+    }
+
+    case 'button': {
+      const isAccent = p.tone === 'accent';
+      return (
+        <span
+          key={node.id}
+          className="inline-flex items-center justify-center px-2 py-1 text-[10.5px] font-semibold border overflow-hidden min-w-0 flex-1 shrink-0"
+          style={{
+            backgroundColor: isAccent ? 'var(--yuzu-accent)' : 'var(--yuzu-surface-alt)',
+            borderColor: isAccent ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+            color: isAccent ? '#111827' : 'var(--yuzu-text)',
+            borderRadius: 'var(--yuzu-control-radius)',
+          }}
+        >
+          <span className="truncate">{interpolatePreviewText(p.text ?? node.label, state)}</span>
+        </span>
+      );
+    }
+
+    case 'input':
+    case 'number-input':
+    case 'select': {
+      const stateVal = p.stateKey ? state[p.stateKey] : undefined;
+      const displayVal =
+        stateVal !== undefined && stateVal !== ''
+          ? String(stateVal)
+          : p.placeholder || node.label;
+      return (
+        <div
+          key={node.id}
+          className="shrink-0 px-2 py-1 border font-mono text-[11px] truncate"
+          style={{
+            backgroundColor: 'var(--yuzu-bg)',
+            borderColor: 'var(--yuzu-hairline)',
+            color: stateVal !== undefined && stateVal !== '' ? 'var(--yuzu-text)' : 'var(--yuzu-text-subtle)',
+            borderRadius: 'var(--yuzu-control-radius)',
+          }}
+        >
+          {displayVal}
+        </div>
+      );
+    }
+
+    case 'textarea': {
+      const stateVal = p.stateKey ? state[p.stateKey] : undefined;
+      const txt =
+        stateVal !== undefined && stateVal !== ''
+          ? String(stateVal)
+          : p.placeholder || node.label;
+      return (
+        <div
+          key={node.id}
+          className="shrink-0 px-2 py-1.5 border text-[10.5px] leading-tight line-clamp-2"
+          style={{
+            backgroundColor: 'var(--yuzu-bg)',
+            borderColor: 'var(--yuzu-hairline)',
+            color: 'var(--yuzu-text-muted)',
+            borderRadius: 'var(--yuzu-control-radius)',
+          }}
+        >
+          {txt}
+        </div>
+      );
+    }
+
+    case 'table': {
+      const headers = (p.headers || []).slice(0, 3);
+      const rows = (p.rows || []).slice(0, 4);
+      return (
+        <div
+          key={node.id}
+          className="shrink-0 border overflow-hidden text-[10.5px] font-mono"
+          style={{
+            borderColor: 'var(--yuzu-hairline)',
+            borderRadius: 'var(--yuzu-control-radius)',
+          }}
+        >
+          {headers.length > 0 && (
+            <div
+              className="grid gap-1.5 px-2 py-1 font-sans font-semibold border-b"
+              style={{
+                gridTemplateColumns: `repeat(${headers.length}, minmax(0, 1fr))`,
+                backgroundColor: 'var(--yuzu-surface-alt)',
+                borderColor: 'var(--yuzu-hairline)',
+                color: 'var(--yuzu-text-subtle)',
+              }}
+            >
+              {headers.map((h, i) => (
+                <span key={i} className="truncate">{h}</span>
+              ))}
+            </div>
+          )}
+          <div className="divide-y" style={{ borderColor: 'var(--yuzu-hairline)' }}>
+            {rows.map((r, ri) => (
+              <div
+                key={ri}
+                className="grid gap-1.5 px-2 py-1"
+                style={{
+                  gridTemplateColumns: `repeat(${Math.max(1, Math.min(3, r.length))}, minmax(0, 1fr))`,
+                  backgroundColor: 'var(--yuzu-bg)',
+                  borderColor: 'var(--yuzu-hairline)',
+                }}
+              >
+                {r.slice(0, 3).map((cell, ci) => (
+                  <span key={ci} className="truncate" style={{ color: ci === 0 ? 'var(--yuzu-text-muted)' : 'var(--yuzu-text)' }}>
+                    {interpolatePreviewText(cell, state)}
+                  </span>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    case 'list': {
+      const items = (p.items || []).slice(0, 4);
+      return (
+        <div key={node.id} className="shrink-0 space-y-1 text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+          {items.map((it, i) => (
+            <div key={i} className="flex items-center gap-1.5 truncate">
+              <span className="w-1.5 h-1.5 shrink-0" style={{ backgroundColor: 'var(--yuzu-accent)' }} />
+              <span className="truncate">{interpolatePreviewText(it, state)}</span>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    case 'chart': {
+      const vals = (p.chartValues && p.chartValues.length > 0 ? p.chartValues : [30, 55, 42, 80, 64]).slice(0, 6);
+      const maxVal = Math.max(1, ...vals);
+      return (
+        <div
+          key={node.id}
+          className="shrink-0 flex items-end gap-1.5 h-14 px-2 pt-2 pb-1 border"
+          style={{
+            backgroundColor: 'var(--yuzu-bg)',
+            borderColor: 'var(--yuzu-hairline)',
+            borderRadius: 'var(--yuzu-control-radius)',
+          }}
+        >
+          {vals.map((v, i) => (
+            <div
+              key={i}
+              className="flex-1"
+              style={{
+                height: `${Math.max(15, Math.round((v / maxVal) * 100))}%`,
+                backgroundColor: i === vals.length - 1 ? 'var(--yuzu-accent)' : 'var(--yuzu-accent-soft)',
+                borderTop: '1px solid var(--yuzu-accent)',
+              }}
+            />
+          ))}
+        </div>
+      );
+    }
+
+    case 'key-value': {
+      const pairs = (p.pairs || []).slice(0, 4);
+      return (
+        <div key={node.id} className="shrink-0 space-y-1 text-[11px]">
+          {pairs.map((pair, i) => (
+            <div key={i} className="flex items-center justify-between gap-2">
+              <span className="truncate" style={{ color: 'var(--yuzu-text-subtle)' }}>{pair.key}</span>
+              <span className="font-mono font-semibold truncate" style={{ color: 'var(--yuzu-text)' }}>
+                {interpolatePreviewText(pair.value, state)}
+              </span>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    case 'code-display':
+    case 'terminal':
+      return (
+        <div
+          key={node.id}
+          className="shrink-0 p-2 font-mono text-[10.5px] leading-tight line-clamp-4 border"
+          style={{
+            backgroundColor: node.type === 'terminal' ? 'var(--yuzu-terminal-bg)' : 'var(--yuzu-editor-bg)',
+            color: node.type === 'terminal' ? 'var(--yuzu-terminal-text)' : 'var(--yuzu-text-muted)',
+            borderColor: 'var(--yuzu-hairline)',
+            borderRadius: 'var(--yuzu-control-radius)',
+          }}
+        >
+          {p.codeContent || (p.terminalLines || []).join('\n') || '// Code output'}
+        </div>
+      );
+
+    case 'divider':
+      return <div key={node.id} className="h-px w-full shrink-0" style={{ backgroundColor: 'var(--yuzu-hairline)' }} />;
+
+    case 'container':
+    case 'vstack':
+    case 'stack':
+    case 'hstack':
+    case 'flex':
+    case 'grid':
+    case 'scroll-area': {
+      const isRow = node.type === 'hstack' || node.style?.direction === 'row';
+      const children = node.children || [];
+      if (children.length === 0) return null;
+      return (
+        <div
+          key={node.id}
+          className={`flex gap-1 ${isRow ? 'flex-row items-center' : 'flex-col'} ${
+            node.type === 'container' ? 'p-1.5 border' : ''
+          }`}
+          style={
+            node.type === 'container'
+              ? {
+                  backgroundColor: 'var(--yuzu-bg)',
+                  borderColor: 'var(--yuzu-hairline)',
+                  borderRadius: 'var(--yuzu-control-radius)',
+                }
+              : undefined
+          }
+        >
+          {renderExtensionPreviewNodeList(children, state, depth + 1)}
+        </div>
+      );
+    }
+
+    default:
+      return null;
+  }
+}
+
+function renderExtensionPreviewNodeList(
+  nodes: VisualNode[],
+  state: Record<string, unknown>,
+  depth = 0
+): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  let i = 0;
+  while (i < nodes.length) {
+    const node = nodes[i];
+    // Group consecutive buttons on one compact horizontal row like a real IDE toolbar/widget panel
+    if (node.type === 'button') {
+      const btnGroup: VisualNode[] = [];
+      while (i < nodes.length && nodes[i].type === 'button') {
+        btnGroup.push(nodes[i]);
+        i += 1;
+      }
+      out.push(
+        <div key={`btns-${btnGroup[0].id}`} className="flex items-center gap-1 shrink-0">
+          {btnGroup.slice(0, 3).map((b) => renderExtensionPreviewNode(b, state, depth))}
+        </div>
+      );
+      continue;
+    }
+    const rendered = renderExtensionPreviewNode(node, state, depth);
+    if (rendered) out.push(rendered);
+    i += 1;
+  }
+  return out;
+}
+
+interface ExtensionWidgetPanelReplicaProps {
+  title: string;
+  icon: string;
+  iconUrl?: string;
+  description?: string;
+  visualWidget?: VisualBuilderDocument;
+  height?: number;
+  interactiveDragPreview?: boolean;
+}
+
+export function ExtensionWidgetPanelReplica({
+  title,
+  icon,
+  iconUrl,
+  description,
+  visualWidget,
+  height = 136,
+  interactiveDragPreview = false,
+}: ExtensionWidgetPanelReplicaProps) {
+  const hasNodes = Boolean(visualWidget && visualWidget.nodes && visualWidget.nodes.length > 0);
+  const stateMap = visualWidget?.initialState || {};
+  const nodes = visualWidget?.nodes || [];
+
+  return (
+    <PanelChromeShell
+      title={title}
+      icon={icon}
+      iconUrl={iconUrl}
+      height={height}
+      interactiveDragPreview={interactiveDragPreview}
+    >
+      {hasNodes ? (
+        (() => {
+          const previewScale = height >= 150 ? 0.72 : 0.56;
+          const virtualSizePct = `${(100 / previewScale).toFixed(2)}%`;
+          return (
+            <div className="relative flex-1 min-h-0 overflow-hidden">
+              <div
+                className="p-2.5 flex flex-col gap-1.5"
+                style={{
+                  width: virtualSizePct,
+                  height: virtualSizePct,
+                  transform: `scale(${previewScale})`,
+                  transformOrigin: 'top left',
+                }}
+              >
+                {renderExtensionPreviewNodeList(nodes.slice(0, 7), stateMap)}
+              </div>
+            </div>
+          );
+        })()
+      ) : (
+        <div
+          className="flex-1 p-2.5 flex flex-col justify-between text-[8.5px]"
+          style={{ backgroundColor: 'var(--yuzu-bg)' }}
+        >
+          <div className="flex items-center gap-2">
+            <span
+              className="w-6 h-6 border flex items-center justify-center overflow-hidden shrink-0"
+              style={{
+                backgroundColor: 'var(--yuzu-accent-soft)',
+                borderColor: 'var(--yuzu-hairline)',
+                borderRadius: 'var(--yuzu-control-radius)',
+              }}
+            >
+              <ExtensionIcon name={icon} iconUrl={iconUrl} alt="" className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} />
+            </span>
+            <span className="font-semibold text-[9.5px] truncate" style={{ color: 'var(--yuzu-text)' }}>
+              {title}
+            </span>
+          </div>
+          <p className="line-clamp-3 leading-snug" style={{ color: 'var(--yuzu-text-muted)' }}>
+            {description || 'Sandboxed extension widget panel ready to place in your workspace.'}
+          </p>
+          <div
+            className="h-1 w-12"
+            style={{ backgroundColor: 'var(--yuzu-accent)', opacity: 0.7 }}
+          />
         </div>
       )}
     </PanelChromeShell>
