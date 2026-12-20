@@ -1551,7 +1551,7 @@ async function createServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data: blob:; media-src https: data: blob:; font-src data:;"
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src https: data: blob:; media-src https: data: blob:; font-src data: https://fonts.gstatic.com;"
     );
     res.send(`<!doctype html>
 <html lang="en">

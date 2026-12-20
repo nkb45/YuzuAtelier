@@ -54,6 +54,27 @@ export function ExtensionSandboxWidget({
   const entryFile = extension.files[extension.manifest.entry]?.content || '';
   const cssFile = extension.files['styles.css']?.content || '';
 
+  const resolvedTheme = useMemo<SandboxThemeSnapshot>(() => {
+    const readVar = (name: string): string | undefined => {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return undefined;
+      const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      return val || undefined;
+    };
+    return {
+      ...theme,
+      accentSoft: theme.accentSoft ?? readVar('--yuzu-accent-soft'),
+      textSubtle: theme.textSubtle ?? readVar('--yuzu-text-subtle'),
+      headerBg: theme.headerBg ?? readVar('--yuzu-header-bg'),
+      editorBg: theme.editorBg ?? readVar('--yuzu-editor-bg'),
+      terminalBg: theme.terminalBg ?? readVar('--yuzu-terminal-bg'),
+      terminalText: theme.terminalText ?? readVar('--yuzu-terminal-text'),
+      controlRadius: theme.controlRadius ?? readVar('--yuzu-control-radius'),
+      cardRadius: theme.cardRadius ?? readVar('--yuzu-card-radius'),
+      borderStrong: theme.borderStrong ?? readVar('--yuzu-border-strong'),
+      warning: theme.warning ?? readVar('--yuzu-warning'),
+    };
+  }, [theme]);
+
   const srcDoc = useMemo(
     () =>
       buildWidgetSandboxSrcdoc({
@@ -64,10 +85,10 @@ export function ExtensionSandboxWidget({
         entryJs: entryFile,
         customCss: cssFile,
         initialState,
-        theme,
+        theme: resolvedTheme,
         forcedBreakpoint,
       }),
-    [extension.id, extension.manifest, extension.visualWidget, entryFile, cssFile, initialState, theme, instanceToken, forcedBreakpoint]
+    [extension.id, extension.manifest, extension.visualWidget, entryFile, cssFile, initialState, resolvedTheme, instanceToken, forcedBreakpoint]
   );
 
   const srcDocRef = useRef(srcDoc);

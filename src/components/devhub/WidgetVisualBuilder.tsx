@@ -673,6 +673,9 @@ export function WidgetVisualBuilder({
             onSelectNodeIds={setSelectedNodeIds}
             clipboardNode={clipboardNode}
             onCopyNode={setClipboardNode}
+            bridge={bridge}
+            theme={theme}
+            reloadKey={reloadKey}
             onCommitVisualDoc={commitVisualDoc}
             onUpdateManifest={handleUpdateManifest}
             onCreateBehaviorForComponent={handleCreateBehaviorForComponent}

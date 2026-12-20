@@ -17,6 +17,18 @@ export interface SandboxThemeSnapshot {
   accentText: string;
   green: string;
   red: string;
+  accentSoft?: string;
+  textSubtle?: string;
+  headerBg?: string;
+  editorBg?: string;
+  terminalBg?: string;
+  terminalText?: string;
+  controlRadius?: string;
+  cardRadius?: string;
+  borderStrong?: string;
+  warning?: string;
+  fontSans?: string;
+  fontMono?: string;
 }
 
 export function buildWidgetSandboxSrcdoc(params: {
@@ -86,19 +98,32 @@ export function buildWidgetSandboxSrcdoc(params: {
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data: blob:; media-src https: data: blob:; font-src data:;" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src https: data: blob:; media-src https: data: blob:; font-src data: https://fonts.gstatic.com;" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
 <style>
 :root {
   --yuzu-bg: ${theme.background};
   --yuzu-surface: ${theme.surface};
   --yuzu-surface-alt: ${theme.surfaceAlt};
+  --yuzu-header-bg: ${theme.headerBg || theme.surfaceAlt};
   --yuzu-border: ${theme.border};
+  --yuzu-border-strong: ${theme.borderStrong || theme.border};
   --yuzu-text: ${theme.text};
   --yuzu-text-muted: ${theme.textMuted};
+  --yuzu-text-subtle: ${theme.textSubtle || theme.textMuted};
   --yuzu-accent: ${theme.accent};
+  --yuzu-accent-soft: ${theme.accentSoft || 'rgba(217, 119, 6, 0.14)'};
   --yuzu-accent-text: ${theme.accentText};
   --yuzu-green: ${theme.green};
   --yuzu-red: ${theme.red};
+  --yuzu-warning: ${theme.warning || theme.accent};
+  --yuzu-editor-bg: ${theme.editorBg || theme.surface};
+  --yuzu-terminal-bg: ${theme.terminalBg || '#141413'};
+  --yuzu-terminal-text: ${theme.terminalText || '#e7e5e4'};
+  --yuzu-control-radius: ${theme.controlRadius || '0px'};
+  --yuzu-card-radius: ${theme.cardRadius || '0px'};
+  --yuzu-font-sans: ${theme.fontSans || "'DM Sans', system-ui, -apple-system, sans-serif"};
+  --yuzu-font-mono: ${theme.fontMono || "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace"};
 }
 * { box-sizing: border-box; }
 html, body {
@@ -106,27 +131,30 @@ html, body {
   padding: 0;
   background: transparent;
   color: var(--yuzu-text);
-  font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+  font-family: var(--yuzu-font-sans);
   font-size: 12px;
   line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
 }
 body { padding: 10px; }
 .yuzu-stack, .yuzu-vstack { display: flex; flex-direction: column; gap: 8px; }
 .yuzu-hstack { display: flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
 .yuzu-flex { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .yuzu-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.yuzu-scroll-area { overflow: auto; max-height: 220px; border: 1px solid var(--yuzu-border); border-radius: 4px; padding: 8px; }
-.yuzu-overlay { position: relative; border: 1px solid var(--yuzu-border); border-radius: 4px; padding: 8px; }
+.yuzu-scroll-area { overflow: auto; max-height: 220px; border: 1px solid var(--yuzu-border); border-radius: var(--yuzu-control-radius); padding: 8px; }
+.yuzu-overlay { position: relative; border: 1px solid var(--yuzu-border); border-radius: var(--yuzu-control-radius); padding: 8px; }
 .yuzu-btn {
   padding: 6px 10px;
   border: 1px solid var(--yuzu-border);
-  border-radius: 4px;
+  border-radius: var(--yuzu-control-radius);
   background: var(--yuzu-surface-alt);
   color: var(--yuzu-text);
+  font-family: var(--yuzu-font-sans);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
+.yuzu-btn:hover { border-color: var(--yuzu-border-strong); }
 .yuzu-btn.accent {
   background: var(--yuzu-accent);
   border-color: var(--yuzu-accent);
@@ -136,26 +164,37 @@ body { padding: 10px; }
   width: 100%;
   padding: 6px 8px;
   border: 1px solid var(--yuzu-border);
-  border-radius: 4px;
-  background: var(--yuzu-surface);
+  border-radius: var(--yuzu-control-radius);
+  background: var(--yuzu-bg);
   color: var(--yuzu-text);
+  font-family: var(--yuzu-font-sans);
   font-size: 12px;
+  outline: none;
+}
+.yuzu-input:focus, .yuzu-textarea:focus, .yuzu-select:focus {
+  border-color: var(--yuzu-accent);
 }
 .yuzu-card {
   border: 1px solid var(--yuzu-border);
   background: var(--yuzu-surface-alt);
-  border-radius: 4px;
+  border-radius: var(--yuzu-control-radius);
   padding: 8px;
 }
 .yuzu-badge {
   display: inline-block;
   padding: 2px 6px;
   border: 1px solid var(--yuzu-border);
-  border-radius: 3px;
+  border-radius: var(--yuzu-control-radius);
+  background: var(--yuzu-surface-alt);
   font-size: 10px;
   font-weight: 600;
 }
 .yuzu-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.yuzu-table th {
+  background: var(--yuzu-surface-alt);
+  color: var(--yuzu-text-muted);
+  font-weight: 600;
+}
 .yuzu-table th, .yuzu-table td {
   border: 1px solid var(--yuzu-border);
   padding: 4px 6px;
@@ -166,7 +205,7 @@ body { padding: 10px; }
   height: 8px;
   background: var(--yuzu-surface-alt);
   border: 1px solid var(--yuzu-border);
-  border-radius: 2px;
+  border-radius: var(--yuzu-control-radius);
   overflow: hidden;
 }
 .yuzu-progress-fill {
@@ -201,18 +240,20 @@ body { padding: 10px; }
 }
 .yuzu-toggle-track.on .yuzu-toggle-knob { left: 16px; }
 .yuzu-code-block, .yuzu-terminal {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--yuzu-font-mono);
   font-size: 11px;
   padding: 8px;
-  border-radius: 4px;
+  border-radius: var(--yuzu-control-radius);
   border: 1px solid var(--yuzu-border);
-  background: var(--yuzu-surface);
+  background: var(--yuzu-editor-bg);
+  color: var(--yuzu-text);
   white-space: pre-wrap;
   overflow-x: auto;
+  margin: 0;
 }
 .yuzu-terminal {
-  background: #141413;
-  color: #e7e5e4;
+  background: var(--yuzu-terminal-bg);
+  color: var(--yuzu-terminal-text);
 }
 .yuzu-modal-backdrop {
   position: fixed;
@@ -226,8 +267,8 @@ body { padding: 10px; }
 }
 .yuzu-modal-box {
   background: var(--yuzu-surface);
-  border: 1px solid var(--yuzu-border);
-  border-radius: 6px;
+  border: 1px solid var(--yuzu-border-strong);
+  border-radius: var(--yuzu-card-radius);
   padding: 12px;
   width: 100%;
   max-width: 320px;

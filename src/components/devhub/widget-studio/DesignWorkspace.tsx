@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -11,13 +11,16 @@ import {
   EyeOff,
   FolderPlus,
   Grid,
+  GripHorizontal,
   Layers,
   Lock,
   Magnet,
   Maximize2,
   Minimize2,
   Plus,
+  RefreshCw,
   Search,
+  Settings2,
   Shield,
   Sparkles,
   Star,
@@ -25,16 +28,22 @@ import {
   Ungroup,
   Unlock,
   Workflow,
+  X,
   ZoomIn,
   ZoomOut,
+  ChevronUp,
 } from 'lucide-react';
 import { ALL_EXTENSION_PERMISSION_IDS, getPermissionDescriptor } from '../../../extensions/permissions';
+import type { ExtensionHostBridge } from '../../../extensions/runtimeHost';
+import type { SandboxThemeSnapshot } from '../../../extensions/sandboxFrame';
+import { ExtensionSandboxWidget } from '../../ExtensionSandboxWidget';
 import { ExtensionIcon, normalizeSafeIconUrl, SELECTABLE_ICONS } from '../../IconResolver';
 import type {
   BehaviorNode,
   DataBindingSpec,
   ExtensionDevProject,
   ExtensionPermissionId,
+  InstalledExtensionRecord,
   VisualBuilderDocument,
   VisualComponentGroup,
   VisualComponentType,
@@ -71,6 +80,9 @@ interface DesignWorkspaceProps {
   onSelectNodeIds: (ids: string[]) => void;
   clipboardNode: VisualNode | null;
   onCopyNode: (node: VisualNode) => void;
+  bridge?: ExtensionHostBridge;
+  theme?: SandboxThemeSnapshot;
+  reloadKey?: number;
   onCommitVisualDoc: (nextDoc: VisualBuilderDocument, recordUndo?: boolean) => void;
   onUpdateManifest: (updater: (m: ExtensionDevProject['manifest']) => ExtensionDevProject['manifest']) => void;
   onCreateBehaviorForComponent: (nodeId: string, triggerKind: 'onClick' | 'onInputChange') => void;
@@ -84,12 +96,46 @@ export function DesignWorkspace({
   onSelectNodeIds,
   clipboardNode,
   onCopyNode,
+  bridge,
+  theme,
+  reloadKey = 0,
   onCommitVisualDoc,
   onUpdateManifest,
   onCreateBehaviorForComponent,
   onNotice,
 }: DesignWorkspaceProps) {
   const normDoc = useMemo(() => normalizeVisualDocument(visualDoc), [visualDoc]);
+  const [livePreviewOpen, setLivePreviewOpen] = useState(true);
+  const [localReloadKey, setLocalReloadKey] = useState(0);
+
+  const livePreviewRecord: InstalledExtensionRecord = useMemo(
+    () => ({
+      id: project.manifest.id,
+      kind: 'widget',
+      manifest: project.manifest,
+      files: project.files,
+      visualWidget: normDoc,
+      enabled: true,
+      source: 'local-dev',
+      installedVersion: project.manifest.version,
+      installedAt: project.createdAt,
+      updatedAt: project.updatedAt,
+    }),
+    [project, normDoc]
+  );
+
+  const interpState = useCallback(
+    (raw?: string): string => {
+      if (!raw) return '';
+      const st = normDoc.initialState || {};
+      return raw.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_m, k: string) => {
+        const key = k.startsWith('state.') ? k.slice(6) : k;
+        const val = st[key];
+        return val === undefined || val === null ? '' : String(val);
+      });
+    },
+    [normDoc.initialState]
+  );
   const primaryId = selectedNodeIds[0] || null;
   const selectedNode = useMemo(
     () => (primaryId ? findVisualNode(normDoc.nodes, primaryId) : null),
@@ -326,7 +372,7 @@ export function DesignWorkspace({
             style={{ fontSize: node.style.fontSize || '13px', fontWeight: node.style.fontWeight || '600', textAlign: node.style.textAlign }}
             title="Double-click to edit text inline"
           >
-            {p.text || node.label}
+            {interpState(p.text || node.label)}
           </div>
         );
       case 'button':
@@ -343,7 +389,7 @@ export function DesignWorkspace({
               color: p.tone === 'accent' ? 'var(--yuzu-accent-text)' : 'var(--yuzu-text)',
             }}
           >
-            {p.text || node.label}
+            {interpState(p.text || node.label)}
           </div>
         );
       case 'badge':
@@ -355,11 +401,19 @@ export function DesignWorkspace({
             }}
             className="inline-block px-2 py-0.5 border text-[10px] font-semibold rounded-[var(--yuzu-control-radius)]"
             style={{
-              borderColor: p.tone === 'accent' ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
-              color: p.tone === 'accent' ? 'var(--yuzu-accent)' : 'var(--yuzu-text)',
+              backgroundColor: p.tone === 'green' ? 'var(--yuzu-green-soft)' : p.tone === 'red' ? 'var(--yuzu-red-soft)' : 'var(--yuzu-surface-alt)',
+              borderColor: p.tone === 'accent' ? 'var(--yuzu-accent)' : p.tone === 'green' ? 'var(--yuzu-green)' : p.tone === 'red' ? 'var(--yuzu-red)' : 'var(--yuzu-hairline)',
+              color: p.tone === 'accent' ? 'var(--yuzu-accent)' : p.tone === 'green' ? 'var(--yuzu-green)' : p.tone === 'red' ? 'var(--yuzu-red)' : 'var(--yuzu-text)',
             }}
           >
-            {p.text || node.label}
+            {interpState(p.text || node.label)}
+          </span>
+        );
+      case 'icon':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 border text-[11px] rounded-[var(--yuzu-control-radius)]" style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-surface-alt)' }}>
+            <ExtensionIcon name={p.iconName || 'Sparkles'} alt="" className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} />
+            <span>{p.iconName || 'Sparkles'}</span>
           </span>
         );
       case 'divider':
@@ -375,38 +429,216 @@ export function DesignWorkspace({
         );
       case 'input':
       case 'number-input':
-      case 'date-input':
+      case 'date-input': {
+        const stVal = p.stateKey ? normDoc.initialState?.[p.stateKey] : undefined;
+        const shown = stVal !== undefined && stVal !== ''
+          ? String(stVal)
+          : p.placeholder || (node.type === 'date-input' ? p.dateValue || 'YYYY-MM-DD' : node.type === 'number-input' ? String(p.defaultValue ?? 0) : 'Text input...');
         return (
           <div
             className="w-full px-2.5 py-1.5 border text-xs rounded-[var(--yuzu-control-radius)]"
-            style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}
+            style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: stVal !== undefined && stVal !== '' ? 'var(--yuzu-text)' : 'var(--yuzu-text-muted)' }}
           >
-            {p.placeholder || (node.type === 'date-input' ? p.dateValue || 'YYYY-MM-DD' : node.type === 'number-input' ? String(p.defaultValue ?? 0) : 'Text input...')}
+            {shown}
           </div>
         );
+      }
       case 'textarea':
         return (
           <div
             className="w-full px-2.5 py-2 border text-xs min-h-[48px] rounded-[var(--yuzu-control-radius)]"
             style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}
           >
-            {p.placeholder || 'Textarea...'}
+            {p.placeholder || String(p.defaultValue || 'Textarea...')}
+          </div>
+        );
+      case 'select':
+      case 'dropdown':
+        return (
+          <div
+            className="w-full px-2.5 py-1.5 border text-xs flex items-center justify-between rounded-[var(--yuzu-control-radius)]"
+            style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text)' }}
+          >
+            <span>{(p.options && p.options[0]) || 'Default option'}</span>
+            <ChevronDown className="w-3 h-3 opacity-60" aria-hidden="true" />
+          </div>
+        );
+      case 'checkbox':
+        return (
+          <div className="flex items-center gap-2 text-xs">
+            <span className="w-3.5 h-3.5 border inline-block rounded-[var(--yuzu-control-radius)]" style={{ borderColor: 'var(--yuzu-border-strong)', backgroundColor: p.defaultValue ? 'var(--yuzu-accent)' : 'var(--yuzu-bg)' }} />
+            <span>{interpState(p.text || node.label)}</span>
+          </div>
+        );
+      case 'toggle': {
+        const on = Boolean(p.stateKey ? normDoc.initialState?.[p.stateKey] : p.defaultValue);
+        return (
+          <div className="inline-flex items-center gap-2 text-xs">
+            <span className="w-7 h-4 rounded-full inline-flex items-center p-0.5" style={{ backgroundColor: on ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)', justifyContent: on ? 'flex-end' : 'flex-start' }}>
+              <span className="w-3 h-3 rounded-full bg-white block" />
+            </span>
+            <span>{interpState(p.text || node.label)}</span>
+          </div>
+        );
+      }
+      case 'radio':
+        return (
+          <div className="space-y-1 text-xs">
+            {(p.options || ['Option A', 'Option B']).slice(0, 4).map((opt, idx) => (
+              <div key={idx} className="flex items-center gap-2">
+                <span className="w-3 h-3 rounded-full border inline-block" style={{ borderColor: idx === 0 ? 'var(--yuzu-accent)' : 'var(--yuzu-border-strong)' }} />
+                <span>{opt}</span>
+              </div>
+            ))}
+          </div>
+        );
+      case 'slider':
+        return (
+          <div className="flex items-center gap-2 py-1">
+            <div className="flex-1 h-1.5 relative" style={{ backgroundColor: 'var(--yuzu-hairline)' }}>
+              <div className="h-full w-1/2" style={{ backgroundColor: 'var(--yuzu-accent)' }} />
+              <span className="w-3 h-3 rounded-full border-2 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-accent)' }} />
+            </div>
+            <span className="text-[10px] font-mono tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>
+              {String(p.defaultValue ?? 50)}
+            </span>
           </div>
         );
       case 'progress': {
-        const pct = Math.max(0, Math.min(100, Math.round(((p.progressValue ?? 50) / (p.max || 100)) * 100)));
+        const rawVal = p.stateKey && typeof normDoc.initialState?.[p.stateKey] === 'number'
+          ? Number(normDoc.initialState[p.stateKey])
+          : (p.progressValue ?? 50);
+        const pct = Math.max(0, Math.min(100, Math.round((rawVal / (p.max || 100)) * 100)));
         return (
-          <div className="w-full h-2 border overflow-hidden rounded-[2px]" style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-bg)' }}>
+          <div className="w-full h-2 border overflow-hidden rounded-[var(--yuzu-control-radius)]" style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-bg)' }}>
             <div className="h-full" style={{ width: `${pct}%`, backgroundColor: 'var(--yuzu-accent)' }} />
           </div>
         );
       }
       case 'statistic':
         return (
-          <div className="space-y-0.5">
-            <div className="text-[10px]" style={{ color: 'var(--yuzu-text-muted)' }}>{p.statLabel || node.label}</div>
-            <div className="font-display font-bold text-lg tabular-nums">{p.statValue || '0'}</div>
-            {p.statDelta && <div className="text-[10px]" style={{ color: 'var(--yuzu-green)' }}>{p.statDelta}</div>}
+          <div className="p-2 border space-y-0.5 rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)' }}>
+            <div className="text-[10px]" style={{ color: 'var(--yuzu-text-muted)' }}>{interpState(p.statLabel || node.label)}</div>
+            <div className="font-display font-bold text-lg tabular-nums">{interpState(p.statValue || '0')}</div>
+            {p.statDelta && <div className="text-[10px]" style={{ color: 'var(--yuzu-green)' }}>{interpState(p.statDelta)}</div>}
+          </div>
+        );
+      case 'key-value':
+        return (
+          <div className="p-2 border space-y-1 text-xs rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)' }}>
+            {(p.pairs || [{ key: 'Key', value: 'Value' }]).map((pair, idx) => (
+              <div key={idx} className="flex items-center justify-between gap-2">
+                <span style={{ color: 'var(--yuzu-text-muted)' }}>{pair.key}</span>
+                <span className="font-semibold font-mono">{interpState(pair.value)}</span>
+              </div>
+            ))}
+          </div>
+        );
+      case 'table': {
+        const headers = p.headers || ['Col 1', 'Col 2'];
+        const rows = p.rows || [['Item', 'Value']];
+        return (
+          <div className="border overflow-x-auto text-[11px] rounded-[var(--yuzu-control-radius)]" style={{ borderColor: 'var(--yuzu-hairline)' }}>
+            <table className="w-full border-collapse">
+              <thead>
+                <tr style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}>
+                  {headers.map((h, i) => (
+                    <th key={i} className="px-2 py-1 text-left font-semibold border-b" style={{ borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.slice(0, 5).map((row, ri) => (
+                  <tr key={ri} className="border-t" style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-bg)' }}>
+                    {row.map((cell, ci) => (
+                      <td key={ci} className="px-2 py-1 font-mono">{interpState(String(cell))}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      }
+      case 'list':
+        return (
+          <ul className="pl-4 list-disc space-y-0.5 text-xs">
+            {(p.items || ['First item', 'Second item']).slice(0, 5).map((it, idx) => (
+              <li key={idx}>{interpState(String(it))}</li>
+            ))}
+          </ul>
+        );
+      case 'tabs':
+        return (
+          <div className="flex flex-wrap gap-1 border-b pb-1.5" style={{ borderColor: 'var(--yuzu-hairline)' }}>
+            {(p.tabsList || ['Tab 1', 'Tab 2']).map((t, idx) => (
+              <span
+                key={idx}
+                className="px-2 py-0.5 text-[11px] font-medium border rounded-[var(--yuzu-control-radius)]"
+                style={{
+                  backgroundColor: idx === 0 ? 'var(--yuzu-accent)' : 'var(--yuzu-surface-alt)',
+                  borderColor: idx === 0 ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                  color: idx === 0 ? 'var(--yuzu-accent-text)' : 'var(--yuzu-text)',
+                }}
+              >
+                {t}
+              </span>
+            ))}
+          </div>
+        );
+      case 'accordion':
+        return (
+          <div className="space-y-1 text-xs">
+            {(p.accordionItems || [{ title: 'Section 1', body: 'Details...', open: true }]).slice(0, 3).map((sec, idx) => (
+              <div key={idx} className="border rounded-[var(--yuzu-control-radius)]" style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-surface-alt)' }}>
+                <div className="px-2 py-1 font-medium">{sec.open ? '▾ ' : '▸ '}{sec.title}</div>
+                {sec.open && <div className="px-2 pb-1.5 text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>{interpState(sec.body)}</div>}
+              </div>
+            ))}
+          </div>
+        );
+      case 'modal':
+        return (
+          <div className="inline-flex items-center px-3 py-1.5 border text-xs font-medium rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)' }}>
+            {p.text || 'Open Dialog'}
+          </div>
+        );
+      case 'code-display':
+        return (
+          <pre className="p-2 border font-mono text-[11px] overflow-x-auto m-0 rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-editor-bg)', borderColor: 'var(--yuzu-hairline)' }}>
+            {p.codeContent || '// Code snippet'}
+          </pre>
+        );
+      case 'terminal':
+        return (
+          <pre className="p-2 border font-mono text-[11px] overflow-x-auto m-0 rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-terminal-bg)', color: 'var(--yuzu-terminal-text)', borderColor: 'var(--yuzu-hairline)' }}>
+            {(p.terminalLines || ['$ ready']).map(interpState).join('\n')}
+          </pre>
+        );
+      case 'markdown':
+        return (
+          <div className="p-2 border text-xs whitespace-pre-wrap rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)' }}>
+            {interpState(p.markdownContent || 'Markdown content')}
+          </div>
+        );
+      case 'file-explorer':
+        return (
+          <div className="p-2 border font-mono text-[11px] space-y-0.5 rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)' }}>
+            {(p.explorerFiles || [{ name: 'main.cpp', kind: 'file', depth: 0 }]).map((f, idx) => (
+              <div key={idx} style={{ paddingLeft: `${(f.depth || 0) * 12}px` }}>
+                {f.kind === 'folder' ? '[dir] ' : ''}{f.name}
+              </div>
+            ))}
+          </div>
+        );
+      case 'image':
+        return p.src ? (
+          <img src={p.src} alt={p.alt || node.label} className="max-w-full max-h-32 object-contain border rounded-[var(--yuzu-control-radius)]" style={{ borderColor: 'var(--yuzu-hairline)' }} />
+        ) : (
+          <div className="p-3 border border-dashed text-[11px] text-center rounded-[var(--yuzu-control-radius)]" style={{ borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-muted)' }}>
+            Image ({p.alt || 'No source set'})
           </div>
         );
       case 'chart': {
@@ -427,7 +659,7 @@ export function DesignWorkspace({
       default:
         return (
           <div className="text-[11px] truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
-            {p.text || p.placeholder || p.codeContent?.slice(0, 40) || p.markdownContent?.slice(0, 40) || `${node.type} component`}
+            {interpState(p.text) || p.placeholder || p.codeContent?.slice(0, 40) || p.markdownContent?.slice(0, 40) || `${node.type} component`}
           </div>
         );
     }
@@ -1123,6 +1355,22 @@ export function DesignWorkspace({
                 <span>Paste</span>
               </button>
             )}
+            {bridge && theme && (
+              <button
+                type="button"
+                onClick={() => setLivePreviewOpen((v) => !v)}
+                title="Toggle live sandboxed IDE panel preview below the canvas"
+                className="px-2 py-0.5 border text-[10px] font-semibold flex items-center gap-1 cursor-pointer rounded-[var(--yuzu-control-radius)] whitespace-nowrap shrink-0"
+                style={{
+                  borderColor: livePreviewOpen ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                  backgroundColor: livePreviewOpen ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
+                  color: livePreviewOpen ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)',
+                }}
+              >
+                <Eye className="w-3 h-3" aria-hidden="true" />
+                <span>Live IDE Preview</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1325,6 +1573,99 @@ export function DesignWorkspace({
             );
           })()}
         </div>
+        {/* Live Sandboxed IDE Panel Preview Pane */}
+        {bridge && theme && livePreviewOpen && (
+          <div
+            className="border-t shrink-0 flex flex-col overflow-hidden"
+            style={{
+              height: 290,
+              backgroundColor: 'var(--yuzu-bg)',
+              borderColor: 'var(--yuzu-hairline)',
+              backgroundImage:
+                'radial-gradient(color-mix(in srgb, var(--yuzu-text) 11%, transparent) 1px, transparent 1px)',
+              backgroundSize: '14px 14px',
+            }}
+          >
+            <div
+              className="px-3 py-1 border-b flex items-center justify-between gap-2 shrink-0 text-[11px]"
+              style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Eye className="w-3 h-3 shrink-0" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                <span className="font-semibold truncate">Live IDE Sandbox Preview</span>
+                <span className="hidden sm:inline text-[10px] font-mono" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                  {project.manifest.widget?.defaultColSpan || 6}×{project.manifest.widget?.defaultRowSpan || 6} panel
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setLocalReloadKey((k) => k + 1)}
+                  title="Reload live sandbox preview"
+                  className="px-1.5 py-0.5 border text-[10px] flex items-center gap-1 cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                  style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                >
+                  <RefreshCw className="w-2.5 h-2.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                  <span>Reload</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLivePreviewOpen(false)}
+                  title="Hide live preview"
+                  className="p-0.5 cursor-pointer opacity-70 hover:opacity-100"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 p-3 flex justify-center overflow-auto">
+              <div
+                className="border overflow-hidden flex flex-col w-full max-w-[460px] h-full min-h-[200px]"
+                style={{
+                  backgroundColor: 'var(--yuzu-surface)',
+                  borderColor: 'var(--yuzu-border-strong)',
+                  borderRadius: 'var(--yuzu-card-radius)',
+                  boxShadow: 'var(--yuzu-shadow)',
+                }}
+              >
+                <div
+                  className="px-2.5 h-7 border-b flex items-center justify-between gap-2 shrink-0 select-none"
+                  style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <GripHorizontal className="w-3 h-3 shrink-0 opacity-45" style={{ color: 'var(--yuzu-text-muted)' }} aria-hidden="true" />
+                    <span className="w-3.5 h-3.5 shrink-0 overflow-hidden inline-flex items-center justify-center">
+                      <ExtensionIcon
+                        name={project.manifest.icon}
+                        iconUrl={project.manifest.iconUrl}
+                        alt=""
+                        className="w-3.5 h-3.5 shrink-0"
+                        style={{ color: 'var(--yuzu-accent)' }}
+                      />
+                    </span>
+                    <span className="text-[11px] font-semibold truncate">{project.manifest.displayName}</span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0 opacity-45" style={{ color: 'var(--yuzu-text-muted)' }} aria-hidden="true">
+                    <ChevronUp className="w-2.5 h-2.5" />
+                    <Maximize2 className="w-2.5 h-2.5" />
+                    <Settings2 className="w-2.5 h-2.5" />
+                    <X className="w-2.5 h-2.5" />
+                  </div>
+                </div>
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                  <ExtensionSandboxWidget
+                    extension={livePreviewRecord}
+                    grantedPermissions={project.manifest.permissions}
+                    bridge={bridge}
+                    theme={theme}
+                    reloadKey={reloadKey + localReloadKey}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* RIGHT: Context-Aware Property Inspector & Manifest */}
