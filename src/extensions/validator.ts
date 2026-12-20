@@ -124,7 +124,7 @@ export function validateExtensionManifest(manifest: Partial<ExtensionManifest> |
       code: 'MANIFEST_INCOMPATIBLE_HOST',
       severity: 'error',
       file: 'manifest.json',
-      message: `Extension targets YuzuAtelier ${manifest.yuzuVersion}, current host is ${YUZU_ATELIER_VERSION}.`,
+      message: `Extension targets YuzuCode ${manifest.yuzuVersion}, current host is ${YUZU_ATELIER_VERSION}.`,
     });
   }
 
@@ -291,29 +291,64 @@ export function validateExtensionProject(
     }
   }
 
+  // Check widget behavior nodes and data sources for undeclared permissions
+  if (project.manifest.kind === 'widget' && project.visualWidget) {
+    const behaviorPermMap: Partial<Record<string, ExtensionPermissionId>> = {
+      'action.apiRequest': 'network.request',
+      'action.emitEvent': 'widget.connect',
+      'event.onWidgetEvent': 'widget.connect',
+      'action.showNotification': 'notification.show',
+    };
+    for (const bn of project.visualWidget.behavior?.nodes || []) {
+      const req = behaviorPermMap[bn.kind];
+      if (req) {
+        detectedPermsSet.add(req);
+        if (!declaredPerms.has(req)) {
+          issues.push({
+            id: `behavior-perm-${bn.id}-${req}`,
+            code: 'PERM_UNDECLARED_BEHAVIOR',
+            severity: 'error',
+            file: 'visual-widget.json',
+            message: `Behavior node "${bn.title}" requires permission "${req}" in manifest.permissions.`,
+          });
+        }
+      }
+    }
+    for (const ds of project.visualWidget.dataSources || []) {
+      if (ds.kind === 'http') {
+        detectedPermsSet.add('network.request');
+        if (!declaredPerms.has('network.request')) {
+          issues.push({
+            id: `ds-perm-${ds.id}`,
+            code: 'PERM_UNDECLARED_DATASOURCE',
+            severity: 'error',
+            file: 'visual-widget.json',
+            message: `HTTP Data Source "${ds.name}" requires permission "network.request" in manifest.permissions.`,
+          });
+        }
+      }
+    }
+    if ((project.visualWidget.states || []).some((s) => s.persisted)) {
+      detectedPermsSet.add('storage.read');
+      detectedPermsSet.add('storage.write');
+    }
+  }
+
   // Also check workflow nodes for undeclared permissions
   if (project.manifest.kind === 'plugin' && project.pluginWorkflow) {
     const nodePermMap: Partial<Record<string, ExtensionPermissionId>> = {
       'api.get-editor-content': 'editor.read',
-      'api.insert-text': 'editor.write',
       'api.get-active-file': 'file.read',
       'api.get-project-info': 'file.read',
       'api.read-file': 'file.read',
       'api.write-file': 'file.write',
       'api.execute-code': 'execution.run',
-      'api.get-execution-result': 'execution.run',
-      'api.get-execution-status': 'execution.run',
       'api.show-notification': 'notification.show',
-      'api.open-panel': 'notification.show',
-      'api.send-widget-event': 'widget.connect',
-      'data.get-value': 'storage.read',
-      'data.set-value': 'storage.write',
       'network.http-request': 'network.request',
       'output.notification': 'notification.show',
       'output.widget-update': 'widget.connect',
     };
     for (const node of project.pluginWorkflow.nodes) {
-      if (node.enabled === false) continue;
       const req = nodePermMap[node.kind];
       if (req) {
         detectedPermsSet.add(req);
@@ -323,7 +358,7 @@ export function validateExtensionProject(
             code: 'PERM_UNDECLARED_NODE',
             severity: 'error',
             file: 'plugin-workflow.json',
-            message: `Workflow step "${node.title}" requires permission "${req}" in manifest.permissions.`,
+            message: `Workflow node "${node.title}" requires permission "${req}" in manifest.permissions.`,
           });
         }
       }

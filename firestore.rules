@@ -659,12 +659,90 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidExtensionInstall(data, extensionDocId, userId) {
+      return data.keys().hasAll(['userId', 'extensionId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'extensionId', 'createdAt'])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.extensionId is string && data.extensionId == extensionDocId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMarketplaceReview(data, reviewId) {
+      return data.keys().hasAll([
+          'id', 'targetKind', 'targetId', 'authorUid', 'authorName',
+          'rating', 'title', 'comment', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'targetKind', 'targetId', 'authorUid', 'authorName',
+          'authorHandle', 'authorPhotoUrl', 'rating', 'title', 'comment',
+          'targetVersion', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == reviewId && isValidId(data.id)
+        && data.targetKind in ['widget', 'plugin', 'theme', 'custom-widget']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 80
+        && data.authorUid is string && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 48
+        && (!('authorHandle' in data) || (data.authorHandle is string && data.authorHandle.size() <= 32))
+        && (!('authorPhotoUrl' in data) || isValidHttpsUrl(data.authorPhotoUrl, 500))
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.title is string && data.title.size() <= 100
+        && data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 1500
+        && (!('targetVersion' in data) || (data.targetVersion is string && data.targetVersion.size() <= 24))
+        && data.status in ['visible', 'hidden']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMarketplaceCollection(data, collectionId) {
+      return data.keys().hasAll([
+          'id', 'title', 'description', 'tagline', 'kind',
+          'itemRefs', 'status', 'sortOrder', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'description', 'tagline', 'kind',
+          'itemRefs', 'status', 'sortOrder', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == collectionId && isValidId(data.id) && data.id.size() >= 3
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.description is string && data.description.size() <= 300
+        && data.tagline is string && data.tagline.size() <= 60
+        && data.kind in ['mixed', 'widget', 'plugin', 'theme', 'custom-widget']
+        && data.itemRefs is list && data.itemRefs.size() >= 1 && data.itemRefs.size() <= 24
+        && data.status in ['published', 'draft']
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMarketplaceReport(data, reportId) {
+      return data.keys().hasAll([
+          'id', 'targetKind', 'targetId', 'targetTitle', 'reason',
+          'details', 'reporterUid', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'targetKind', 'targetId', 'targetTitle', 'reason',
+          'details', 'reporterUid', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == reportId && isValidId(data.id) && data.id.size() >= 3
+        && data.targetKind in ['widget', 'plugin', 'theme', 'custom-widget', 'review']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.targetTitle is string && data.targetTitle.size() >= 1 && data.targetTitle.size() <= 100
+        && data.reason in ['broken', 'security', 'spam', 'copyright', 'other']
+        && data.details is string && data.details.size() <= 600
+        && data.reporterUid is string && isValidId(data.reporterUid)
+        && data.status in ['open', 'reviewing', 'resolved', 'dismissed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /publishedExtensions/{extensionDocId} {
       allow get: if isValidId(extensionDocId) && resource != null && (
         existing().status == 'published' ||
-        (isVerifiedUser() && existing().authorUid == request.auth.uid)
+        (isVerifiedUser() && existing().authorUid == request.auth.uid) ||
+        isAdmin()
       );
-      allow list: if existing().status == 'published' || (isVerifiedUser() && existing().authorUid == request.auth.uid);
+      allow list: if existing().status == 'published' || (isVerifiedUser() && existing().authorUid == request.auth.uid) || isAdmin();
       allow create: if isVerifiedUser()
         && isValidId(extensionDocId)
         && isValidPublishedExtension(incoming(), extensionDocId)
@@ -682,13 +760,13 @@ service cloud.firestore {
         && incoming().extensionId == existing().extensionId
         && incoming().kind == existing().kind
         && incoming().authorUid == existing().authorUid
-        && incoming().featured == existing().featured
-        && incoming().installCount == existing().installCount
         && incoming().createdAt == existing().createdAt
         && (
           (
             existing().authorUid == request.auth.uid
             && incoming().likeCount == existing().likeCount
+            && incoming().installCount == existing().installCount
+            && incoming().featured == existing().featured
             && incoming().updatedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'id', 'extensionId', 'kind', 'name', 'displayName', 'description', 'longDescription',
@@ -699,8 +777,18 @@ service cloud.firestore {
           )
           ||
           (
+            isAdmin()
+            && incoming().likeCount == existing().likeCount
+            && incoming().installCount == existing().installCount
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['featured', 'status', 'updatedAt'])
+          )
+          ||
+          (
             existing().status == 'published'
             && incoming().status == 'published'
+            && incoming().featured == existing().featured
+            && incoming().installCount == existing().installCount
             && incoming().updatedAt == existing().updatedAt
             && incoming().likeCount == existing().likeCount + 1
             && incoming().diff(existing()).affectedKeys().hasOnly(['likeCount'])
@@ -711,6 +799,8 @@ service cloud.firestore {
           (
             existing().status == 'published'
             && incoming().status == 'published'
+            && incoming().featured == existing().featured
+            && incoming().installCount == existing().installCount
             && incoming().updatedAt == existing().updatedAt
             && incoming().likeCount == existing().likeCount - 1
             && incoming().likeCount >= 0
@@ -718,11 +808,23 @@ service cloud.firestore {
             && exists(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)/likes/$(request.auth.uid))
             && !existsAfter(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)/likes/$(request.auth.uid))
           )
+          ||
+          (
+            existing().status == 'published'
+            && incoming().status == 'published'
+            && incoming().featured == existing().featured
+            && incoming().likeCount == existing().likeCount
+            && incoming().updatedAt == existing().updatedAt
+            && incoming().installCount == existing().installCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['installCount'])
+            && !exists(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)/installs/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)/installs/$(request.auth.uid))
+          )
         );
       allow delete: if isVerifiedUser()
         && isValidId(extensionDocId)
         && resource != null
-        && existing().authorUid == request.auth.uid;
+        && (existing().authorUid == request.auth.uid || isAdmin());
 
       match /versions/{versionId} {
         allow get, list: if isValidId(extensionDocId)
@@ -762,6 +864,110 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)).data.likeCount
             == get(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)).data.likeCount - 1;
       }
+
+      match /installs/{userId} {
+        allow get: if isValidId(extensionDocId) && isValidId(userId) && isOwner(userId);
+        allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(extensionDocId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidExtensionInstall(incoming(), extensionDocId, userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/publishedExtensions/$(extensionDocId))
+          && getAfter(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)).data.installCount
+            == get(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)).data.installCount + 1;
+        allow update, delete: if false;
+      }
+    }
+
+    match /marketplaceReviews/{reviewId} {
+      allow get: if isValidId(reviewId) && resource != null && (
+        existing().status == 'visible' ||
+        (isVerifiedUser() && existing().authorUid == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().status == 'visible' || (isVerifiedUser() && existing().authorUid == request.auth.uid) || isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidMarketplaceReview(incoming(), reviewId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().status == 'visible'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidMarketplaceReview(incoming(), reviewId)
+        && incoming().id == existing().id
+        && incoming().targetKind == existing().targetKind
+        && incoming().targetId == existing().targetId
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().authorUid == request.auth.uid
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'authorName', 'authorHandle', 'authorPhotoUrl', 'rating',
+              'title', 'comment', 'targetVersion', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(reviewId) && resource != null && (
+        (isVerifiedUser() && existing().authorUid == request.auth.uid) ||
+        isAdmin()
+      );
+    }
+
+    match /marketplaceCollections/{collectionId} {
+      allow get: if isValidId(collectionId) && resource != null && (existing().status == 'published' || isAdmin());
+      allow list: if existing().status == 'published' || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(collectionId)
+        && isValidMarketplaceCollection(incoming(), collectionId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(collectionId)
+        && isValidMarketplaceCollection(incoming(), collectionId)
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(collectionId);
+    }
+
+    match /marketplaceReports/{reportId} {
+      allow get: if isValidId(reportId) && resource != null && (
+        isAdmin() ||
+        (isVerifiedUser() && existing().reporterUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && existing().reporterUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidMarketplaceReport(incoming(), reportId)
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && isValidMarketplaceReport(incoming(), reportId)
+        && incoming().id == existing().id
+        && incoming().targetKind == existing().targetKind
+        && incoming().targetId == existing().targetId
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(reportId);
     }
   }
 }

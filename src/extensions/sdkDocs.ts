@@ -1,4 +1,4 @@
-export const YUZU_SDK_DTS = `// YuzuAtelier Extension SDK v1.0.0 Type Definitions
+export const YUZU_SDK_DTS = `// YuzuCode Extension SDK v1.0.0 Type Definitions
 
 export type ExtensionPermission =
   | 'editor.read'
@@ -133,11 +133,11 @@ export const DEVELOPER_DOCS: DocArticle[] = [
   {
     id: 'getting-started',
     title: 'Getting Started',
-    summary: 'Overview of YuzuAtelier Extension Platform 1.0, project kinds, and workspace workflow.',
+    summary: 'Overview of YuzuCode Extension Platform, project kinds, and workspace workflow.',
     sections: [
       {
         heading: 'Three Extension Types',
-        body: 'YuzuAtelier supports Widgets (dockable panels inside the 24-column grid), Plugins (commands, automation workflows, linters, event hooks), and Themes (full design token palettes). Every extension shares a unified manifest, permission system, validator, and ZIP package format.',
+        body: 'YuzuCode supports Widgets (dockable panels inside the 24-column grid), Plugins (commands, automation workflows, linters, event hooks), and Themes (full design token palettes). Every extension shares a unified manifest, permission system, validator, and ZIP package format.',
       },
       {
         heading: 'Quick Creation Flow',
@@ -231,11 +231,11 @@ export const DEVELOPER_DOCS: DocArticle[] = [
   {
     id: 'visual-builder-guide',
     title: 'Visual Builder Guide',
-    summary: 'Using the 26-component Widget UI Builder, Plugin Node Workflow Canvas, and Direct-Click Theme Preview.',
+    summary: 'Using YuzuCode Widget Studio 3.0 (Design, Behavior, Data, Responsive, Preview, Code, Debugger), Plugin Node Workflow Canvas, and Theme Studio.',
     sections: [
       {
         heading: 'Widget, Plugin, and Theme Builders',
-        body: 'Drag components from the left library, adjust props/styles in the right Inspector, wire Plugin Trigger -> IDE API -> Logic -> Output nodes, or click live IDE preview surfaces in Theme Studio to jump directly to the corresponding color token.',
+        body: 'Drag from 42 UI components from the left library, adjust props/styles in the Inspector, wire 57 Behavior nodes with live step debugging, configure scoped data & pipelines, or click live IDE preview surfaces in Theme Studio to jump directly to the corresponding color token.',
       },
     ],
   },

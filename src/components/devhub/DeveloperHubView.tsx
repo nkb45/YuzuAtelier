@@ -11,6 +11,7 @@ import {
   Download,
   FileArchive,
   FolderGit2,
+  HelpCircle,
   LayoutDashboard,
   Package,
   Palette,
@@ -71,6 +72,10 @@ import {
 } from '../../services/extensionStoreService';
 import type { ThemeDefinition } from '../../types';
 import { AccountMenu, CloudSyncState } from '../AccountMenu';
+import {
+  DeveloperGuideTabId,
+  DeveloperStudioHelpModal,
+} from './DeveloperStudioHelpModal';
 import { PluginStudio } from './PluginStudio';
 import { ThemeStudioPanel } from './ThemeStudioPanel';
 import { WidgetVisualBuilder } from './WidgetVisualBuilder';
@@ -167,7 +172,23 @@ export function DeveloperHubView({
 
   // SDK interactive tester
   const [sdkTestResult, setSdkTestResult] = useState<string>('');
+  const [showVisualGuide, setShowVisualGuide] = useState(false);
+  const [visualGuideTab, setVisualGuideTab] = useState<DeveloperGuideTabId>('overview');
   const zipInputRef = useRef<HTMLInputElement | null>(null);
+
+  const openVisualGuideForSection = (overrideTab?: DeveloperGuideTabId) => {
+    const inferred: DeveloperGuideTabId =
+      overrideTab ||
+      (section === 'widget-studio'
+        ? 'widget'
+        : section === 'plugin-studio'
+        ? 'plugin'
+        : section === 'theme-studio'
+        ? 'theme'
+        : 'overview');
+    setVisualGuideTab(inferred);
+    setShowVisualGuide(true);
+  };
 
   const reloadAll = async () => {
     const [p, inst, v, l, s] = await Promise.all([
@@ -242,9 +263,20 @@ export function DeveloperHubView({
     setProjects((prev) => prev.map((p) => (p.id === next.id ? next : p)));
   };
 
-  const handleSaveProject = async (target: ExtensionDevProject) => {
+  const handleSaveProject = async (target: ExtensionDevProject, options?: { silent?: boolean }) => {
     await saveDevProject(target);
-    onNotice('ok', `Saved "${target.manifest.displayName}" to yuzucode_extensions_db.`);
+    if (!options?.silent) {
+      onNotice('ok', `Saved "${target.manifest.displayName}" to yuzucode_extensions_db.`);
+    }
+  };
+
+  const handleDeleteProjectById = async (projectId: string) => {
+    const target = projects.find((p) => p.id === projectId);
+    await deleteDevProject(projectId);
+    await reloadAll();
+    if (target) {
+      onNotice('ok', `Deleted draft "${target.manifest.displayName}".`);
+    }
   };
 
   const handleInstallLocal = async (target: ExtensionDevProject) => {
@@ -450,7 +482,7 @@ export function DeveloperHubView({
             <span>Back to IDE</span>
           </button>
 
-          <span className="font-display font-bold text-sm truncate">YuzuAtelier Developer Hub</span>
+          <span className="font-display font-bold text-sm truncate">YuzuCode Developer Hub</span>
           {activeProject && (
             <span className="hidden md:inline font-mono text-[11px] truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
               / {activeProject.manifest.displayName} ({activeProject.kind})
@@ -459,6 +491,21 @@ export function DeveloperHubView({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => openVisualGuideForSection()}
+            className="px-2.5 py-1 border font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] whitespace-nowrap shrink-0 rounded-[var(--yuzu-control-radius)]"
+            style={{
+              backgroundColor: 'var(--yuzu-surface)',
+              borderColor: 'var(--yuzu-accent)',
+              color: 'var(--yuzu-text)',
+            }}
+            title="Open visual how-to guide"
+          >
+            <HelpCircle className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+            <span>How-to Guide</span>
+          </button>
+
           <button
             type="button"
             onClick={onOpenMarketplace}
@@ -803,33 +850,48 @@ export function DeveloperHubView({
           {/* 3. WIDGET STUDIO */}
           {section === 'widget-studio' && (() => {
             const wp = studioProjectFor('widget');
+            const widgetProjects = projects.filter((p) => p.kind === 'widget');
             if (!wp) {
               return (
                 <div className="p-8 text-center space-y-3">
                   <div className="font-display font-semibold text-base">No Widget Project Selected</div>
-                  <p style={{ color: 'var(--yuzu-text-muted)' }}>Create a starter widget project to open Widget Studio.</p>
-                  <button
-                    type="button"
-                    onClick={() => void handleCreateFromTemplate('widget-visual-counter')}
-                    className="px-4 py-2 font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
-                    style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
-                  >
-                    Create Widget Project
-                  </button>
+                  <p style={{ color: 'var(--yuzu-text-muted)' }}>Create a blank or starter widget project to open YuzuCode Widget Studio 3.0.</p>
+                  <div className="flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCreateFromTemplate('widget-blank')}
+                      className="px-4 py-2 border font-semibold cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                      style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                    >
+                      New Blank Widget
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCreateFromTemplate('widget-visual-counter')}
+                      className="px-4 py-2 font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                      style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+                    >
+                      Create Starter Widget
+                    </button>
+                  </div>
                 </div>
               );
             }
             return (
               <WidgetVisualBuilder
                 project={wp}
+                allWidgetProjects={widgetProjects}
                 bridge={bridge}
                 theme={themeSnapshot}
                 hotReload={devSettings.hotReloadEnabled}
                 onChangeProject={handleProjectLocalChange}
                 onSaveProject={handleSaveProject}
                 onInstallLocal={handleInstallLocal}
-                onDuplicateProject={(p) => void handleDuplicateProject(p)}
-                onExportZip={handleExportZip}
+                onSelectProject={setActiveProjectId}
+                onCreateFromTemplate={handleCreateFromTemplate}
+                onDeleteProject={handleDeleteProjectById}
+                onOpenPublishing={() => setSection('publishing')}
+                onOpenVisualGuide={() => openVisualGuideForSection('widget')}
                 onNotice={onNotice}
               />
             );
@@ -861,8 +923,7 @@ export function DeveloperHubView({
                 onChangeProject={handleProjectLocalChange}
                 onSaveProject={handleSaveProject}
                 onInstallLocal={handleInstallLocal}
-                onDuplicateProject={(p) => void handleDuplicateProject(p)}
-                onExportZip={handleExportZip}
+                onOpenVisualGuide={() => openVisualGuideForSection('plugin')}
                 onNotice={onNotice}
               />
             );
@@ -894,6 +955,7 @@ export function DeveloperHubView({
                 onSaveProject={handleSaveProject}
                 onInstallLocal={handleInstallLocal}
                 onApplyThemeNow={onApplyThemeNow}
+                onOpenVisualGuide={() => openVisualGuideForSection('theme')}
                 onNotice={onNotice}
               />
             );
@@ -904,7 +966,7 @@ export function DeveloperHubView({
             <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-4 max-w-5xl">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h1 className="font-display font-bold text-xl">YuzuAtelier SDK &amp; Type Definitions</h1>
+                  <h1 className="font-display font-bold text-xl">YuzuCode SDK &amp; Type Definitions</h1>
                   <p style={{ color: 'var(--yuzu-text-muted)' }}>
                     Download yuzu-sdk.d.ts or test live host bridge calls directly.
                   </p>
@@ -1297,7 +1359,7 @@ export function DeveloperHubView({
               <div>
                 <h1 className="font-display font-bold text-xl">Publishing &amp; Release Management</h1>
                 <p style={{ color: 'var(--yuzu-text-muted)' }}>
-                  Validate, bump semantic versions, write changelogs, and publish directly to the YuzuAtelier Community Marketplace.
+                  Validate, bump semantic versions, write changelogs, and publish directly to the YuzuCode Community Marketplace.
                 </p>
               </div>
 
@@ -1539,6 +1601,21 @@ export function DeveloperHubView({
           )}
         </main>
       </div>
+
+      <DeveloperStudioHelpModal
+        open={showVisualGuide}
+        initialTab={visualGuideTab}
+        onClose={() => setShowVisualGuide(false)}
+        onStartFromGuide={(tab) => {
+          if (tab === 'plugin') {
+            void handleCreateFromTemplate('plugin-workflow-autorun');
+          } else if (tab === 'theme') {
+            void handleCreateFromTemplate('theme-studio-amber');
+          } else {
+            void handleCreateFromTemplate('widget-visual-counter');
+          }
+        }}
+      />
     </div>
   );
 }

@@ -6,7 +6,17 @@ import {
   ExtensionHostBridge,
 } from '../extensions/runtimeHost';
 import { buildWidgetSandboxSrcdoc, SandboxThemeSnapshot } from '../extensions/sandboxFrame';
-import type { ExtensionPermissionId, InstalledExtensionRecord } from '../extensions/types';
+import type { ExtensionPermissionId, InstalledExtensionRecord, WidgetBreakpointId } from '../extensions/types';
+
+export interface SandboxTelemetrySnapshot {
+  state: Record<string, unknown>;
+  variables: {
+    local: Record<string, unknown>;
+    widget: Record<string, unknown>;
+    global: Record<string, unknown>;
+  };
+  dataSources: Record<string, unknown>;
+}
 
 export interface ExtensionSandboxWidgetProps {
   extension: InstalledExtensionRecord;
@@ -16,7 +26,9 @@ export interface ExtensionSandboxWidgetProps {
   bridge: ExtensionHostBridge;
   theme: SandboxThemeSnapshot;
   reloadKey?: number;
+  forcedBreakpoint?: WidgetBreakpointId;
   onLog?: (level: 'info' | 'warn' | 'error', message: string, detail?: string) => void;
+  onStateTelemetry?: (snapshot: SandboxTelemetrySnapshot) => void;
 }
 
 export function ExtensionSandboxWidget({
@@ -27,7 +39,9 @@ export function ExtensionSandboxWidget({
   bridge,
   theme,
   reloadKey = 0,
+  forcedBreakpoint,
   onLog,
+  onStateTelemetry,
 }: ExtensionSandboxWidgetProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
@@ -51,8 +65,9 @@ export function ExtensionSandboxWidget({
         customCss: cssFile,
         initialState,
         theme,
+        forcedBreakpoint,
       }),
-    [extension.id, extension.manifest, extension.visualWidget, entryFile, cssFile, initialState, theme, instanceToken]
+    [extension.id, extension.manifest, extension.visualWidget, entryFile, cssFile, initialState, theme, instanceToken, forcedBreakpoint]
   );
 
   useEffect(() => {
@@ -64,6 +79,15 @@ export function ExtensionSandboxWidget({
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
       const msg = event.data as Record<string, unknown> | null;
       if (!msg || msg.__yuzuExt !== true || msg.instanceToken !== instanceToken) return;
+
+      if (msg.type === 'state-telemetry') {
+        onStateTelemetry?.({
+          state: (msg.state as Record<string, unknown>) || {},
+          variables: (msg.variables as SandboxTelemetrySnapshot['variables']) || { local: {}, widget: {}, global: {} },
+          dataSources: (msg.dataSources as Record<string, unknown>) || {},
+        });
+        return;
+      }
 
       if (msg.type === 'log') {
         const level = msg.level === 'error' || msg.level === 'warn' ? msg.level : 'info';
@@ -122,7 +146,7 @@ export function ExtensionSandboxWidget({
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [extension.id, instanceToken, widgetInstanceId, grantedPermissions, bridge, onLog]);
+  }, [extension.id, instanceToken, widgetInstanceId, grantedPermissions, bridge, onLog, onStateTelemetry]);
 
   useEffect(() => {
     const onIdeEvent = (e: Event) => {

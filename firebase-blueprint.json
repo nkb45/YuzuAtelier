@@ -497,6 +497,85 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "extensionId", "createdAt"]
+    },
+    "PublishedExtensionInstall": {
+      "title": "PublishedExtensionInstall",
+      "description": "Atomic per-user verified install marker paired with publishedExtensions installCount.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "extensionId": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "extensionId", "createdAt"]
+    },
+    "MarketplaceReview": {
+      "title": "MarketplaceReview",
+      "description": "Verified user review and 1-5 rating for a YuzuCode Marketplace widget, plugin, theme, or custom widget.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "targetKind": { "type": "string", "enum": ["widget", "plugin", "theme", "custom-widget"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "authorHandle": { "type": "string", "maxLength": 32 },
+        "authorPhotoUrl": { "type": "string", "format": "uri", "maxLength": 500 },
+        "rating": { "type": "integer" },
+        "title": { "type": "string", "maxLength": 100 },
+        "comment": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "targetVersion": { "type": "string", "maxLength": 24 },
+        "status": { "type": "string", "enum": ["visible", "hidden"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "targetKind", "targetId", "authorUid", "authorName",
+        "rating", "title", "comment", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "MarketplaceCollection": {
+      "title": "MarketplaceCollection",
+      "description": "Curated editorial collection referencing real Marketplace widgets, plugins, themes, or custom widgets.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "tagline": { "type": "string", "maxLength": 60 },
+        "kind": { "type": "string", "enum": ["mixed", "widget", "plugin", "theme", "custom-widget"] },
+        "itemRefs": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "sortOrder": { "type": "integer" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "title", "description", "tagline", "kind",
+        "itemRefs", "status", "sortOrder", "createdByUid", "createdAt", "updatedAt"
+      ]
+    },
+    "MarketplaceReport": {
+      "title": "MarketplaceReport",
+      "description": "Abuse or security report submitted by a verified user against a marketplace listing or review.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "targetKind": { "type": "string", "enum": ["widget", "plugin", "theme", "custom-widget", "review"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetTitle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "reason": { "type": "string", "enum": ["broken", "security", "spam", "copyright", "other"] },
+        "details": { "type": "string", "maxLength": 600 },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["open", "reviewing", "resolved", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "targetKind", "targetId", "targetTitle", "reason",
+        "details", "reporterUid", "status", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -526,7 +605,7 @@
     },
     "/publishedExtensions/{extensionId}": {
       "schema": { "$ref": "#/entities/PublishedExtension" },
-      "description": "Publicly browseable Widget, Plugin, and Theme extensions in YuzuAtelier Marketplace."
+      "description": "Publicly browseable Widget, Plugin, and Theme extensions in YuzuCode Marketplace."
     },
     "/publishedExtensions/{extensionId}/versions/{versionId}": {
       "schema": { "$ref": "#/entities/PublishedExtensionVersion" },
@@ -535,6 +614,22 @@
     "/publishedExtensions/{extensionId}/likes/{userId}": {
       "schema": { "$ref": "#/entities/PublishedExtensionLike" },
       "description": "Atomic per-user like documents for published extensions."
+    },
+    "/publishedExtensions/{extensionId}/installs/{userId}": {
+      "schema": { "$ref": "#/entities/PublishedExtensionInstall" },
+      "description": "Atomic per-user install markers paired with installCount on publishedExtensions."
+    },
+    "/marketplaceReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/MarketplaceReview" },
+      "description": "Publicly readable ratings and reviews created and managed by verified users."
+    },
+    "/marketplaceCollections/{collectionId}": {
+      "schema": { "$ref": "#/entities/MarketplaceCollection" },
+      "description": "Curated editorial Marketplace collections managed by verified admins."
+    },
+    "/marketplaceReports/{reportId}": {
+      "schema": { "$ref": "#/entities/MarketplaceReport" },
+      "description": "Private abuse/security reports submitted by verified users and triaged by admins."
     },
     "/aiAccessConfig/{configId}": {
       "schema": { "$ref": "#/entities/AiAccessConfig" },

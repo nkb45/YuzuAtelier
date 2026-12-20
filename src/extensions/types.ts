@@ -145,48 +145,57 @@ export interface ExtensionManifest {
 }
 
 /* ------------------------------------------------------------------ */
-/* Visual Widget Builder AST (33 Standard Components + Hybrid Mode)    */
+/* Visual Widget Builder AST (Widget Studio 3.0 + v1 Backward Compat) */
 /* ------------------------------------------------------------------ */
 
 export type VisualComponentType =
   // Basic
   | 'text'
-  | 'heading'
   | 'button'
   | 'icon'
+  | 'image'
   | 'divider'
+  | 'spacer'
   | 'badge'
   // Input
   | 'input'
   | 'textarea'
+  | 'number-input'
   | 'checkbox'
   | 'radio'
   | 'select'
   | 'slider'
+  | 'date-input'
   | 'toggle'
   // Layout
   | 'container'
-  | 'row'
-  | 'column'
+  | 'vstack'
+  | 'hstack'
+  | 'stack'
   | 'grid'
   | 'flex'
-  | 'stack'
+  | 'scroll-area'
+  | 'overlay'
   | 'tabs'
-  | 'card'
-  // Data
+  // Data Display
   | 'table'
+  | 'list'
   | 'chart'
   | 'progress'
-  | 'list'
-  | 'data-display'
+  | 'statistic'
+  | 'key-value'
   // Interactive
   | 'dropdown'
   | 'modal'
-  | 'popover'
   | 'tooltip'
+  | 'popover'
   | 'accordion'
-  // Media
-  | 'image'
+  | 'context-menu'
+  // Advanced & Media
+  | 'code-display'
+  | 'markdown'
+  | 'terminal'
+  | 'file-explorer'
   | 'video';
 
 export type VisualComponentGroup =
@@ -195,12 +204,19 @@ export type VisualComponentGroup =
   | 'Layout'
   | 'Data'
   | 'Interactive'
+  | 'Advanced'
   | 'Media';
 
+export type WidgetBreakpointId = 'desktop' | 'tablet' | 'mobile' | 'custom';
+
 export interface VisualNodeStyle {
+  display?: 'block' | 'flex' | 'grid' | 'inline-flex' | 'none';
   width?: string;
   height?: string;
+  minWidth?: string;
+  maxWidth?: string;
   minHeight?: string;
+  maxHeight?: string;
   padding?: string;
   margin?: string;
   gap?: string;
@@ -208,78 +224,66 @@ export interface VisualNodeStyle {
   color?: string;
   borderColor?: string;
   borderWidth?: string;
+  borderStyle?: 'solid' | 'dashed' | 'dotted' | 'none';
   borderRadius?: string;
-  fontFamily?: string;
   fontSize?: string;
   fontWeight?: string;
-  boxShadow?: 'none' | 'sm' | 'md' | 'lg' | string;
-  opacity?: string;
+  lineHeight?: string;
+  letterSpacing?: string;
+  textAlign?: 'left' | 'center' | 'right';
+  opacity?: number;
+  boxShadow?: string;
+  overflow?: 'visible' | 'hidden' | 'auto' | 'scroll';
   columns?: number;
+  rows?: number;
   direction?: 'row' | 'column';
+  wrap?: 'nowrap' | 'wrap';
   align?: 'start' | 'center' | 'end' | 'stretch';
   justify?: 'start' | 'center' | 'end' | 'between' | 'around';
-  flex?: string;
+  flexGrow?: number;
+  flexShrink?: number;
+  order?: number;
+  colSpan?: number;
+  rowSpan?: number;
+  zIndex?: number;
+  hidden?: boolean;
 }
 
-export type VisualClickActionType =
-  | 'none'
-  | 'notify'
-  | 'increment-state'
-  | 'save-data'
-  | 'update-widget'
-  | 'switch-tab'
-  | 'open-panel'
-  | 'update-component'
-  | 'run-code'
-  | 'insert-snippet'
-  | 'emit-port'
-  | 'open-modal'
-  | 'custom-handler';
+export interface VisualNodeResponsiveOverride extends Partial<VisualNodeStyle> {
+  imageSize?: string;
+}
 
-export type VisualDataSourceKind =
-  | 'none'
-  | 'state'
-  | 'editor-code'
-  | 'active-file'
-  | 'execution-result'
-  | 'theme-token'
-  | 'connection-port';
-
-export type VisualDataValueType = 'string' | 'number' | 'boolean' | 'object' | 'array' | 'any';
-
-export interface VisualDataBinding {
-  source: VisualDataSourceKind;
-  key: string;
-  expectedType?: VisualDataValueType;
-  format?: 'raw' | 'number' | 'percent' | 'uppercase' | 'lowercase' | 'json' | 'length';
-  updateMode?: 'live' | 'manual' | 'on-event';
+export interface DataBindingSpec {
+  sourceKind: 'variable' | 'state' | 'dataSource' | 'expression';
+  refName: string;
+  path?: string;
+  transformId?: string;
+  fallback?: string;
 }
 
 export interface VisualNodeEvents {
-  onClickAction?: VisualClickActionType;
+  onClickAction?:
+    | 'none'
+    | 'notify'
+    | 'increment-state'
+    | 'run-code'
+    | 'insert-snippet'
+    | 'emit-port'
+    | 'open-modal'
+    | 'custom-handler'
+    | 'behavior';
   actionParam?: string;
   customHandlerName?: string;
   onChangeStateKey?: string;
-  onChangeAction?: VisualClickActionType;
-  notificationKind?: 'ok' | 'warn' | 'err';
-  targetNodeId?: string;
-  targetStateKey?: string;
-  targetValue?: string;
-  storageKey?: string;
-  panelId?: string;
-  binding?: VisualDataBinding;
+  behaviorTriggers?: Partial<Record<'onClick' | 'onDoubleClick' | 'onHover' | 'onInputChange' | 'onValueChange', string>>;
 }
 
 export interface VisualNode {
   id: string;
   type: VisualComponentType;
   label: string;
-  hidden?: boolean;
-  disabled?: boolean;
   props: {
     text?: string;
-    label?: string;
-    value?: string | number | boolean;
     placeholder?: string;
     stateKey?: string;
     defaultValue?: string | number | boolean;
@@ -301,57 +305,292 @@ export interface VisualNode {
     tooltipText?: string;
     modalTitle?: string;
     modalBody?: string;
-    headingLevel?: 1 | 2 | 3 | 4;
-    accordionTitle?: string;
-    accordionBody?: string;
-    unit?: string;
-    caption?: string;
+    // Extended Studio 3.0 component props
+    statLabel?: string;
+    statValue?: string;
+    statDelta?: string;
+    pairs?: Array<{ key: string; value: string }>;
+    accordionItems?: Array<{ title: string; body: string; open?: boolean }>;
+    menuItems?: string[];
+    codeLanguage?: string;
+    codeContent?: string;
+    markdownContent?: string;
+    terminalLines?: string[];
+    explorerFiles?: Array<{ name: string; kind: 'file' | 'folder'; depth?: number }>;
+    spacerSize?: string;
+    dateValue?: string;
+    checked?: boolean;
+    open?: boolean;
   };
   style: VisualNodeStyle;
   events: VisualNodeEvents;
   children?: VisualNode[];
+  responsive?: Partial<Record<WidgetBreakpointId, VisualNodeResponsiveOverride>>;
+  bindings?: Record<string, DataBindingSpec>;
+  locked?: boolean;
+}
+
+export type WidgetVariableScope = 'local' | 'widget' | 'global';
+
+export type WidgetVariableType =
+  | 'string'
+  | 'number'
+  | 'integer'
+  | 'boolean'
+  | 'array'
+  | 'object'
+  | 'date'
+  | 'null'
+  | 'any';
+
+export interface WidgetVariableDef {
+  id: string;
+  name: string;
+  type: WidgetVariableType;
+  initialValue: unknown;
+  description?: string;
+  scope: WidgetVariableScope;
+  readOnly?: boolean;
+  globalAccess?: {
+    readable: boolean;
+    writable: boolean;
+    allowedWidgetIds?: string[];
+  };
+}
+
+export interface WidgetStateDef {
+  id: string;
+  key: string;
+  type: WidgetVariableType;
+  initialValue: unknown;
+  persisted?: boolean;
+  emitChangeEvent?: boolean;
+  description?: string;
+}
+
+export type DataTransformOp =
+  | 'get-property'
+  | 'filter'
+  | 'sort'
+  | 'map'
+  | 'array-slice'
+  | 'array-length'
+  | 'cast-string'
+  | 'cast-number'
+  | 'cast-boolean'
+  | 'json-parse'
+  | 'json-stringify'
+  | 'join';
+
+export interface DataTransformStep {
+  id: string;
+  op: DataTransformOp;
+  enabled?: boolean;
+  config: Record<string, unknown>;
+}
+
+export interface WidgetDataSourceDef {
+  id: string;
+  name: string;
+  kind: 'internal' | 'inter-widget' | 'plugin' | 'http' | 'json' | 'user-input';
+  autoLoad?: boolean;
+  description?: string;
+  config: {
+    url?: string;
+    method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+    headers?: Record<string, string>;
+    params?: Record<string, string>;
+    body?: string;
+    responseMapping?: string;
+    fallbackValue?: unknown;
+    jsonText?: string;
+    sourceWidgetId?: string;
+    sourcePortId?: string;
+    pluginCommandId?: string;
+    internalKey?: string;
+    inputPrompt?: string;
+  };
+  transforms?: DataTransformStep[];
+}
+
+export type BehaviorPortType =
+  | 'flow'
+  | 'any'
+  | 'string'
+  | 'number'
+  | 'boolean'
+  | 'array'
+  | 'object'
+  | 'event';
+
+export type BehaviorNodeCategory = 'event' | 'action' | 'logic' | 'data' | 'math' | 'flow';
+
+export type BehaviorNodeKind =
+  // Events
+  | 'event.onLoad'
+  | 'event.onUnload'
+  | 'event.onClick'
+  | 'event.onDoubleClick'
+  | 'event.onHover'
+  | 'event.onInputChange'
+  | 'event.onValueChange'
+  | 'event.onTimer'
+  | 'event.onWidgetEvent'
+  // Actions
+  | 'action.show'
+  | 'action.hide'
+  | 'action.toggleVisibility'
+  | 'action.updateText'
+  | 'action.updateValue'
+  | 'action.changeStyle'
+  | 'action.navigate'
+  | 'action.showNotification'
+  | 'action.openModal'
+  | 'action.closeModal'
+  | 'action.apiRequest'
+  | 'action.emitEvent'
+  // Logic
+  | 'logic.if'
+  | 'logic.branch'
+  | 'logic.switch'
+  | 'logic.compare'
+  | 'logic.and'
+  | 'logic.or'
+  | 'logic.not'
+  | 'logic.isEmpty'
+  | 'logic.isNull'
+  // Data
+  | 'data.getVariable'
+  | 'data.setVariable'
+  | 'data.getState'
+  | 'data.setState'
+  | 'data.createObject'
+  | 'data.getProperty'
+  | 'data.setProperty'
+  | 'data.arrayGet'
+  | 'data.arraySet'
+  | 'data.arrayFilter'
+  | 'data.arrayMap'
+  | 'data.transform'
+  // Math
+  | 'math.add'
+  | 'math.subtract'
+  | 'math.multiply'
+  | 'math.divide'
+  | 'math.modulo'
+  | 'math.random'
+  | 'math.round'
+  | 'math.min'
+  | 'math.max'
+  // Flow
+  | 'flow.sequence'
+  | 'flow.forEach'
+  | 'flow.while'
+  | 'flow.delay'
+  | 'flow.break'
+  | 'flow.return';
+
+export interface BehaviorNode {
+  id: string;
+  category: BehaviorNodeCategory;
+  kind: BehaviorNodeKind;
+  title: string;
+  x: number;
+  y: number;
+  groupId?: string;
+  breakpoint?: boolean;
+  config: Record<string, unknown>;
+}
+
+export interface BehaviorEdge {
+  id: string;
+  sourceNodeId: string;
+  sourcePort: string;
+  targetNodeId: string;
+  targetPort: string;
+  autoConvert?: boolean;
+}
+
+export interface BehaviorGroup {
+  id: string;
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color?: string;
+}
+
+export interface BehaviorAnnotation {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  width?: number;
+}
+
+export interface WidgetBehaviorGraph {
+  nodes: BehaviorNode[];
+  edges: BehaviorEdge[];
+  groups: BehaviorGroup[];
+  annotations: BehaviorAnnotation[];
+}
+
+export interface WidgetResponsiveConfig {
+  activeBreakpoint?: WidgetBreakpointId;
+  customWidthPx?: number;
+  tabletMaxPx?: number;
+  mobileMaxPx?: number;
+  rootOverrides?: Partial<
+    Record<
+      WidgetBreakpointId,
+      {
+        layout?: VisualBuilderDocument['rootLayout'];
+        columns?: number;
+        gap?: string;
+        padding?: string;
+      }
+    >
+  >;
 }
 
 export interface VisualBuilderDocument {
-  version: 1;
-  schemaVersion?: number;
+  version: 1 | 2 | 3;
   mode: 'visual' | 'code' | 'hybrid';
-  rootLayout: 'stack' | 'grid' | 'flex';
+  rootLayout: 'stack' | 'vstack' | 'hstack' | 'grid' | 'flex';
   nodes: VisualNode[];
   codeOnlyBody: string;
   initialState: Record<string, unknown>;
+  rootStyle?: VisualNodeStyle;
+  variables?: WidgetVariableDef[];
+  states?: WidgetStateDef[];
+  dataSources?: WidgetDataSourceDef[];
+  behavior?: WidgetBehaviorGraph;
+  responsiveConfig?: WidgetResponsiveConfig;
 }
 
 /* ------------------------------------------------------------------ */
-/* Plugin Visual Workflow Builder AST (Node Graph + Step Workflow)    */
+/* Plugin Visual Workflow Builder AST (Node Graph)                    */
 /* ------------------------------------------------------------------ */
 
 export type PluginNodeCategory = 'trigger' | 'ide-api' | 'logic' | 'data' | 'network' | 'output';
 
 export type PluginFlowNodeKind =
   // Trigger
-  | 'trigger.startup'
   | 'trigger.button-click'
   | 'trigger.editor-changed'
   | 'trigger.file-opened'
-  | 'trigger.file-saved'
   | 'trigger.code-executed'
-  | 'trigger.execution-completed'
   | 'trigger.widget-event'
   | 'trigger.manual'
   // IDE API
   | 'api.get-editor-content'
-  | 'api.insert-text'
   | 'api.get-active-file'
   | 'api.get-project-info'
   | 'api.execute-code'
-  | 'api.get-execution-result'
-  | 'api.get-execution-status'
   | 'api.read-file'
   | 'api.write-file'
   | 'api.show-notification'
-  | 'api.open-panel'
-  | 'api.send-widget-event'
   // Logic
   | 'logic.condition'
   | 'logic.if-else'
@@ -364,8 +603,6 @@ export type PluginFlowNodeKind =
   | 'data.boolean'
   | 'data.object'
   | 'data.array'
-  | 'data.get-value'
-  | 'data.set-value'
   | 'data.transform'
   // Network
   | 'network.http-request'
@@ -374,23 +611,6 @@ export type PluginFlowNodeKind =
   | 'output.result-display'
   | 'output.widget-update';
 
-export type ConditionOperator =
-  | 'equals'
-  | 'not-equals'
-  | 'greater-than'
-  | 'less-than'
-  | 'contains'
-  | 'is-empty'
-  | 'non-empty'
-  | 'regex';
-
-export interface ConditionRule {
-  id: string;
-  field: string;
-  operator: ConditionOperator;
-  value: string;
-}
-
 export interface PluginFlowNode {
   id: string;
   category: PluginNodeCategory;
@@ -398,8 +618,6 @@ export interface PluginFlowNode {
   title: string;
   x: number;
   y: number;
-  enabled?: boolean;
-  description?: string;
   config: Record<string, unknown>;
 }
 
@@ -411,27 +629,11 @@ export interface PluginFlowEdge {
   targetPort: string;
 }
 
-export interface PluginWorkflowStep {
-  id: string;
-  category: PluginNodeCategory;
-  kind: PluginFlowNodeKind;
-  title: string;
-  description?: string;
-  enabled: boolean;
-  config: Record<string, unknown>;
-  /** Nested steps for condition/if-else blocks */
-  trueBranch?: PluginWorkflowStep[];
-  falseBranch?: PluginWorkflowStep[];
-}
-
 export interface PluginWorkflowDocument {
   version: 1;
-  schemaVersion?: number;
   mode: 'visual' | 'code' | 'hybrid';
   nodes: PluginFlowNode[];
   edges: PluginFlowEdge[];
-  /** Optional step-based no-code workflow representation synced with nodes/edges */
-  steps?: PluginWorkflowStep[];
   codeOnlyBody: string;
 }
 

@@ -1,0 +1,745 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  GitCompare,
+  Heart,
+  Monitor,
+  Palette,
+  RefreshCw,
+  ShieldCheck,
+  Smartphone,
+  Star,
+  Tablet,
+} from 'lucide-react';
+import type { ExtensionHostBridge } from '../../extensions/runtimeHost';
+import type {
+  ExtensionPermissionId,
+  InstalledExtensionRecord,
+  WidgetBreakpointId,
+} from '../../extensions/types';
+import type { ThemeColors, ThemeDefinition } from '../../types';
+import { isAdminHandle } from '../../utils/publicProfileUtils';
+import { ExtensionSandboxWidget } from '../ExtensionSandboxWidget';
+import { IconResolver } from '../IconResolver';
+import type { MarketplaceItem, MarketplaceItemKind } from './marketplaceModel';
+
+export function formatKindLabel(kind: MarketplaceItemKind): string {
+  switch (kind) {
+    case 'widget':
+      return 'Widget';
+    case 'plugin':
+      return 'Plugin';
+    case 'theme':
+      return 'Theme';
+    case 'custom-widget':
+      return 'Custom Widget';
+  }
+}
+
+export function formatTrustLabel(item: MarketplaceItem): string {
+  switch (item.trustTier) {
+    case 'official':
+      return 'Official';
+    case 'verified-admin':
+      return 'Admin Creator';
+    case 'validated':
+      return 'Validated';
+    default:
+      return 'Community';
+  }
+}
+
+export function AuthorInline({
+  author,
+  authorUid,
+  authorHandle,
+  authorPhotoUrl,
+  onOpenCreatorProfile,
+  onStopPropagation,
+}: {
+  author: string;
+  authorUid?: string;
+  authorHandle?: string;
+  authorPhotoUrl?: string;
+  onOpenCreatorProfile?: (uidOrHandle: string, fallbackName?: string) => void;
+  onStopPropagation?: boolean;
+}) {
+  const target = authorHandle || authorUid;
+  const isOfficialAdmin = isAdminHandle(authorHandle);
+
+  if (target && onOpenCreatorProfile) {
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          if (onStopPropagation) e.stopPropagation();
+          onOpenCreatorProfile(target, author);
+        }}
+        className="inline-flex items-center gap-1.5 text-left hover:underline transition-opacity min-w-0 focus-visible:outline-none focus-visible:ring-1"
+        style={{ color: 'var(--yuzu-text-muted)' }}
+        title={`View creator profile for ${author}`}
+      >
+        {authorPhotoUrl ? (
+          <img
+            src={authorPhotoUrl}
+            alt=""
+            className="w-4 h-4 object-cover shrink-0 border"
+            style={{ borderColor: 'var(--yuzu-hairline)', borderRadius: 'var(--yuzu-control-radius)' }}
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <span
+            className="w-4 h-4 flex items-center justify-center text-[9px] font-bold shrink-0 border"
+            style={{
+              backgroundColor: 'var(--yuzu-surface-alt)',
+              borderColor: 'var(--yuzu-hairline)',
+              color: 'var(--yuzu-text)',
+              borderRadius: 'var(--yuzu-control-radius)',
+            }}
+          >
+            {(author || 'C')[0]?.toUpperCase()}
+          </span>
+        )}
+        <span className="truncate font-medium" style={{ color: 'var(--yuzu-text)' }}>
+          {author}
+        </span>
+        {authorHandle && (
+          <span className="truncate text-[10px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
+            @{authorHandle}
+          </span>
+        )}
+        {isOfficialAdmin && (
+          <span title="Admin Creator" className="inline-flex shrink-0">
+            <ShieldCheck
+              className="w-3 h-3"
+              style={{ color: 'var(--yuzu-accent-text)' }}
+            />
+          </span>
+        )}
+      </button>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5 truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
+      <span className="truncate">{author}</span>
+    </span>
+  );
+}
+
+export function StarRatingInline({
+  averageRating,
+  reviewCount,
+  compact = false,
+}: {
+  averageRating: number;
+  reviewCount: number;
+  compact?: boolean;
+}) {
+  if (reviewCount <= 0) {
+    return (
+      <span className="text-[11px] tabular-nums" style={{ color: 'var(--yuzu-text-subtle)' }}>
+        {compact ? 'No reviews' : 'No reviews yet'}
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] tabular-nums">
+      <Star
+        className="w-3 h-3 shrink-0"
+        style={{ color: 'var(--yuzu-accent)', fill: 'var(--yuzu-accent)' }}
+      />
+      <span className="font-semibold" style={{ color: 'var(--yuzu-text)' }}>
+        {averageRating.toFixed(1)}
+      </span>
+      <span style={{ color: 'var(--yuzu-text-subtle)' }}>({reviewCount})</span>
+    </span>
+  );
+}
+
+export function MiniIdePreview({
+  colors,
+  height = 'h-24',
+}: {
+  colors: ThemeColors;
+  height?: string;
+}) {
+  return (
+    <div
+      className={`w-full ${height} border overflow-hidden flex flex-col select-none`}
+      style={{
+        backgroundColor: colors.background,
+        borderColor: colors.border,
+        borderRadius: 'var(--yuzu-control-radius)',
+      }}
+      aria-hidden="true"
+    >
+      <div
+        className="h-3.5 px-2 flex items-center justify-between border-b shrink-0"
+        style={{ backgroundColor: colors.headerBg, borderColor: colors.border }}
+      >
+        <div className="flex items-center gap-1">
+          <span className="w-1.5 h-1.5" style={{ backgroundColor: colors.accent }} />
+          <span className="w-8 h-1.5" style={{ backgroundColor: colors.textMuted, opacity: 0.45 }} />
+        </div>
+        <div className="flex items-center gap-1">
+          <span className="w-4 h-1.5" style={{ backgroundColor: colors.accent }} />
+        </div>
+      </div>
+      <div className="flex-1 min-h-0 flex">
+        <div
+          className="w-7 border-r p-1 flex flex-col gap-1 shrink-0"
+          style={{ backgroundColor: colors.sidebarBg, borderColor: colors.border }}
+        >
+          <span className="w-full h-1" style={{ backgroundColor: colors.accent, opacity: 0.8 }} />
+          <span className="w-4/5 h-1" style={{ backgroundColor: colors.textSubtle, opacity: 0.45 }} />
+          <span className="w-3/5 h-1" style={{ backgroundColor: colors.textSubtle, opacity: 0.4 }} />
+        </div>
+        <div
+          className="flex-1 p-1.5 flex flex-col justify-between min-w-0"
+          style={{ backgroundColor: colors.editorBg }}
+        >
+          <div className="space-y-1 font-mono text-[8px] leading-none overflow-hidden">
+            <div className="flex gap-1">
+              <span style={{ color: colors.syntaxKeyword }}>#include</span>
+              <span style={{ color: colors.syntaxString }}>&lt;iostream&gt;</span>
+            </div>
+            <div className="flex gap-1">
+              <span style={{ color: colors.syntaxKeyword }}>int</span>
+              <span style={{ color: colors.syntaxFunction }}>main</span>
+              <span style={{ color: colors.text }}>() &#123;</span>
+            </div>
+            <div className="flex gap-1 pl-2">
+              <span style={{ color: colors.syntaxVariable }}>ans</span>
+              <span style={{ color: colors.text }}>=</span>
+              <span style={{ color: colors.green }}>42</span>
+              <span style={{ color: colors.text }}>;</span>
+            </div>
+          </div>
+          <div
+            className="h-2.5 px-1.5 flex items-center justify-between border-t"
+            style={{ backgroundColor: colors.terminalBg, borderColor: colors.border }}
+          >
+            <span className="text-[7px] font-mono" style={{ color: colors.terminalText }}>
+              AC 0.01s
+            </span>
+            <span className="w-1.5 h-1.5" style={{ backgroundColor: colors.green }} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function CodePreviewBlock({ colors }: { colors: ThemeColors }) {
+  return (
+    <div
+      className="border p-3 font-mono text-[11px] leading-relaxed space-y-0.5 overflow-x-auto"
+      style={{
+        backgroundColor: colors.editorBg,
+        borderColor: colors.border,
+        color: colors.text,
+        borderRadius: 'var(--yuzu-control-radius)',
+      }}
+    >
+      <div>
+        <span style={{ color: colors.syntaxComment }}>// YuzuCode C++ Theme Preview</span>
+      </div>
+      <div>
+        <span style={{ color: colors.syntaxKeyword }}>#include</span>{' '}
+        <span style={{ color: colors.syntaxString }}>&lt;bits/stdc++.h&gt;</span>
+      </div>
+      <div>
+        <span style={{ color: colors.syntaxKeyword }}>int</span>{' '}
+        <span style={{ color: colors.syntaxFunction }}>solve</span>
+        <span>(</span>
+        <span style={{ color: colors.syntaxKeyword }}>int</span>{' '}
+        <span style={{ color: colors.syntaxVariable }}>n</span>
+        <span>) &#123;</span>
+      </div>
+      <div className="pl-4">
+        <span style={{ color: colors.syntaxKeyword }}>return</span>{' '}
+        <span style={{ color: colors.syntaxVariable }}>n</span> *{' '}
+        <span style={{ color: colors.green }}>2</span>;
+      </div>
+      <div>&#125;</div>
+    </div>
+  );
+}
+
+/**
+ * Isolated preview bridge for Store detail screens.
+ * Never mutates user project files or triggers live workspace execution.
+ */
+export function createPreviewSandboxBridge(
+  themeDef: ThemeDefinition,
+  onPreviewNotice?: (kind: 'ok' | 'err' | 'warn', message: string) => void
+): ExtensionHostBridge {
+  const sampleCpp = `#include <iostream>\n#include <vector>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    vector<int> a = {1, 2, 3, 5, 8};\n    cout << a.size() << "\\n";\n    return 0;\n}\n`;
+  let previewState: Record<string, unknown> = {};
+
+  return {
+    getCode: () => sampleCpp,
+    setCode: () => {
+      onPreviewNotice?.('warn', 'Sandbox preview is read-only. Install to edit workspace code.');
+    },
+    getSelection: () => ({ from: 0, to: 0, text: '' }),
+    insertText: () => {
+      onPreviewNotice?.('warn', 'Sandbox preview is read-only. Install to insert snippets.');
+    },
+    listFiles: () => [
+      { id: 'preview_main', name: 'main.cpp', updatedAt: Date.now() },
+      { id: 'preview_notes', name: 'README.md', updatedAt: Date.now() },
+    ],
+    getActiveFile: () => ({
+      id: 'preview_main',
+      name: 'main.cpp',
+      content: sampleCpp,
+      updatedAt: Date.now(),
+    }),
+    readFile: (idOrName) => (idOrName.includes('main') ? sampleCpp : '# Sandbox Preview\nSample read-only buffer.'),
+    writeFile: () => {
+      onPreviewNotice?.('warn', 'Preview sandbox cannot write to workspace files.');
+    },
+    createFile: () => 'preview_readonly',
+    runActive: async () => ({ status: 'preview', stdout: '5\n', timeMs: 8 }),
+    compileOnly: async () => ({ status: 'preview', diagnostics: [] }),
+    runTests: async () => ({ passed: 3, total: 3 }),
+    getLastExecution: () => ({ status: 'AC', exitCode: 0, timeMs: 12, stdout: '5\n' }),
+    getThemeTokens: () => ({
+      themeId: themeDef.id,
+      name: themeDef.name,
+      tone: themeDef.tone,
+      colors: { ...themeDef.colors },
+    }),
+    notify: (kind, msg) => onPreviewNotice?.(kind, `[Preview] ${msg}`),
+    registerCommand: () => {},
+    unregisterExtensionCommands: () => {},
+    emitWidgetPort: () => {},
+    updateWidgetMeta: (_id, patch) => {
+      if (patch.state) previewState = { ...previewState, ...patch.state };
+    },
+    getWidgetState: () => previewState,
+  };
+}
+
+export function SafeExtensionSandboxPreview({
+  extension,
+  themeDef,
+  grantedPermissions,
+  onNotice,
+}: {
+  extension: InstalledExtensionRecord;
+  themeDef: ThemeDefinition;
+  grantedPermissions?: ExtensionPermissionId[];
+  onNotice?: (kind: 'ok' | 'err' | 'warn', msg: string) => void;
+}) {
+  const [viewport, setViewport] = useState<WidgetBreakpointId>('desktop');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const previewBridge = useMemo(
+    () => createPreviewSandboxBridge(themeDef, onNotice),
+    [themeDef, onNotice]
+  );
+
+  const safePerms = useMemo<ExtensionPermissionId[]>(
+    () =>
+      grantedPermissions || [
+        'theme.read',
+        'widget.register',
+        'notification.show',
+        'editor.read',
+        'storage.read',
+      ],
+    [grantedPermissions]
+  );
+
+  const containerWidthClass =
+    viewport === 'mobile' ? 'max-w-[340px]' : viewport === 'tablet' ? 'max-w-[540px]' : 'w-full';
+
+  return (
+    <div
+      className="border overflow-hidden flex flex-col"
+      style={{
+        backgroundColor: 'var(--yuzu-surface-alt)',
+        borderColor: 'var(--yuzu-hairline)',
+        borderRadius: 'var(--yuzu-card-radius)',
+      }}
+    >
+      <div
+        className="px-3 py-2 border-b flex items-center justify-between gap-2 flex-wrap"
+        style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
+      >
+        <div className="flex items-center gap-2 text-xs">
+          <span className="font-semibold" style={{ color: 'var(--yuzu-text)' }}>
+            Interactive Sandbox Preview
+          </span>
+          <span className="text-[11px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
+            Read-only sample workspace
+          </span>
+        </div>
+        <div className="flex items-center gap-1">
+          {([
+            { id: 'desktop' as const, Icon: Monitor, label: 'Desktop' },
+            { id: 'tablet' as const, Icon: Tablet, label: 'Tablet' },
+            { id: 'mobile' as const, Icon: Smartphone, label: 'Mobile' },
+          ] as const).map(({ id, Icon, label }) => {
+            const active = viewport === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setViewport(id)}
+                className="px-2 py-1 text-[11px] border inline-flex items-center gap-1 cursor-pointer"
+                style={{
+                  backgroundColor: active ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
+                  borderColor: active ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                  color: active ? 'var(--yuzu-accent-text)' : 'var(--yuzu-text-muted)',
+                  borderRadius: 'var(--yuzu-control-radius)',
+                }}
+                title={label}
+              >
+                <Icon className="w-3 h-3" />
+                <span className="hidden sm:inline">{label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setReloadKey((k) => k + 1)}
+            className="p-1.5 border cursor-pointer"
+            style={{
+              backgroundColor: 'var(--yuzu-surface)',
+              borderColor: 'var(--yuzu-hairline)',
+              color: 'var(--yuzu-text-muted)',
+              borderRadius: 'var(--yuzu-control-radius)',
+            }}
+            title="Reload preview sandbox"
+            aria-label="Reload preview sandbox"
+          >
+            <RefreshCw className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+      <div className="p-3 flex justify-center">
+        <div
+          className={`${containerWidthClass} h-[280px] border overflow-hidden transition-all`}
+          style={{
+            backgroundColor: 'var(--yuzu-surface)',
+            borderColor: 'var(--yuzu-hairline)',
+            borderRadius: 'var(--yuzu-control-radius)',
+          }}
+        >
+          <ExtensionSandboxWidget
+            extension={extension}
+            widgetInstanceId="store_preview"
+            grantedPermissions={safePerms}
+            bridge={previewBridge}
+            forcedBreakpoint={viewport}
+            reloadKey={reloadKey}
+            theme={{
+              background: themeDef.colors.background,
+              surface: themeDef.colors.surface,
+              surfaceAlt: themeDef.colors.surfaceAlt,
+              border: themeDef.colors.border,
+              text: themeDef.colors.text,
+              textMuted: themeDef.colors.textMuted,
+              accent: themeDef.colors.accent,
+              accentText: themeDef.colors.accentText,
+              green: themeDef.colors.green,
+              red: themeDef.colors.red,
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export interface UnifiedItemCardProps {
+  item: MarketplaceItem;
+  isBusy?: boolean;
+  isComparing?: boolean;
+  compareFull?: boolean;
+  recommendationReason?: string;
+  onSelect: (item: MarketplaceItem) => void;
+  onPrimaryAction: (item: MarketplaceItem) => void;
+  onToggleFavorite: (item: MarketplaceItem) => void;
+  onToggleCompare: (item: MarketplaceItem) => void;
+  onPreviewTheme?: (theme: ThemeDefinition) => void;
+  onOpenCreatorProfile?: (uidOrHandle: string, fallbackName?: string) => void;
+}
+
+export function UnifiedItemCard({
+  item,
+  isBusy = false,
+  isComparing = false,
+  compareFull = false,
+  recommendationReason,
+  onSelect,
+  onPrimaryAction,
+  onToggleFavorite,
+  onToggleCompare,
+  onPreviewTheme,
+  onOpenCreatorProfile,
+}: UnifiedItemCardProps) {
+  const isTheme = item.targetKind === 'theme' && item.themeDef;
+  const primaryLabel = (() => {
+    if (isBusy) return 'Working...';
+    if (item.targetKind === 'theme') {
+      if (item.isActiveTheme) return 'Active';
+      return 'Apply';
+    }
+    if (item.targetKind === 'widget' && item.isOfficial) {
+      return 'Add to IDE';
+    }
+    if (item.targetKind === 'custom-widget') {
+      if (item.customWidgetDef) return 'Add to IDE';
+      if (item.hasUpdate) return `Update v${item.latestVersion}`;
+      if (item.isInstalled) return 'Add to IDE';
+      return 'Install';
+    }
+    if (item.hasUpdate) return `Update v${item.latestVersion}`;
+    if (item.isInstalled) {
+      return item.targetKind === 'plugin' ? 'Run' : 'Add to IDE';
+    }
+    return 'Install';
+  })();
+
+  const isPrimaryApplied =
+    (item.targetKind === 'theme' && item.isActiveTheme) || isBusy;
+
+  return (
+    <article
+      className="group border flex flex-col justify-between transition-colors cursor-pointer"
+      style={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: item.isActiveTheme
+          ? 'var(--yuzu-accent)'
+          : isComparing
+          ? 'var(--yuzu-accent)'
+          : 'var(--yuzu-hairline)',
+        borderRadius: 'var(--yuzu-card-radius)',
+      }}
+      onClick={() => onSelect(item)}
+    >
+      <div className="p-4 flex flex-col gap-3 min-w-0">
+        {/* Top Header Row */}
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div
+              className="w-9 h-9 border flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor:
+                  item.isOfficial || item.featured
+                    ? 'var(--yuzu-accent-soft)'
+                    : 'var(--yuzu-surface-alt)',
+                borderColor: 'var(--yuzu-hairline)',
+                color:
+                  item.isOfficial || item.featured
+                    ? 'var(--yuzu-accent-text)'
+                    : 'var(--yuzu-text)',
+                borderRadius: 'var(--yuzu-control-radius)',
+              }}
+            >
+              {isTheme && item.themeDef ? (
+                <Palette className="w-4 h-4" style={{ color: item.themeDef.colors.accent }} />
+              ) : (
+                <IconResolver name={item.icon} className="w-4 h-4" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <h3
+                className="text-sm font-semibold leading-snug truncate group-hover:underline"
+                style={{ color: 'var(--yuzu-text)' }}
+              >
+                {item.title}
+              </h3>
+              <p
+                className="text-[11px] truncate tabular-nums mt-0.5"
+                style={{ color: 'var(--yuzu-text-subtle)' }}
+              >
+                {formatKindLabel(item.targetKind)} · v{item.version} · {formatTrustLabel(item)}
+              </p>
+            </div>
+          </div>
+
+          <div
+            className="flex items-center gap-1 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => onToggleCompare(item)}
+              disabled={!isComparing && compareFull}
+              className="p-1.5 border cursor-pointer disabled:opacity-35 transition-colors"
+              style={{
+                backgroundColor: isComparing ? 'var(--yuzu-accent-soft)' : 'transparent',
+                borderColor: isComparing ? 'var(--yuzu-accent)' : 'transparent',
+                color: isComparing ? 'var(--yuzu-accent-text)' : 'var(--yuzu-text-subtle)',
+                borderRadius: 'var(--yuzu-control-radius)',
+              }}
+              title={
+                isComparing
+                  ? 'Remove from comparison'
+                  : compareFull
+                  ? 'Up to 4 items can be compared'
+                  : 'Compare item'
+              }
+              aria-label={`Compare ${item.title}`}
+            >
+              <GitCompare className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleFavorite(item)}
+              className="p-1.5 border cursor-pointer transition-colors"
+              style={{
+                backgroundColor: 'transparent',
+                borderColor: 'transparent',
+                color: item.isFavorited ? 'var(--yuzu-red)' : 'var(--yuzu-text-subtle)',
+                borderRadius: 'var(--yuzu-control-radius)',
+              }}
+              title={item.isFavorited ? 'Remove from Favorites' : 'Save to Favorites'}
+              aria-label={item.isFavorited ? `Unfavorite ${item.title}` : `Favorite ${item.title}`}
+            >
+              <Heart
+                className="w-3.5 h-3.5"
+                style={item.isFavorited ? { fill: 'var(--yuzu-red)' } : undefined}
+              />
+            </button>
+          </div>
+        </div>
+
+        {/* Visual Mini Preview for Themes */}
+        {isTheme && item.themeDef && (
+          <div className="space-y-2">
+            <MiniIdePreview colors={item.themeDef.colors} height="h-20" />
+            <div className="flex items-center gap-1" aria-hidden="true">
+              {[
+                item.themeDef.colors.background,
+                item.themeDef.colors.surface,
+                item.themeDef.colors.accent,
+                item.themeDef.colors.syntaxKeyword,
+                item.themeDef.colors.syntaxString,
+                item.themeDef.colors.green,
+              ].map((swatch, idx) => (
+                <span
+                  key={idx}
+                  className="h-2 flex-1 border"
+                  style={{ backgroundColor: swatch, borderColor: 'var(--yuzu-hairline)' }}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Description */}
+        <p
+          className="text-xs leading-relaxed line-clamp-2 min-h-[2.25rem]"
+          style={{ color: 'var(--yuzu-text-muted)' }}
+        >
+          {item.description}
+        </p>
+
+        {recommendationReason && (
+          <p
+            className="text-[11px] truncate border-l-2 pl-2"
+            style={{ borderColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+          >
+            {recommendationReason}
+          </p>
+        )}
+
+        {/* Metadata strip (zero-pill hairline text) */}
+        <div
+          className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t tabular-nums"
+          style={{ borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-subtle)' }}
+        >
+          <StarRatingInline
+            averageRating={item.averageRating}
+            reviewCount={item.reviewCount}
+            compact
+          />
+          <div className="flex items-center gap-2 truncate">
+            {item.installCount > 0 && <span>{item.installCount} installs</span>}
+            {item.likeCount > 0 && <span>{item.likeCount} likes</span>}
+            {!item.compatibility.compatible && (
+              <span style={{ color: 'var(--yuzu-red)' }}>Incompatible</span>
+            )}
+            {item.hasUpdate && (
+              <span className="font-semibold" style={{ color: 'var(--yuzu-accent-text)' }}>
+                Update ready
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Footer Row */}
+      <div
+        className="px-4 py-2.5 border-t flex items-center justify-between gap-2"
+        style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="min-w-0 flex-1 text-xs">
+          <AuthorInline
+            author={item.author}
+            authorUid={item.authorUid}
+            authorHandle={item.authorHandle}
+            authorPhotoUrl={item.authorPhotoUrl}
+            onOpenCreatorProfile={onOpenCreatorProfile}
+            onStopPropagation
+          />
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isTheme && item.themeDef && onPreviewTheme && !item.isActiveTheme && (
+            <button
+              type="button"
+              onClick={() => onPreviewTheme(item.themeDef!)}
+              className="px-2 py-1 text-[11px] font-medium border cursor-pointer"
+              style={{
+                backgroundColor: 'var(--yuzu-surface)',
+                borderColor: 'var(--yuzu-hairline)',
+                color: 'var(--yuzu-text)',
+                borderRadius: 'var(--yuzu-control-radius)',
+              }}
+            >
+              Preview
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={isPrimaryApplied || !item.compatibility.compatible}
+            onClick={() => onPrimaryAction(item)}
+            className="px-2.5 py-1 text-[11px] font-semibold border cursor-pointer disabled:opacity-55 inline-flex items-center gap-1 transition-colors"
+            style={{
+              backgroundColor:
+                item.isActiveTheme || (item.isInstalled && !item.hasUpdate && !isTheme)
+                  ? 'var(--yuzu-surface)'
+                  : 'var(--yuzu-accent)',
+              borderColor:
+                item.isActiveTheme || (item.isInstalled && !item.hasUpdate && !isTheme)
+                  ? 'var(--yuzu-hairline)'
+                  : 'var(--yuzu-accent)',
+              color:
+                item.isActiveTheme || (item.isInstalled && !item.hasUpdate && !isTheme)
+                  ? 'var(--yuzu-text)'
+                  : '#111827',
+              borderRadius: 'var(--yuzu-control-radius)',
+            }}
+          >
+            {item.isActiveTheme ? (
+              <Check className="w-3 h-3" />
+            ) : item.isInstalled && !item.hasUpdate && !item.isOfficial && !isTheme ? (
+              <CheckCircle2 className="w-3 h-3" style={{ color: 'var(--yuzu-green)' }} />
+            ) : null}
+            <span>{primaryLabel}</span>
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}

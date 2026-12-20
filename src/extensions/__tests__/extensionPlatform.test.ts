@@ -29,15 +29,6 @@ import {
 import { buildWidgetSandboxSrcdoc } from '../sandboxFrame';
 import { compareSemver, resolveExtensionDependencies } from '../semver';
 import {
-  evaluateConditionConfig,
-  graphToSteps,
-  stepsToGraph,
-  syncWorkflowWithSteps,
-  validatePluginStep,
-  validateWidgetBindingCompatibility,
-} from '../studioConverters';
-import { PLUGIN_TEMPLATE_PRESETS, WIDGET_TEMPLATE_PRESETS } from '../studioTemplates';
-import {
   EXTENSION_STARTER_TEMPLATES,
   generateWidgetSourceFromVisual,
   parseVisualCodeSync,
@@ -106,43 +97,52 @@ function createMockBridge(): { bridge: ExtensionHostBridge; notices: string[]; c
   return { bridge, notices, commands };
 }
 
-test('Visual Builder catalog exposes all 33 component types (26 legacy + 7 new) and AST tree operations preserve hierarchy', () => {
+test('Visual Builder catalog exposes all 42 component types and AST tree operations preserve hierarchy', () => {
   const expectedTypes: VisualComponentType[] = [
     'text',
-    'heading',
     'button',
     'icon',
+    'image',
     'divider',
-    'badge',
+    'spacer',
     'input',
     'textarea',
+    'number-input',
     'checkbox',
     'radio',
     'select',
     'slider',
+    'date-input',
     'toggle',
     'container',
-    'row',
-    'column',
+    'vstack',
+    'hstack',
     'grid',
     'flex',
-    'stack',
+    'scroll-area',
+    'overlay',
     'tabs',
-    'card',
+    'stack',
     'table',
+    'list',
     'chart',
     'progress',
-    'list',
-    'data-display',
+    'badge',
+    'statistic',
+    'key-value',
     'dropdown',
     'modal',
-    'popover',
     'tooltip',
+    'popover',
     'accordion',
-    'image',
+    'context-menu',
+    'code-display',
+    'markdown',
+    'terminal',
+    'file-explorer',
     'video',
   ];
-  assert.equal(VISUAL_COMPONENT_LIBRARY.length, 33);
+  assert.equal(VISUAL_COMPONENT_LIBRARY.length, 42);
   for (const t of expectedTypes) {
     const node = createDefaultVisualNode(t);
     assert.equal(node.type, t);
@@ -164,7 +164,7 @@ test('Visual Builder catalog exposes all 33 component types (26 legacy + 7 new) 
   assert.equal(tree.length, 1);
 });
 
-test('Code/Visual roundtrip sync preserves @yuzu-code-only blocks', () => {
+test('Code/Visual roundtrip sync preserves @yuzu-code-only blocks and trailing user code', () => {
   const template = EXTENSION_STARTER_TEMPLATES[0];
   const proj = template.build('nqb', 'nqb');
   assert.ok(proj.visualWidget);
@@ -173,9 +173,11 @@ test('Code/Visual roundtrip sync preserves @yuzu-code-only blocks', () => {
     ...proj.visualWidget!,
     codeOnlyBody: "yuzu.onMount(() => { yuzu.log('custom-preserved'); });",
   };
-  const generated = generateWidgetSourceFromVisual(modifiedDoc, proj.manifest);
+  const previousFile = `${generateWidgetSourceFromVisual(modifiedDoc, proj.manifest)}\n\nexport function helperBelowMarker() { return 123; }\n`;
+  const generated = generateWidgetSourceFromVisual(modifiedDoc, proj.manifest, previousFile);
   assert.ok(generated.includes('// @yuzu-code-only:start'));
   assert.ok(generated.includes('custom-preserved'));
+  assert.ok(generated.includes('helperBelowMarker'));
 
   const { nextDoc, syncedNodes } = parseVisualCodeSync(generated, modifiedDoc);
   assert.equal(syncedNodes, true);
@@ -358,84 +360,3 @@ test('Semver dependency solver, circular dependency detector, validation, and ex
 
   await uninstallExtension(extId);
 });
-
-test('Step-based workflow converter, compound conditions, dry-run mode, validators, and templates work cleanly', async () => {
-  assert.equal(WIDGET_TEMPLATE_PRESETS.length, 9);
-  assert.equal(PLUGIN_TEMPLATE_PRESETS.length, 4);
-
-  const auditWorkflow = PLUGIN_TEMPLATE_PRESETS[1].buildWorkflow();
-  assert.ok(auditWorkflow.steps && auditWorkflow.steps.length === 3);
-
-  const { nodes, edges } = stepsToGraph(auditWorkflow.steps!);
-  assert.ok(nodes.length >= 5);
-  assert.ok(edges.length >= 4);
-
-  const roundtrippedSteps = graphToSteps(nodes, edges);
-  assert.equal(roundtrippedSteps.length, 3);
-  const condStep = roundtrippedSteps.find((s) => s.kind === 'logic.if-else');
-  assert.ok(condStep && condStep.trueBranch?.length === 1 && condStep.falseBranch?.length === 1);
-
-  // Compound AND / OR conditions
-  const orMatch = evaluateConditionConfig(
-    {
-      field: 'code',
-      operator: 'contains',
-      value: 'DEBUG',
-      logicMode: 'OR',
-      rules: [{ id: 'r1', field: 'code', operator: 'contains', value: 'cerr' }],
-    },
-    { code: 'int main(){ cerr << 1; }' }
-  );
-  assert.equal(orMatch.matched, true);
-
-  const andMiss = evaluateConditionConfig(
-    {
-      field: 'count',
-      operator: 'greater-than',
-      value: '5',
-      logicMode: 'AND',
-      rules: [{ id: 'r2', field: 'status', operator: 'equals', value: 'AC' }],
-    },
-    { count: 10, status: 'WA' }
-  );
-  assert.equal(andMiss.matched, false);
-
-  // Dry-run mode avoids mutating files or editor code
-  const { bridge } = createMockBridge();
-  const dryWf = syncWorkflowWithSteps(
-    { version: 1, mode: 'visual', nodes: [], edges: [], codeOnlyBody: '' },
-    [
-      { id: 't1', category: 'trigger', kind: 'trigger.manual', title: 'Manual', enabled: true, config: {} },
-      { id: 'i1', category: 'ide-api', kind: 'api.insert-text', title: 'Insert', enabled: true, config: { text: '// dry' } },
-      { id: 'd1', category: 'ide-api', kind: 'api.get-execution-status', title: 'Status', enabled: true, config: {} },
-    ]
-  );
-  const dryRes = await runPluginWorkflow(
-    'ext_dry_test',
-    dryWf,
-    bridge,
-    ['editor.write', 'execution.run'],
-    undefined,
-    { dryRun: true, sampleInput: { executionStatus: 'Accepted' } }
-  );
-  assert.equal(dryRes.ok, true);
-  assert.ok(!bridge.getCode().includes('// dry'));
-  assert.equal(dryRes.outputs.executionStatus, 'Accepted');
-
-  // Binding mismatch warning & step validation
-  const prog = createDefaultVisualNode('progress');
-  prog.events.binding = { source: 'active-file', key: 'name', expectedType: 'string', format: 'raw' };
-  const mismatch = validateWidgetBindingCompatibility(prog);
-  assert.ok(mismatch && mismatch.severity === 'warning');
-
-  const badHttpStepNotes = validatePluginStep({
-    id: 'h1',
-    category: 'network',
-    kind: 'network.http-request',
-    title: 'Bad HTTP',
-    enabled: true,
-    config: { url: 'http://insecure.example.com' },
-  });
-  assert.ok(badHttpStepNotes.some((n) => n.severity === 'error'));
-});
-

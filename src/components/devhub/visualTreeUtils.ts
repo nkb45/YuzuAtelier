@@ -3,75 +3,74 @@ import type {
   VisualComponentType,
   VisualNode,
 } from '../../extensions/types';
+import { isContainerComponentType } from '../../extensions/widgetStudioModel';
 
 export interface VisualComponentCatalogEntry {
   type: VisualComponentType;
   label: string;
   group: VisualComponentGroup;
   description: string;
-  example: string;
   isContainer?: boolean;
 }
 
 export const VISUAL_COMPONENT_LIBRARY: VisualComponentCatalogEntry[] = [
-  // Basic (7)
-  { type: 'text', label: 'Text', group: 'Basic', description: 'Body copy or dynamic {{variable}} text.', example: 'Hints, captions, or status messages.' },
-  { type: 'heading', label: 'Heading', group: 'Basic', description: 'Bold section title (H1–H4).', example: 'Widget header like "Daily Tracker".' },
-  { type: 'button', label: 'Button', group: 'Basic', description: 'Clickable trigger for actions & events.', example: 'Run code, save notes, or add +1.' },
-  { type: 'icon', label: 'Icon', group: 'Basic', description: 'Compact symbol indicator.', example: 'Visual marker next to a label.' },
-  { type: 'badge', label: 'Badge', group: 'Basic', description: 'Short status tag or label.', example: '"Live", "AC", or "Beta".' },
-  { type: 'divider', label: 'Divider', group: 'Basic', description: 'Subtle horizontal separating line.', example: 'Split header from form controls.' },
-  { type: 'image', label: 'Image', group: 'Basic', description: 'Embedded HTTPS or local image.', example: 'Diagram, logo, or badge artwork.' },
-  // Layout (8: Container, Row, Column, Grid, Flex, Stack, Tabs, Card)
-  { type: 'container', label: 'Container', group: 'Layout', description: 'Generic box to group nested parts.', example: 'Wrap related controls together.', isContainer: true },
-  { type: 'row', label: 'Row', group: 'Layout', description: 'Arranges child parts side by side.', example: 'Start and Reset buttons in one row.', isContainer: true },
-  { type: 'column', label: 'Column', group: 'Layout', description: 'Vertical column stack with spacing.', example: 'Label, input, and helper hint.', isContainer: true },
-  { type: 'grid', label: 'Grid', group: 'Layout', description: 'Multi-column equal-width grid.', example: 'Two KPI stat tiles side by side.', isContainer: true },
-  { type: 'flex', label: 'Flex', group: 'Layout', description: 'Wrapping horizontal layout group.', example: 'Flexible row of action buttons.', isContainer: true },
-  { type: 'stack', label: 'Stack', group: 'Layout', description: 'Compact vertical stacked container.', example: 'Vertical form or card section.', isContainer: true },
-  { type: 'tabs', label: 'Tabs', group: 'Layout', description: 'Tabbed container switching views.', example: 'Overview vs Checklist tabs.', isContainer: true },
-  { type: 'card', label: 'Card', group: 'Layout', description: 'Elevated card surface for sections.', example: 'Highlight a clock or summary block.', isContainer: true },
-  // Input (7)
-  { type: 'input', label: 'Input', group: 'Input', description: 'Single-line text entry box.', example: 'Problem title or search term.' },
-  { type: 'textarea', label: 'Textarea', group: 'Input', description: 'Multi-line notes or text box.', example: 'Scratchpad for test case ideas.' },
-  { type: 'checkbox', label: 'Checkbox', group: 'Input', description: 'Tick box for true/false options.', example: '"Remember edge cases".' },
-  { type: 'radio', label: 'Radio', group: 'Input', description: 'Pick one option from a small list.', example: 'Choose C++17, C++20, or C++23.' },
-  { type: 'select', label: 'Select', group: 'Input', description: 'Dropdown picker for presets.', example: 'Choose build profile or mode.' },
-  { type: 'slider', label: 'Slider', group: 'Input', description: 'Drag handle to pick a number.', example: 'Adjust timer duration or goal.' },
-  { type: 'toggle', label: 'Toggle', group: 'Input', description: 'Switch control for on/off settings.', example: 'Enable compact display mode.' },
-  // Data (5)
-  { type: 'table', label: 'Table', group: 'Data', description: 'Structured rows and columns.', example: 'Complexity cheat sheet or test log.' },
-  { type: 'list', label: 'List', group: 'Data', description: 'Bulleted list of items.', example: 'Checklist steps before submitting.' },
-  { type: 'chart', label: 'Chart', group: 'Data', description: 'Compact vertical bar chart.', example: 'Problems solved each day of the week.' },
-  { type: 'progress', label: 'Progress', group: 'Data', description: 'Horizontal progress bar.', example: 'Session goal completion (4 / 10).' },
-  { type: 'data-display', label: 'Data Display', group: 'Data', description: 'Large numeric or text KPI readout.', example: 'Clock time, score, or streak count.' },
-  // Interactive (5)
-  { type: 'dropdown', label: 'Dropdown', group: 'Interactive', description: 'Interactive action/option selector.', example: 'Pick a quick template preset.' },
-  { type: 'modal', label: 'Modal', group: 'Interactive', description: 'Button opening a popup dialog.', example: 'Show detailed instructions on click.' },
-  { type: 'popover', label: 'Popover', group: 'Interactive', description: 'Compact callout hint box.', example: 'Display shortcut or formula tip.' },
-  { type: 'tooltip', label: 'Tooltip', group: 'Interactive', description: 'Hover hint text container.', example: 'Explain a metric gently on hover.' },
-  { type: 'accordion', label: 'Accordion', group: 'Interactive', description: 'Expandable / collapsible info block.', example: 'Hide optional notes until clicked.' },
-  // Media (1 legacy preserved)
-  { type: 'video', label: 'Video', group: 'Media', description: 'Embedded HTTPS video player.', example: 'Walkthrough clip reference.' },
-];
+  // Basic (6)
+  { type: 'text', label: 'Text', group: 'Basic', description: 'Static or data-bound text label & heading.' },
+  { type: 'button', label: 'Button', group: 'Basic', description: 'Clickable trigger button for actions and behavior flows.' },
+  { type: 'icon', label: 'Icon', group: 'Basic', description: 'Crisp Lucide/vector icon glyph with tint control.' },
+  { type: 'image', label: 'Image', group: 'Basic', description: 'Responsive image element with HTTPS/data-URI safety.' },
+  { type: 'divider', label: 'Divider', group: 'Basic', description: 'Horizontal hairline separator between UI sections.' },
+  { type: 'spacer', label: 'Spacer', group: 'Basic', description: 'Configurable vertical or horizontal spacing gap.' },
 
-export const CONTAINER_NODE_TYPES: VisualComponentType[] = [
-  'container',
-  'row',
-  'column',
-  'grid',
-  'flex',
-  'stack',
-  'tabs',
-  'card',
-];
+  // Input (9)
+  { type: 'input', label: 'Text Input', group: 'Input', description: 'Single-line text field bound to widget state or variable.' },
+  { type: 'textarea', label: 'Textarea', group: 'Input', description: 'Multi-line text editor field for notes or test stdin.' },
+  { type: 'number-input', label: 'Number Input', group: 'Input', description: 'Numeric input with min, max, and step constraints.' },
+  { type: 'checkbox', label: 'Checkbox', group: 'Input', description: 'Boolean checkbox control with label.' },
+  { type: 'radio', label: 'Radio', group: 'Input', description: 'Single-choice radio button group.' },
+  { type: 'select', label: 'Select', group: 'Input', description: 'Native select dropdown bound to state.' },
+  { type: 'slider', label: 'Slider', group: 'Input', description: 'Numeric range slider control.' },
+  { type: 'date-input', label: 'Date Input', group: 'Input', description: 'Calendar date picker field.' },
+  { type: 'toggle', label: 'Toggle', group: 'Input', description: 'Switch toggle for boolean flags.' },
 
-export function isContainerNodeType(type: VisualComponentType): boolean {
-  return CONTAINER_NODE_TYPES.includes(type);
-}
+  // Layout (9)
+  { type: 'container', label: 'Container', group: 'Layout', isContainer: true, description: 'General-purpose card box holding child components.' },
+  { type: 'vstack', label: 'Vertical Stack', group: 'Layout', isContainer: true, description: 'Vertical flex stack aligning children top-to-bottom.' },
+  { type: 'hstack', label: 'Horizontal Stack', group: 'Layout', isContainer: true, description: 'Horizontal flex row placing children side-by-side.' },
+  { type: 'grid', label: 'Grid', group: 'Layout', isContainer: true, description: 'Multi-column CSS grid container.' },
+  { type: 'flex', label: 'Flex', group: 'Layout', isContainer: true, description: 'Flexible wrap/direction layout container.' },
+  { type: 'scroll-area', label: 'Scroll Area', group: 'Layout', isContainer: true, description: 'Scrollable viewport container with max-height.' },
+  { type: 'overlay', label: 'Overlay', group: 'Layout', isContainer: true, description: 'Layered overlay container for floating badges/actions.' },
+  { type: 'tabs', label: 'Tabs', group: 'Layout', isContainer: true, description: 'Tabbed container organizing nested views.' },
+  { type: 'stack', label: 'Stack (Legacy)', group: 'Layout', isContainer: true, description: 'Legacy vertical stack container (v1 compatible).' },
+
+  // Data Display (7)
+  { type: 'table', label: 'Table', group: 'Data', description: 'Structured data table supporting bound rows & columns.' },
+  { type: 'list', label: 'List', group: 'Data', description: 'Ordered or bulleted list bound to arrays or static items.' },
+  { type: 'chart', label: 'Chart', group: 'Data', description: 'Compact bar chart visualizing numeric series.' },
+  { type: 'progress', label: 'Progress', group: 'Data', description: 'Linear progress bar driven by state or numbers.' },
+  { type: 'badge', label: 'Badge', group: 'Data', description: 'Compact status indicator label.' },
+  { type: 'statistic', label: 'Statistic', group: 'Data', description: 'KPI metric readout with label, value, and delta.' },
+  { type: 'key-value', label: 'Key-Value', group: 'Data', description: 'Aligned property list of key/value pairs.' },
+
+  // Interactive (6)
+  { type: 'dropdown', label: 'Dropdown', group: 'Interactive', description: 'Interactive action/option dropdown selector.' },
+  { type: 'modal', label: 'Modal', group: 'Interactive', description: 'Dialog trigger + modal overlay controlled by state or events.' },
+  { type: 'tooltip', label: 'Tooltip', group: 'Interactive', description: 'Hover hint wrapper with tooltip message.' },
+  { type: 'popover', label: 'Popover', group: 'Interactive', description: 'Click-to-open floating info card.' },
+  { type: 'accordion', label: 'Accordion', group: 'Interactive', description: 'Collapsible multi-section panel.' },
+  { type: 'context-menu', label: 'Context Menu', group: 'Interactive', description: 'Right-click / menu action list.' },
+
+  // Advanced & Media (5)
+  { type: 'code-display', label: 'Code Display', group: 'Advanced', description: 'Syntax-styled monospace code viewer block.' },
+  { type: 'markdown', label: 'Markdown', group: 'Advanced', description: 'Formatted Markdown rich-text renderer.' },
+  { type: 'terminal', label: 'Terminal', group: 'Advanced', description: 'Monospace command/output log console.' },
+  { type: 'file-explorer', label: 'File Explorer', group: 'Advanced', description: 'Compact file tree view synced or configured.' },
+  { type: 'video', label: 'Video', group: 'Media', description: 'HTTPS media video player element.' },
+];
 
 export function createDefaultVisualNode(type: VisualComponentType): VisualNode {
-  const id = `node_${type}_${Math.random().toString(36).slice(2, 7)}`;
+  const id = `node_${type.replace(/[^a-z0-9]/g, '_')}_${Math.random().toString(36).slice(2, 7)}`;
   const meta = VISUAL_COMPONENT_LIBRARY.find((c) => c.type === type);
   const label = meta?.label || type;
 
@@ -86,12 +85,8 @@ export function createDefaultVisualNode(type: VisualComponentType): VisualNode {
 
   switch (type) {
     case 'text':
-      base.props = { text: 'Helpful description text' };
-      base.style = { fontSize: '12.5px' };
-      break;
-    case 'heading':
-      base.props = { text: 'Section Heading', headingLevel: 3 };
-      base.style = { fontSize: '16px', fontWeight: '700' };
+      base.props = { text: 'Section Heading' };
+      base.style = { fontSize: '13px', fontWeight: '600' };
       break;
     case 'button':
       base.props = { text: 'Run Action', tone: 'accent' };
@@ -103,42 +98,63 @@ export function createDefaultVisualNode(type: VisualComponentType): VisualNode {
     case 'icon':
       base.props = { iconName: 'Sparkles' };
       break;
+    case 'spacer':
+      base.props = { spacerSize: '12px' };
+      base.style = { height: '12px' };
+      break;
+    case 'divider':
+      base.style = { margin: '4px 0' };
+      break;
     case 'input':
-      base.props = { label: 'Field', placeholder: 'Enter value...', stateKey: 'inputVal' };
+      base.props = { placeholder: 'Enter value...', stateKey: 'inputVal' };
       break;
     case 'textarea':
-      base.props = { label: 'Notes', placeholder: 'Write notes...', stateKey: 'notesVal' };
+      base.props = { placeholder: 'Write notes...', stateKey: 'notesVal' };
+      break;
+    case 'number-input':
+      base.props = { min: 0, max: 1000, step: 1, defaultValue: 10, stateKey: 'numberVal' };
       break;
     case 'checkbox':
       base.props = { text: 'Enable option', stateKey: 'checkedVal', defaultValue: true };
       break;
     case 'toggle':
-      base.props = { text: 'Enable feature', stateKey: 'toggleVal', defaultValue: false };
+      base.props = { text: 'Auto Sync', stateKey: 'toggleVal', defaultValue: false };
       break;
     case 'radio':
-      base.props = { options: ['C++17', 'C++20', 'C++23'], stateKey: 'radioVal' };
+      base.props = { options: ['C++17', 'C++20', 'C++23'], stateKey: 'radioVal', defaultValue: 'C++20' };
       break;
     case 'select':
     case 'dropdown':
       base.props = { options: ['Fast I/O', 'Debug Build', 'O2 Release'], stateKey: 'selectVal' };
       break;
     case 'slider':
-      base.props = { label: 'Value', min: 0, max: 100, step: 5, defaultValue: 50, stateKey: 'sliderVal' };
+      base.props = { min: 0, max: 100, step: 5, defaultValue: 50, stateKey: 'sliderVal' };
+      break;
+    case 'date-input':
+      base.props = { dateValue: '2026-01-01', stateKey: 'dateVal' };
       break;
     case 'container':
-    case 'row':
-    case 'column':
+    case 'vstack':
+    case 'hstack':
+    case 'stack':
     case 'grid':
     case 'flex':
-    case 'stack':
-    case 'card':
-      base.style = type === 'grid' ? { columns: 2, gap: '8px' } : type === 'row' ? { gap: '8px', align: 'center' } : { gap: '8px', padding: '10px' };
+    case 'scroll-area':
+    case 'overlay':
+      base.style = {
+        padding: '8px',
+        gap: '8px',
+        ...(type === 'hstack' ? { direction: 'row', align: 'center' } : {}),
+        ...(type === 'vstack' || type === 'stack' ? { direction: 'column' } : {}),
+        ...(type === 'grid' ? { columns: 2 } : {}),
+        ...(type === 'scroll-area' ? { maxHeight: '160px', overflow: 'auto' } : {}),
+      };
       base.children = [
         {
           id: `${id}_child`,
           type: 'text',
           label: 'Child Text',
-          props: { text: `${label} content` },
+          props: { text: `${label} Content` },
           style: {},
           events: {},
         },
@@ -146,6 +162,7 @@ export function createDefaultVisualNode(type: VisualComponentType): VisualNode {
       break;
     case 'tabs':
       base.props = { tabsList: ['Overview', 'Details'] };
+      base.style = { padding: '8px', gap: '8px' };
       base.children = [
         {
           id: `${id}_tab_child`,
@@ -172,12 +189,19 @@ export function createDefaultVisualNode(type: VisualComponentType): VisualNode {
     case 'progress':
       base.props = { progressValue: 65, max: 100 };
       break;
-    case 'data-display':
-      base.props = { label: 'Metric', value: '42', unit: 'pts' };
-      base.style = { fontSize: '22px', fontWeight: '700' };
-      break;
     case 'list':
       base.props = { items: ['Check constraints', 'Test edge cases', 'Submit solution'] };
+      break;
+    case 'statistic':
+      base.props = { statLabel: 'Accepted Runs', statValue: '24', statDelta: '+4 today' };
+      break;
+    case 'key-value':
+      base.props = {
+        pairs: [
+          { key: 'Compiler', value: 'g++ 13 (C++20)' },
+          { key: 'Time Limit', value: '2000 ms' },
+        ],
+      };
       break;
     case 'modal':
       base.props = { text: 'Open Modal', modalTitle: 'Details', modalBody: 'Modal preview body text.' };
@@ -185,13 +209,40 @@ export function createDefaultVisualNode(type: VisualComponentType): VisualNode {
       break;
     case 'popover':
     case 'tooltip':
-      base.props = { text: `${label} Hint`, tooltipText: 'Helpful contextual hint' };
+      base.props = { text: `${label} Trigger`, tooltipText: 'Helpful contextual detail' };
       break;
     case 'accordion':
-      base.props = { accordionTitle: 'Show Details', accordionBody: 'Expandable section content appears here.' };
+      base.props = {
+        accordionItems: [
+          { title: 'Complexity Notes', body: 'Target O(N log N) time.', open: true },
+          { title: 'Edge Cases', body: 'Check N = 0 and N = 1.', open: false },
+        ],
+      };
+      break;
+    case 'context-menu':
+      base.props = { text: 'Right-click or Click Options', menuItems: ['Copy Output', 'Reset State', 'Run Tests'] };
+      break;
+    case 'code-display':
+      base.props = { codeLanguage: 'cpp', codeContent: '#include <iostream>\nint main() {\n  return 0;\n}' };
+      break;
+    case 'markdown':
+      base.props = { markdownContent: '### Contest Notes\n- Check **64-bit** overflow\n- Verify `std::ios::sync_with_stdio(false)`' };
+      break;
+    case 'terminal':
+      base.props = { terminalLines: ['$ g++ -O2 main.cpp -o main', '$ ./main', 'OK (12ms)'] };
+      break;
+    case 'file-explorer':
+      base.props = {
+        explorerFiles: [
+          { name: 'src', kind: 'folder', depth: 0 },
+          { name: 'main.cpp', kind: 'file', depth: 1 },
+          { name: 'solution.hpp', kind: 'file', depth: 1 },
+        ],
+      };
       break;
     case 'image':
       base.props = { src: '/pwa-192x192.png', alt: 'Widget graphic' };
+      base.style = { width: '64px', height: '64px' };
       break;
     case 'video':
       base.props = { src: '', alt: 'Media preview' };
@@ -204,7 +255,7 @@ export function createDefaultVisualNode(type: VisualComponentType): VisualNode {
 }
 
 export function cloneVisualNodeWithNewIds(node: VisualNode): VisualNode {
-  const newId = `node_${node.type}_${Math.random().toString(36).slice(2, 7)}`;
+  const newId = `node_${node.type.replace(/[^a-z0-9]/g, '_')}_${Math.random().toString(36).slice(2, 7)}`;
   return {
     ...structuredClone(node),
     id: newId,
@@ -221,12 +272,6 @@ export function findVisualNode(nodes: VisualNode[], id: string): VisualNode | nu
     }
   }
   return null;
-}
-
-export function isDescendantOf(nodes: VisualNode[], ancestorId: string, targetId: string): boolean {
-  const ancestor = findVisualNode(nodes, ancestorId);
-  if (!ancestor || !ancestor.children) return false;
-  return Boolean(findVisualNode(ancestor.children, targetId));
 }
 
 export function updateVisualNodeInTree(
@@ -252,47 +297,18 @@ export function removeVisualNodeFromTree(nodes: VisualNode[], id: string): Visua
 export function insertVisualNodeIntoTree(
   nodes: VisualNode[],
   newNode: VisualNode,
-  parentContainerId?: string | null,
-  insertIndex?: number
+  parentContainerId?: string | null
 ): VisualNode[] {
-  if (!parentContainerId) {
-    if (typeof insertIndex === 'number' && insertIndex >= 0 && insertIndex <= nodes.length) {
-      const copy = [...nodes];
-      copy.splice(insertIndex, 0, newNode);
-      return copy;
-    }
-    return [...nodes, newNode];
-  }
+  if (!parentContainerId) return [...nodes, newNode];
   return nodes.map((n) => {
-    if (n.id === parentContainerId) {
-      const existing = n.children || [];
-      const nextChildren = [...existing];
-      if (typeof insertIndex === 'number' && insertIndex >= 0 && insertIndex <= nextChildren.length) {
-        nextChildren.splice(insertIndex, 0, newNode);
-      } else {
-        nextChildren.push(newNode);
-      }
-      return { ...n, children: nextChildren };
+    if (n.id === parentContainerId && isContainerComponentType(n.type)) {
+      return { ...n, children: [...(n.children || []), newNode] };
     }
     if (n.children) {
-      return { ...n, children: insertVisualNodeIntoTree(n.children, newNode, parentContainerId, insertIndex) };
+      return { ...n, children: insertVisualNodeIntoTree(n.children, newNode, parentContainerId) };
     }
     return n;
   });
-}
-
-export function moveVisualNodeToTarget(
-  nodes: VisualNode[],
-  nodeId: string,
-  targetParentId: string | null,
-  targetIndex?: number
-): VisualNode[] {
-  if (nodeId === targetParentId) return nodes;
-  if (targetParentId && isDescendantOf(nodes, nodeId, targetParentId)) return nodes;
-  const targetNode = findVisualNode(nodes, nodeId);
-  if (!targetNode) return nodes;
-  const without = removeVisualNodeFromTree(nodes, nodeId);
-  return insertVisualNodeIntoTree(without, targetNode, targetParentId, targetIndex);
 }
 
 export function moveVisualNodeInList(nodes: VisualNode[], id: string, delta: -1 | 1): VisualNode[] {
@@ -319,7 +335,7 @@ export function groupVisualNodeIntoContainer(nodes: VisualNode[], targetId: stri
       type: 'container',
       label: 'Grouped Container',
       props: {},
-      style: { padding: '8px' },
+      style: { padding: '8px', gap: '8px' },
       events: {},
       children: [target],
     };
@@ -334,13 +350,14 @@ export function groupVisualNodeIntoContainer(nodes: VisualNode[], targetId: stri
 
 export function flattenVisualHierarchy(
   nodes: VisualNode[],
-  depth = 0
-): Array<{ node: VisualNode; depth: number }> {
-  const result: Array<{ node: VisualNode; depth: number }> = [];
+  depth = 0,
+  parentId: string | null = null
+): Array<{ node: VisualNode; depth: number; parentId: string | null }> {
+  const result: Array<{ node: VisualNode; depth: number; parentId: string | null }> = [];
   for (const n of nodes) {
-    result.push({ node: n, depth });
+    result.push({ node: n, depth, parentId });
     if (n.children && n.children.length > 0) {
-      result.push(...flattenVisualHierarchy(n.children, depth + 1));
+      result.push(...flattenVisualHierarchy(n.children, depth + 1, n.id));
     }
   }
   return result;

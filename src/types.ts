@@ -648,6 +648,8 @@ export interface GlobalSettings {
   autoSaveIntervalSec: number;
   shortcuts: ShortcutBindingMap;
   favoriteWidgetIds: WidgetTypeId[];
+  favoriteExtensionIds?: string[];
+  recentlyViewedStoreIds?: string[];
   recentCommands: string[];
   widgetAddOrder: WidgetTypeId[];
   connectionTemplates?: ConnectionTemplate[];

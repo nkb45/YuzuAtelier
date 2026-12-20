@@ -33,6 +33,8 @@ function sanitizeSettingsForCloud(settings: GlobalSettings): GlobalSettings {
     customLayouts: merged.customLayouts.slice(0, 100),
     customWidgetDefs: merged.customWidgetDefs.slice(0, 100),
     connectionTemplates: (merged.connectionTemplates || []).slice(0, 100),
+    favoriteExtensionIds: (merged.favoriteExtensionIds || []).slice(0, 150),
+    recentlyViewedStoreIds: (merged.recentlyViewedStoreIds || []).slice(0, 40),
     recentCommands: merged.recentCommands.slice(0, 30),
   });
 }

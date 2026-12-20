@@ -619,6 +619,18 @@ export default function App() {
           const mergedInstalledThemes = Array.from(
             new Set([...cloudSettings.installedThemeIds, ...localSettings.installedThemeIds])
           );
+          const mergedFavoriteExtensions = Array.from(
+            new Set([
+              ...(cloudSettings.favoriteExtensionIds || []),
+              ...(localSettings.favoriteExtensionIds || []),
+            ])
+          ).slice(0, 150);
+          const mergedRecentStore = Array.from(
+            new Set([
+              ...(localSettings.recentlyViewedStoreIds || []),
+              ...(cloudSettings.recentlyViewedStoreIds || []),
+            ])
+          ).slice(0, 40);
 
           nextSettings = {
             ...cloudSettings,
@@ -628,6 +640,8 @@ export default function App() {
             customWidgetDefs: mergedCustomWidgets,
             connectionTemplates: mergedConnectionTemplates,
             installedThemeIds: mergedInstalledThemes,
+            favoriteExtensionIds: mergedFavoriteExtensions,
+            recentlyViewedStoreIds: mergedRecentStore,
           };
 
           shouldUploadSettings = JSON.stringify(nextSettings) !== JSON.stringify(cloudSettings);
@@ -4219,6 +4233,59 @@ export default function App() {
                 )
               );
               return res.liked;
+            }}
+            onToggleFavoriteExtension={(itemId) => {
+              updateGlobalSettings((s) => {
+                const prev = s.favoriteExtensionIds || [];
+                return {
+                  ...s,
+                  favoriteExtensionIds: prev.includes(itemId)
+                    ? prev.filter((id) => id !== itemId)
+                    : [itemId, ...prev].slice(0, 150),
+                };
+              });
+            }}
+            onToggleFavoriteBuiltinWidget={(widgetType) => {
+              updateGlobalSettings((s) => ({
+                ...s,
+                favoriteWidgetIds: s.favoriteWidgetIds.includes(widgetType)
+                  ? s.favoriteWidgetIds.filter((id) => id !== widgetType)
+                  : [...s.favoriteWidgetIds, widgetType],
+              }));
+            }}
+            onRecordStoreView={(itemUid) => {
+              updateGlobalSettings((s) => {
+                const prev = s.recentlyViewedStoreIds || [];
+                return {
+                  ...s,
+                  recentlyViewedStoreIds: [itemUid, ...prev.filter((id) => id !== itemUid)].slice(0, 40),
+                };
+              });
+            }}
+            onClearStoreHistory={() => {
+              updateGlobalSettings((s) => ({
+                ...s,
+                recentlyViewedStoreIds: [],
+              }));
+              showNotice('ok', 'Cleared Marketplace viewing history.');
+            }}
+            onCreateCustomWidget={(defInput) => {
+              const created: CustomWidgetDefinition = {
+                ...defInput,
+                id: `cw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+              };
+              updateGlobalSettings((s) => ({
+                ...s,
+                customWidgetDefs: [created, ...s.customWidgetDefs],
+              }));
+              return created;
+            }}
+            onDeleteCustomWidgetDef={(defId) => {
+              updateGlobalSettings((s) => ({
+                ...s,
+                customWidgetDefs: s.customWidgetDefs.filter((w) => w.id !== defId),
+              }));
+              showNotice('ok', 'Custom widget deleted.');
             }}
             onOpenCreatorProfile={openCreatorProfile}
             onOpenCreatorsDirectory={openCreatorsDirectory}

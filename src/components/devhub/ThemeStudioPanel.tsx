@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Palette, Play, Save, Sparkles } from 'lucide-react';
+import { Check, HelpCircle, Palette, Play, Save, Sparkles } from 'lucide-react';
 import { deriveAccentTokens } from '../../data/themes';
 import { createThemeStudioDocFromBase } from '../../extensions/templates';
 import type {
@@ -15,6 +15,7 @@ interface ThemeStudioPanelProps {
   onSaveProject: (next: ExtensionDevProject) => Promise<void>;
   onInstallLocal: (next: ExtensionDevProject) => Promise<void>;
   onApplyThemeNow: (theme: ThemeDefinition) => void;
+  onOpenVisualGuide?: () => void;
   onNotice: (kind: 'ok' | 'err', text: string) => void;
 }
 
@@ -60,6 +61,7 @@ export function ThemeStudioPanel({
   onSaveProject,
   onInstallLocal,
   onApplyThemeNow,
+  onOpenVisualGuide,
   onNotice,
 }: ThemeStudioPanelProps) {
   const themeDoc: ThemeStudioDocument = useMemo(
@@ -175,6 +177,18 @@ export function ThemeStudioPanel({
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
+          {onOpenVisualGuide && (
+            <button
+              type="button"
+              onClick={onOpenVisualGuide}
+              className="px-2.5 py-1 border font-medium flex items-center gap-1 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] whitespace-nowrap shrink-0 rounded-[var(--yuzu-control-radius)]"
+              style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-surface)' }}
+              title="Open visual theme guide"
+            >
+              <HelpCircle className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+              <span>Guide</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleApplyLive}
@@ -503,7 +517,7 @@ export function ThemeStudioPanel({
                           }}
                           style={{ color: c.syntaxString }}
                         >
-                          &quot;YuzuAtelier&quot;
+                          &quot;YuzuCode&quot;
                         </span>
                         ;
                       </div>

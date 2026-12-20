@@ -409,3 +409,51 @@ export async function toggleLikePublishedExtension(
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
+
+export async function recordPublishedExtensionInstall(
+  publishedDocId: string,
+  uid: string
+): Promise<boolean> {
+  const safeExtId = sanitizeDocId(publishedDocId);
+  const installRef = doc(db, 'publishedExtensions', safeExtId, 'installs', uid);
+  const extRef = doc(db, 'publishedExtensions', safeExtId);
+  const path = `publishedExtensions/${safeExtId}/installs/${uid}`;
+  try {
+    const existing = await getDoc(installRef);
+    if (existing.exists()) {
+      return false;
+    }
+    const batch = writeBatch(db);
+    batch.set(installRef, {
+      userId: uid,
+      extensionId: safeExtId,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(extRef, {
+      installCount: increment(1),
+    });
+    await batch.commit();
+    return true;
+  } catch (error) {
+    // Non-fatal if user is offline or email not verified; local install still proceeds
+    console.warn(`Could not record verified install for ${path}:`, error);
+    return false;
+  }
+}
+
+export async function setPublishedExtensionFeaturedAdmin(
+  publishedDocId: string,
+  featured: boolean
+): Promise<void> {
+  const safeId = sanitizeDocId(publishedDocId);
+  const path = `publishedExtensions/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'publishedExtensions', safeId), {
+      featured,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+

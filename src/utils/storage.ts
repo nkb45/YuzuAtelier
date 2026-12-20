@@ -108,6 +108,8 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   autoSaveIntervalSec: 3,
   shortcuts: { ...DEFAULT_SHORTCUTS },
   favoriteWidgetIds: ['code-editor', 'test-runner-suite', 'terminal', 'ai-assistant'],
+  favoriteExtensionIds: [],
+  recentlyViewedStoreIds: [],
   recentCommands: [],
   widgetAddOrder: [],
   connectionTemplates: INITIAL_CONNECTION_TEMPLATES,
@@ -320,6 +322,12 @@ export function mergeGlobalSettings(raw?: Partial<GlobalSettings> | null): Globa
     favoriteWidgetIds: Array.isArray(src.favoriteWidgetIds)
       ? src.favoriteWidgetIds
       : [...DEFAULT_GLOBAL_SETTINGS.favoriteWidgetIds],
+    favoriteExtensionIds: Array.isArray(src.favoriteExtensionIds)
+      ? Array.from(new Set(src.favoriteExtensionIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).map((id) => id.slice(0, 128)))).slice(0, 200)
+      : [],
+    recentlyViewedStoreIds: Array.isArray(src.recentlyViewedStoreIds)
+      ? Array.from(new Set(src.recentlyViewedStoreIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).map((id) => id.slice(0, 128)))).slice(0, 40)
+      : [],
     recentCommands: Array.isArray(src.recentCommands)
       ? src.recentCommands.filter((id): id is string => typeof id === 'string')
       : [],

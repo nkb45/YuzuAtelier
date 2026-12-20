@@ -7,7 +7,6 @@ import {
   getExtensionPermissions,
 } from './extensionDb';
 import { getApiRequiredPermission, hasPermission } from './permissions';
-import { evaluateConditionConfig } from './studioConverters';
 import {
   ExtensionPermissionId,
   InstalledExtensionRecord,
@@ -282,24 +281,16 @@ export interface WorkflowRunResult {
   totalDurationMs: number;
 }
 
-export interface WorkflowRunOptions {
-  sampleInput?: Record<string, unknown>;
-  dryRun?: boolean;
-  onStepStart?: (nodeId: string) => void;
-}
-
 export async function runPluginWorkflow(
   extensionId: string,
   workflow: PluginWorkflowDocument,
   bridge: ExtensionHostBridge,
   grantedOverride?: ExtensionPermissionId[],
-  triggerNodeId?: string,
-  options?: WorkflowRunOptions
+  triggerNodeId?: string
 ): Promise<WorkflowRunResult> {
   const startedAt = Date.now();
   const steps: WorkflowStepTrace[] = [];
-  const contextVars: Record<string, unknown> = { ...(options?.sampleInput || {}) };
-  const dryRun = Boolean(options?.dryRun);
+  const contextVars: Record<string, unknown> = {};
 
   const nodeMap = new Map(workflow.nodes.map((n) => [n.id, n]));
   const edgesBySource = new Map<string, Array<{ targetNodeId: string; sourcePort: string }>>();
@@ -311,11 +302,11 @@ export async function runPluginWorkflow(
 
   const startNode =
     (triggerNodeId && nodeMap.get(triggerNodeId)) ||
-    workflow.nodes.find((n) => n.category === 'trigger' && n.enabled !== false) ||
-    workflow.nodes.find((n) => n.enabled !== false);
+    workflow.nodes.find((n) => n.category === 'trigger') ||
+    workflow.nodes[0];
 
   if (!startNode) {
-    return { ok: true, steps: [], outputs: contextVars, totalDurationMs: 0 };
+    return { ok: true, steps: [], outputs: {}, totalDurationMs: 0 };
   }
 
   const queue: PluginFlowNode[] = [startNode];
@@ -325,223 +316,99 @@ export async function runPluginWorkflow(
   try {
     while (queue.length > 0 && steps.length < MAX_STEPS) {
       const node = queue.shift()!;
-      if (node.enabled === false) continue;
-
       const visits = (visitedCount.get(node.id) || 0) + 1;
       if (visits > 5) {
-        throw new Error(`Cycle guard stopped workflow at step "${node.title}".`);
+        throw new Error(`Cycle guard stopped workflow at node "${node.title}".`);
       }
       visitedCount.set(node.id, visits);
-      options?.onStepStart?.(node.id);
 
       const stepStart = Date.now();
       let branchPort = 'next';
       let summary = 'Executed';
 
       switch (node.kind) {
-        case 'trigger.startup':
         case 'trigger.manual':
         case 'trigger.button-click':
         case 'trigger.editor-changed':
         case 'trigger.file-opened':
-        case 'trigger.file-saved':
         case 'trigger.code-executed':
-        case 'trigger.execution-completed':
         case 'trigger.widget-event': {
-          summary = `Triggered (${node.title})`;
+          summary = `Triggered (${node.kind})`;
           break;
         }
         case 'api.get-editor-content': {
+          const code = (await executeExtensionRpcMethod({
+            extensionId,
+            method: 'editor.getCode',
+            args: [],
+            grantedOverride,
+            bridge,
+          })) as string;
           const outKey = String(node.config.outputVar || 'code');
-          if (dryRun && contextVars.code !== undefined) {
-            contextVars[outKey] = contextVars.code;
-            summary = `${outKey} (sample, ${String(contextVars[outKey]).length} chars)`;
-          } else {
-            const code = (await executeExtensionRpcMethod({
-              extensionId,
-              method: 'editor.getCode',
-              args: [],
-              grantedOverride,
-              bridge,
-            })) as string;
-            contextVars[outKey] = code;
-            summary = `${outKey} (${String(code || '').length} chars)`;
-          }
-          break;
-        }
-        case 'api.insert-text': {
-          const rawText = String(node.config.text || '');
-          const interpolated = rawText.replace(/\{\{(\w+)\}\}/g, (_, k) => String(contextVars[k] ?? ''));
-          if (dryRun) {
-            summary = `[Test Mode] Would insert ${interpolated.length} chars`;
-          } else {
-            await executeExtensionRpcMethod({
-              extensionId,
-              method: 'editor.insertText',
-              args: [interpolated],
-              grantedOverride,
-              bridge,
-            });
-            summary = `Inserted ${interpolated.length} chars`;
-          }
+          contextVars[outKey] = code;
+          summary = `${outKey} (${String(code || '').length} chars)`;
           break;
         }
         case 'api.get-active-file': {
-          if (dryRun && contextVars.activeFile !== undefined) {
-            summary = `Sample file: ${String((contextVars.activeFile as { name?: string })?.name || 'main.cpp')}`;
-          } else {
-            const file = await executeExtensionRpcMethod({
-              extensionId,
-              method: 'file.getActiveFile',
-              args: [],
-              grantedOverride,
-              bridge,
-            });
-            contextVars.activeFile = file;
-            summary = file && typeof file === 'object' && 'name' in file ? String((file as { name: string }).name) : 'null';
-          }
+          const file = await executeExtensionRpcMethod({
+            extensionId,
+            method: 'file.getActiveFile',
+            args: [],
+            grantedOverride,
+            bridge,
+          });
+          contextVars.activeFile = file;
+          summary = file && typeof file === 'object' && 'name' in file ? String((file as { name: string }).name) : 'null';
           break;
         }
         case 'api.get-project-info': {
-          if (dryRun && Array.isArray(contextVars.files)) {
-            summary = `${contextVars.files.length} sample file(s)`;
-          } else {
-            const files = (await executeExtensionRpcMethod({
-              extensionId,
-              method: 'file.listFiles',
-              args: [],
-              grantedOverride,
-              bridge,
-            })) as unknown[];
-            contextVars.files = files;
-            summary = `${files.length} project file(s)`;
-          }
+          const files = (await executeExtensionRpcMethod({
+            extensionId,
+            method: 'file.listFiles',
+            args: [],
+            grantedOverride,
+            bridge,
+          })) as unknown[];
+          contextVars.files = files;
+          summary = `${files.length} project file(s)`;
           break;
         }
         case 'api.read-file': {
           const target = String(node.config.fileName || '');
-          if (dryRun && contextVars.fileContent !== undefined) {
-            summary = `[Test Mode] Read sample ${target}`;
-          } else {
-            const content = await executeExtensionRpcMethod({
-              extensionId,
-              method: 'file.readFile',
-              args: [target],
-              grantedOverride,
-              bridge,
-            });
-            contextVars.fileContent = content;
-            summary = content === null ? `Missing: ${target}` : `Read ${target}`;
-          }
+          const content = await executeExtensionRpcMethod({
+            extensionId,
+            method: 'file.readFile',
+            args: [target],
+            grantedOverride,
+            bridge,
+          });
+          contextVars.fileContent = content;
+          summary = content === null ? `Missing: ${target}` : `Read ${target}`;
           break;
         }
         case 'api.write-file': {
           const target = String(node.config.fileName || 'output.txt');
-          const rawContent = String(node.config.content || contextVars.transformed || '');
-          const content = rawContent.replace(/\{\{(\w+)\}\}/g, (_, k) => String(contextVars[k] ?? ''));
-          if (dryRun) {
-            summary = `[Test Mode] Would write ${content.length} chars to ${target}`;
-          } else {
-            await executeExtensionRpcMethod({
-              extensionId,
-              method: 'file.writeFile',
-              args: [target, content],
-              grantedOverride,
-              bridge,
-            });
-            summary = `Wrote ${target}`;
-          }
+          const content = String(node.config.content || contextVars.transformed || '');
+          await executeExtensionRpcMethod({
+            extensionId,
+            method: 'file.writeFile',
+            args: [target, content],
+            grantedOverride,
+            bridge,
+          });
+          summary = `Wrote ${target}`;
           break;
         }
         case 'api.execute-code': {
-          if (dryRun) {
-            contextVars.executionResult = contextVars.executionResult || { statusDescription: 'Accepted', stdout: 'Sample output' };
-            contextVars.executionStatus = String((contextVars.executionResult as { statusDescription?: string }).statusDescription || 'Accepted');
-            summary = `[Test Mode] Simulated run (${contextVars.executionStatus})`;
-          } else {
-            const execRes = await executeExtensionRpcMethod({
-              extensionId,
-              method: 'execution.run',
-              args: [],
-              grantedOverride,
-              bridge,
-            });
-            contextVars.executionResult = execRes;
-            if (execRes && typeof execRes === 'object' && 'statusDescription' in execRes) {
-              contextVars.executionStatus = String((execRes as { statusDescription?: unknown }).statusDescription || 'Finished');
-            }
-            summary = 'Execution finished';
-          }
-          break;
-        }
-        case 'api.get-execution-result': {
-          if (dryRun && contextVars.executionResult !== undefined) {
-            summary = '[Test Mode] Sample execution result loaded';
-          } else {
-            const res = await executeExtensionRpcMethod({
-              extensionId,
-              method: 'execution.getLastResult',
-              args: [],
-              grantedOverride,
-              bridge,
-            });
-            contextVars.executionResult = res;
-            summary = res ? 'Execution result loaded' : 'No previous run yet';
-          }
-          break;
-        }
-        case 'api.get-execution-status': {
-          if (dryRun && contextVars.executionStatus !== undefined) {
-            summary = `[Test Mode] Status: ${String(contextVars.executionStatus)}`;
-          } else {
-            const res = await executeExtensionRpcMethod({
-              extensionId,
-              method: 'execution.getLastResult',
-              args: [],
-              grantedOverride,
-              bridge,
-            });
-            const status =
-              res && typeof res === 'object' && 'statusDescription' in res
-                ? String((res as { statusDescription?: unknown }).statusDescription || 'Unknown')
-                : 'None';
-            contextVars.executionStatus = status;
-            summary = `Status: ${status}`;
-          }
-          break;
-        }
-        case 'api.open-panel': {
-          const panelName = String(node.config.panelName || 'Output');
-          if (dryRun) {
-            summary = `[Test Mode] Would focus panel "${panelName}"`;
-          } else {
-            await executeExtensionRpcMethod({
-              extensionId,
-              method: 'notification.show',
-              args: ['ok', `Open panel: ${panelName}`],
-              grantedOverride,
-              bridge,
-            });
-            summary = `Focused panel notice: ${panelName}`;
-          }
-          break;
-        }
-        case 'api.send-widget-event': {
-          const portId = String(node.config.portId || 'output');
-          const rawPayload = String(node.config.payload || '');
-          const payload = rawPayload.replace(/\{\{(\w+)\}\}/g, (_, k) => String(contextVars[k] ?? ''));
-          if (dryRun) {
-            summary = `[Test Mode] Would emit "${portId}"`;
-          } else {
-            await executeExtensionRpcMethod({
-              extensionId,
-              method: 'widget.emitPort',
-              args: [portId, payload || contextVars],
-              grantedOverride,
-              bridge,
-            });
-            summary = `Emitted event "${portId}"`;
-          }
+          const execRes = await executeExtensionRpcMethod({
+            extensionId,
+            method: 'execution.run',
+            args: [],
+            grantedOverride,
+            bridge,
+          });
+          contextVars.executionResult = execRes;
+          summary = 'Execution finished';
           break;
         }
         case 'api.show-notification':
@@ -549,26 +416,30 @@ export async function runPluginWorkflow(
           const kind = node.config.kind === 'err' || node.config.kind === 'warn' ? node.config.kind : 'ok';
           const rawMsg = String(node.config.message || 'Workflow completed.');
           const interpolated = rawMsg.replace(/\{\{(\w+)\}\}/g, (_, k) => String(contextVars[k] ?? ''));
-          if (dryRun) {
-            summary = `[Test Mode] (${kind}) ${interpolated}`;
-          } else {
-            await executeExtensionRpcMethod({
-              extensionId,
-              method: 'notification.show',
-              args: [kind, interpolated],
-              grantedOverride,
-              bridge,
-            });
-            summary = `Notified: ${interpolated}`;
-          }
+          await executeExtensionRpcMethod({
+            extensionId,
+            method: 'notification.show',
+            args: [kind, interpolated],
+            grantedOverride,
+            bridge,
+          });
+          summary = `Notified: ${interpolated}`;
           break;
         }
         case 'logic.condition':
         case 'logic.if-else': {
-          const evaluated = evaluateConditionConfig(node.config, contextVars);
-          branchPort = evaluated.matched ? 'true' : 'false';
-          contextVars.conditionResult = evaluated.matched;
-          summary = evaluated.summary;
+          const fieldName = String(node.config.field || 'code');
+          const op = String(node.config.operator || 'contains');
+          const expected = String(node.config.value || '');
+          const actual = String(contextVars[fieldName] ?? '');
+          let matched = false;
+          if (op === 'contains') matched = actual.includes(expected);
+          else if (op === 'equals') matched = actual === expected;
+          else if (op === 'non-empty') matched = actual.trim().length > 0;
+          else if (op === 'regex') matched = new RegExp(expected).test(actual);
+          branchPort = matched ? 'true' : 'false';
+          contextVars.conditionResult = matched;
+          summary = `${fieldName} ${op} -> ${matched ? 'true' : 'false'}`;
           break;
         }
         case 'logic.switch': {
@@ -578,51 +449,13 @@ export async function runPluginWorkflow(
           break;
         }
         case 'logic.delay': {
-          const ms = dryRun ? Math.min(250, Math.max(0, Number(node.config.ms || 50))) : Math.min(2000, Math.max(0, Number(node.config.ms || 100)));
+          const ms = Math.min(2000, Math.max(0, Number(node.config.ms || 100)));
           await new Promise((r) => setTimeout(r, ms));
           summary = `Delayed ${ms}ms`;
           break;
         }
         case 'logic.loop': {
           summary = `Iterated ${Math.min(10, Math.max(1, Number(node.config.iterations || 1)))}x`;
-          break;
-        }
-        case 'data.get-value': {
-          const key = String(node.config.key || 'savedValue');
-          const outKey = String(node.config.outputVar || 'storedValue');
-          if (dryRun) {
-            contextVars[outKey] = contextVars[outKey] ?? '(sample)';
-            summary = `[Test Mode] Read ${key}`;
-          } else {
-            const val = await executeExtensionRpcMethod({
-              extensionId,
-              method: 'storage.get',
-              args: [key],
-              grantedOverride,
-              bridge,
-            });
-            contextVars[outKey] = val;
-            summary = `Loaded ${key}`;
-          }
-          break;
-        }
-        case 'data.set-value': {
-          const key = String(node.config.key || 'savedValue');
-          const rawVal = String(node.config.value || '');
-          const interpolated = rawVal.replace(/\{\{(\w+)\}\}/g, (_, k) => String(contextVars[k] ?? ''));
-          if (dryRun) {
-            contextVars[key] = interpolated;
-            summary = `[Test Mode] Would store ${key}=${interpolated.slice(0, 32)}`;
-          } else {
-            await executeExtensionRpcMethod({
-              extensionId,
-              method: 'storage.set',
-              args: [key, interpolated],
-              grantedOverride,
-              bridge,
-            });
-            summary = `Saved ${key}`;
-          }
           break;
         }
         case 'data.string':
@@ -654,24 +487,19 @@ export async function runPluginWorkflow(
         case 'network.http-request': {
           const url = String(node.config.url || '');
           const method = String(node.config.method || 'GET');
-          if (dryRun) {
-            contextVars.httpResponse = { status: 200, ok: true, body: '{"simulated":true}' };
-            summary = `[Test Mode] Simulated ${method} ${url || '(missing URL)'}`;
-          } else {
-            const res = await executeExtensionRpcMethod({
-              extensionId,
-              method: 'network.fetch',
-              args: [url, { method }],
-              grantedOverride,
-              bridge,
-            });
-            contextVars.httpResponse = res;
-            summary = `${method} ${url}`;
-          }
+          const res = await executeExtensionRpcMethod({
+            extensionId,
+            method: 'network.fetch',
+            args: [url, { method }],
+            grantedOverride,
+            bridge,
+          });
+          contextVars.httpResponse = res;
+          summary = `${method} ${url}`;
           break;
         }
         case 'output.result-display':
-          contextVars.finalResult = contextVars.transformed ?? contextVars.executionStatus ?? contextVars.code ?? contextVars;
+          contextVars.finalResult = contextVars.transformed ?? contextVars.code ?? contextVars;
           summary = `Result ready (${Object.keys(contextVars).length} vars)`;
           break;
         case 'output.widget-update':
@@ -722,14 +550,12 @@ export async function runPluginWorkflow(
       outputSummary: message,
       durationMs: 0,
     });
-    if (!dryRun) {
-      await appendRuntimeLog({
-        extensionId,
-        level: 'error',
-        message,
-        durationMs: Date.now() - startedAt,
-      }).catch(() => undefined);
-    }
+    await appendRuntimeLog({
+      extensionId,
+      level: 'error',
+      message,
+      durationMs: Date.now() - startedAt,
+    }).catch(() => undefined);
     return {
       ok: false,
       steps,
