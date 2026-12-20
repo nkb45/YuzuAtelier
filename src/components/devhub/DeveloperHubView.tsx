@@ -488,7 +488,6 @@ export function DeveloperHubView({
       const published = await publishExtensionProjectToStore(preparedProj, user, {
         changelog: changelogDraft.trim() || `Release v${preparedProj.manifest.version}`,
         authorName: creatorAuthorName,
-        authorHandle: creatorAuthorHandle,
         iconUrl: trimmedIconUrl,
       });
       const updatedProj: ExtensionDevProject = {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpDown,
@@ -9,7 +9,6 @@ import {
   LayoutGrid,
   List,
   MoreHorizontal,
-  Palette,
   Pencil,
   Play,
   Plus,
@@ -20,7 +19,6 @@ import {
   Store,
   Trash2,
   Users,
-  Wrench,
   X,
 } from 'lucide-react';
 import { STANDARD_LAYOUT_PRESETS } from '../data/layouts';
@@ -33,6 +31,7 @@ import {
 import { IconResolver, SELECTABLE_ICONS, YUZU_PROJECT_COLORS } from './IconResolver';
 import { AccountMenu, CloudSyncState } from './AccountMenu';
 import { PWAInstallButton } from './PWAInstallButton';
+import { AnimatedDropdown, AnimatedModal } from './ui/AnimatedOverlay';
 
 interface HomeViewProps {
   projects: ProjectData[];
@@ -128,6 +127,22 @@ export function HomeView({
     | { kind: 'empty-trash'; count: number }
     | null
   >(null);
+
+  const lastMenuStateRef = useRef<{ projectId: string; x: number; y: number } | null>(null);
+  if (menuState) lastMenuStateRef.current = menuState;
+  const activeMenuState = menuState ?? lastMenuStateRef.current;
+
+  const lastRenameTargetRef = useRef<{ project: ProjectData; name: string } | null>(null);
+  if (renameTarget) lastRenameTargetRef.current = renameTarget;
+  const displayRenameTarget = renameTarget ?? lastRenameTargetRef.current;
+
+  const lastConfirmActionRef = useRef<
+    | { kind: 'delete-one'; project: ProjectData }
+    | { kind: 'empty-trash'; count: number }
+    | null
+  >(null);
+  if (confirmAction) lastConfirmActionRef.current = confirmAction;
+  const displayConfirmAction = confirmAction ?? lastConfirmActionRef.current;
 
   useEffect(() => {
     const closeMenu = () => setMenuState(null);
@@ -325,26 +340,6 @@ export function HomeView({
               <span>Marketplace</span>
             </button>
           )}
-          {onOpenDeveloperHub && (
-            <button
-              type="button"
-              onClick={onOpenDeveloperHub}
-              className="px-2.5 py-1.5 hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 rounded-[var(--yuzu-control-radius)]"
-              style={{ color: 'var(--yuzu-text-muted)' }}
-            >
-              <Wrench className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-              <span>Developer Hub</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onOpenThemeStore}
-            className="px-2.5 py-1.5 hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 rounded-[var(--yuzu-control-radius)]"
-            style={{ color: 'var(--yuzu-text-muted)' }}
-          >
-            <Palette className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-            <span>Themes</span>
-          </button>
           {onOpenCreators && (
             <button
               type="button"
@@ -451,26 +446,6 @@ export function HomeView({
             <span>Marketplace</span>
           </button>
         )}
-        {onOpenDeveloperHub && (
-          <button
-            type="button"
-            onClick={onOpenDeveloperHub}
-            className="px-2.5 py-1.5 hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 rounded-[var(--yuzu-control-radius)]"
-            style={{ color: 'var(--yuzu-text-muted)' }}
-          >
-            <Wrench className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-            <span>Developer Hub</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onOpenThemeStore}
-          className="px-2.5 py-1.5 hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 rounded-[var(--yuzu-control-radius)]"
-          style={{ color: 'var(--yuzu-text-muted)' }}
-        >
-          <Palette className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-          <span>Themes</span>
-        </button>
         {onOpenCreators && (
           <button
             type="button"
@@ -1121,160 +1096,161 @@ export function HomeView({
       </main>
 
       {/* Project Card Context Menu */}
-      {menuState && menuProject && (
-        <div
-          className="yuzu-glass fixed z-50 w-48 border shadow-2xl p-1 text-xs"
-          style={{
-            left: Math.min(window.innerWidth - 200, menuState.x),
-            top: Math.min(window.innerHeight - 240, menuState.y),
-            borderColor: 'var(--yuzu-hairline)',
-            color: 'var(--yuzu-text)',
-            borderRadius: 'var(--yuzu-card-radius)',
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              onOpenProject(menuProject.id);
-              setMenuState(null);
+      {activeMenuState && (() => {
+        const displayMenuProject = projects.find((p) => p.id === activeMenuState.projectId) || menuProject;
+        if (!displayMenuProject) return null;
+        return (
+          <AnimatedDropdown
+            open={Boolean(menuState && menuProject)}
+            className="yuzu-glass fixed z-50 w-48 border shadow-2xl p-1 text-xs"
+            style={{
+              left: Math.min(window.innerWidth - 200, activeMenuState.x),
+              top: Math.min(window.innerHeight - 240, activeMenuState.y),
+              borderColor: 'var(--yuzu-hairline)',
+              color: 'var(--yuzu-text)',
+              borderRadius: 'var(--yuzu-card-radius)',
             }}
-            className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--yuzu-hover-tint)] cursor-pointer flex items-center gap-2 rounded-[var(--yuzu-control-radius)]"
+            onClick={(e) => e.stopPropagation()}
           >
-            <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Open Workspace</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onToggleFavoriteProject(menuProject.id);
-              setMenuState(null);
-            }}
-            className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--yuzu-hover-tint)] cursor-pointer flex items-center gap-2 rounded-[var(--yuzu-control-radius)]"
-          >
-            <Star className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{menuProject.isFavorite ? 'Remove Favorite' : 'Add to Favorites'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setRenameTarget({ project: menuProject, name: menuProject.name });
-              setMenuState(null);
-            }}
-            className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--yuzu-hover-tint)] cursor-pointer flex items-center gap-2 rounded-[var(--yuzu-control-radius)]"
-          >
-            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Rename Project</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onDuplicateProject(menuProject.id);
-              setMenuState(null);
-            }}
-            className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--yuzu-hover-tint)] cursor-pointer flex items-center gap-2 rounded-[var(--yuzu-control-radius)]"
-          >
-            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Duplicate Project</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onExportProjectJson(menuProject.id);
-              setMenuState(null);
-            }}
-            className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--yuzu-hover-tint)] cursor-pointer flex items-center gap-2 rounded-[var(--yuzu-control-radius)]"
-          >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Export Project JSON</span>
-          </button>
-          <div className="my-1 border-t" style={{ borderColor: 'var(--yuzu-hairline)' }} />
-          <button
-            type="button"
-            onClick={() => {
-              onMoveToTrash(menuProject.id);
-              setMenuState(null);
-            }}
-            className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--yuzu-hover-tint)] cursor-pointer flex items-center gap-2 rounded-[var(--yuzu-control-radius)]"
-            style={{ color: 'var(--yuzu-red)' }}
-          >
-            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Move to Trash</span>
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => {
+                onOpenProject(displayMenuProject.id);
+                setMenuState(null);
+              }}
+              className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--yuzu-hover-tint)] cursor-pointer flex items-center gap-2 rounded-[var(--yuzu-control-radius)]"
+            >
+              <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Open Workspace</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onToggleFavoriteProject(displayMenuProject.id);
+                setMenuState(null);
+              }}
+              className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--yuzu-hover-tint)] cursor-pointer flex items-center gap-2 rounded-[var(--yuzu-control-radius)]"
+            >
+              <Star className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{displayMenuProject.isFavorite ? 'Remove Favorite' : 'Add to Favorites'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRenameTarget({ project: displayMenuProject, name: displayMenuProject.name });
+                setMenuState(null);
+              }}
+              className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--yuzu-hover-tint)] cursor-pointer flex items-center gap-2 rounded-[var(--yuzu-control-radius)]"
+            >
+              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Rename Project</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onDuplicateProject(displayMenuProject.id);
+                setMenuState(null);
+              }}
+              className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--yuzu-hover-tint)] cursor-pointer flex items-center gap-2 rounded-[var(--yuzu-control-radius)]"
+            >
+              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Duplicate Project</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onExportProjectJson(displayMenuProject.id);
+                setMenuState(null);
+              }}
+              className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--yuzu-hover-tint)] cursor-pointer flex items-center gap-2 rounded-[var(--yuzu-control-radius)]"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Export Project JSON</span>
+            </button>
+            <div className="my-1 border-t" style={{ borderColor: 'var(--yuzu-hairline)' }} />
+            <button
+              type="button"
+              onClick={() => {
+                onMoveToTrash(displayMenuProject.id);
+                setMenuState(null);
+              }}
+              className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--yuzu-hover-tint)] cursor-pointer flex items-center gap-2 rounded-[var(--yuzu-control-radius)]"
+              style={{ color: 'var(--yuzu-red)' }}
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Move to Trash</span>
+            </button>
+          </AnimatedDropdown>
+        );
+      })()}
 
       {/* Rename Project Modal */}
-      {renameTarget && (
-        <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="rename-proj-title"
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!renameTarget.name.trim()) return;
-              onRenameProject(renameTarget.project.id, renameTarget.name.trim());
-              setRenameTarget(null);
-            }}
-            className="w-full max-w-sm border p-5 flex flex-col gap-3.5 text-xs yuzu-modal"
-            style={{
-              backgroundColor: 'var(--yuzu-surface)',
-              borderColor: 'var(--yuzu-hairline)',
-              color: 'var(--yuzu-text)',
-            }}
+      <AnimatedModal
+        open={Boolean(renameTarget)}
+        onClose={() => setRenameTarget(null)}
+        ariaLabelledBy="rename-proj-title"
+        backdropClassName="bg-black/40 backdrop-blur-sm"
+        panelAs="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!renameTarget || !renameTarget.name.trim()) return;
+          onRenameProject(renameTarget.project.id, renameTarget.name.trim());
+          setRenameTarget(null);
+        }}
+        panelClassName="w-full max-w-sm border p-5 flex flex-col gap-3.5 text-xs yuzu-modal"
+        panelStyle={{
+          backgroundColor: 'var(--yuzu-surface)',
+          borderColor: 'var(--yuzu-hairline)',
+          color: 'var(--yuzu-text)',
+        }}
+      >
+        <h2 id="rename-proj-title" className="font-display font-semibold text-base tracking-tight">
+          Rename Project
+        </h2>
+        <input
+          type="text"
+          value={displayRenameTarget?.name ?? ''}
+          onChange={(e) => {
+            if (!renameTarget) return;
+            setRenameTarget({ ...renameTarget, name: e.target.value });
+          }}
+          autoFocus
+          aria-label="New project name"
+          className="w-full px-3 py-2 border outline-none rounded-[var(--yuzu-control-radius)]"
+          style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+        />
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setRenameTarget(null)}
+            className="px-3.5 py-1.5 border cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+            style={{ borderColor: 'var(--yuzu-hairline)' }}
           >
-            <h2 id="rename-proj-title" className="font-display font-semibold text-base tracking-tight">
-              Rename Project
-            </h2>
-            <input
-              type="text"
-              value={renameTarget.name}
-              onChange={(e) => setRenameTarget({ ...renameTarget, name: e.target.value })}
-              autoFocus
-              aria-label="New project name"
-              className="w-full px-3 py-2 border outline-none rounded-[var(--yuzu-control-radius)]"
-              style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setRenameTarget(null)}
-                className="px-3.5 py-1.5 border cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
-                style={{ borderColor: 'var(--yuzu-hairline)' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-1.5 font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
-                style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
-              >
-                Save Name
-              </button>
-            </div>
-          </form>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="px-4 py-1.5 font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
+            style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+          >
+            Save Name
+          </button>
         </div>
-      )}
+      </AnimatedModal>
 
       {/* New Project Modal */}
-      {showCreateModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="new-project-title"
-        >
-          <div
-            className="w-full max-w-xl max-h-[92vh] overflow-y-auto border p-6 flex flex-col gap-4 yuzu-modal"
-            style={{
-              backgroundColor: 'var(--yuzu-surface)',
-              borderColor: 'var(--yuzu-hairline)',
-              color: 'var(--yuzu-text)',
-            }}
-          >
+      <AnimatedModal
+        open={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        ariaLabelledBy="new-project-title"
+        backdropClassName="bg-black/40 backdrop-blur-sm"
+        panelClassName="w-full max-w-xl max-h-[92vh] overflow-y-auto border p-6 flex flex-col gap-4 yuzu-modal"
+        panelStyle={{
+          backgroundColor: 'var(--yuzu-surface)',
+          borderColor: 'var(--yuzu-hairline)',
+          color: 'var(--yuzu-text)',
+        }}
+      >
             <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: 'var(--yuzu-hairline)' }}>
               <h2 id="new-project-title" className="font-display font-semibold text-base tracking-tight">
                 Create C++ Workspace
@@ -1480,62 +1456,58 @@ export function HomeView({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </AnimatedModal>
 
       {/* Permanent Delete / Empty Trash Confirmation Modal */}
-      {confirmAction && (
-        <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="confirm-delete-title"
-        >
-          <div
-            className="w-full max-w-sm border p-5 flex flex-col gap-4 yuzu-modal"
-            style={{
-              backgroundColor: 'var(--yuzu-surface)',
-              borderColor: 'var(--yuzu-hairline)',
-              color: 'var(--yuzu-text)',
-            }}
+      <AnimatedModal
+        open={Boolean(confirmAction)}
+        onClose={() => setConfirmAction(null)}
+        ariaLabelledBy="confirm-delete-title"
+        backdropClassName="bg-black/40 backdrop-blur-sm"
+        panelClassName="w-full max-w-sm border p-5 flex flex-col gap-4 yuzu-modal"
+        panelStyle={{
+          backgroundColor: 'var(--yuzu-surface)',
+          borderColor: 'var(--yuzu-hairline)',
+          color: 'var(--yuzu-text)',
+        }}
+      >
+        <h2 id="confirm-delete-title" className="font-display font-bold text-base">
+          {displayConfirmAction?.kind === 'empty-trash' ? 'Empty Trash?' : 'Delete Project Permanently?'}
+        </h2>
+        <p className="text-xs leading-relaxed" style={{ color: 'var(--yuzu-text-muted)' }}>
+          {displayConfirmAction?.kind === 'empty-trash'
+            ? `This will permanently delete all ${displayConfirmAction.count} project(s) in Trash. This action cannot be undone.`
+            : displayConfirmAction
+            ? `"${displayConfirmAction.project.name}" and all its files, test cases, and workspace configuration will be permanently deleted.`
+            : ''}
+        </p>
+        <div className="flex items-center justify-end gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => setConfirmAction(null)}
+            className="px-3.5 py-1.5 border font-medium cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+            style={{ borderColor: 'var(--yuzu-hairline)' }}
           >
-            <h2 id="confirm-delete-title" className="font-display font-bold text-base">
-              {confirmAction.kind === 'empty-trash' ? 'Empty Trash?' : 'Delete Project Permanently?'}
-            </h2>
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--yuzu-text-muted)' }}>
-              {confirmAction.kind === 'empty-trash'
-                ? `This will permanently delete all ${confirmAction.count} project(s) in Trash. This action cannot be undone.`
-                : `"${confirmAction.project.name}" and all its files, test cases, and workspace configuration will be permanently deleted.`}
-            </p>
-            <div className="flex items-center justify-end gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => setConfirmAction(null)}
-                className="px-3.5 py-1.5 border font-medium cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
-                style={{ borderColor: 'var(--yuzu-hairline)' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (confirmAction.kind === 'empty-trash') {
-                    onEmptyTrash();
-                  } else {
-                    onDeletePermanently(confirmAction.project.id);
-                  }
-                  setConfirmAction(null);
-                }}
-                className="px-3.5 py-1.5 font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
-                style={{ backgroundColor: 'var(--yuzu-red)', color: '#FFFFFF' }}
-              >
-                Delete Permanently
-              </button>
-            </div>
-          </div>
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!confirmAction) return;
+              if (confirmAction.kind === 'empty-trash') {
+                onEmptyTrash();
+              } else {
+                onDeletePermanently(confirmAction.project.id);
+              }
+              setConfirmAction(null);
+            }}
+            className="px-3.5 py-1.5 font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
+            style={{ backgroundColor: 'var(--yuzu-red)', color: '#FFFFFF' }}
+          >
+            Delete Permanently
+          </button>
         </div>
-      )}
+      </AnimatedModal>
     </div>
   );
 }

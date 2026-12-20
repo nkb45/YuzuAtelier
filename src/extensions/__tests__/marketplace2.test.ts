@@ -9,6 +9,7 @@ import {
   DEFAULT_MARKETPLACE_FILTERS,
   filterAndSortCatalog,
   getSearchSuggestions,
+  getTrustTier,
   inspectExtensionPreflight,
   normalizeMarketplaceTab,
 } from '../../components/marketplace/marketplaceModel';
@@ -358,4 +359,92 @@ test('all OFFICIAL_EXTENSION_PACKAGES pass validation, install into extensionDb,
     assert.equal(found.trustTier, 'official');
     assert.ok(found.officialPackage);
   }
+});
+
+test('getTrustTier and buildMarketplaceCatalog block admin-badge spoofing via authorHandle', () => {
+  const adminUids = new Set(['uid_verified_admin']);
+
+  // Handle alone never grants verified-admin
+  assert.equal(
+    getTrustTier({ authorUid: 'uid_attacker', adminUids, isValidated: true }),
+    'validated'
+  );
+  assert.equal(
+    getTrustTier({ authorUid: undefined, adminUids, isValidated: true }),
+    'validated'
+  );
+  assert.equal(
+    getTrustTier({ authorUid: 'uid_verified_admin', adminUids, isValidated: true }),
+    'verified-admin'
+  );
+
+  const spoofedPublished = makePublishedPlugin({
+    id: 'pub_spoof_1',
+    extensionId: 'plugin.attacker.spoof',
+    author: 'Fake Admin',
+    authorUid: 'uid_attacker',
+    authorHandle: 'nqb',
+    manifest: {
+      ...makePublishedPlugin().manifest,
+      id: 'plugin.attacker.spoof',
+      authorHandle: 'nqb',
+      authorUid: 'uid_attacker',
+    },
+  });
+
+  const genuineAdminPublished = makePublishedPlugin({
+    id: 'pub_admin_1',
+    extensionId: 'plugin.admin.legit',
+    author: 'Real Admin',
+    authorUid: 'uid_verified_admin',
+    authorHandle: 'custom_handle',
+    manifest: {
+      ...makePublishedPlugin().manifest,
+      id: 'plugin.admin.legit',
+      authorHandle: 'custom_handle',
+      authorUid: 'uid_verified_admin',
+    },
+  });
+
+  const catalog = buildMarketplaceCatalog({
+    settings: mergeGlobalSettings(DEFAULT_GLOBAL_SETTINGS),
+    publishedExtensions: [spoofedPublished, genuineAdminPublished],
+    installedExtensions: [
+      {
+        id: 'plugin.local.spoof',
+        kind: 'plugin',
+        manifest: {
+          ...makePublishedPlugin().manifest,
+          id: 'plugin.local.spoof',
+          authorHandle: '@NQB',
+          authorUid: 'uid_attacker',
+        },
+        files: makePublishedPlugin().filesMap,
+        enabled: true,
+        source: 'zip-import',
+        installedVersion: '1.0.0',
+        installedAt: 1000,
+        updatedAt: 1000,
+        authorHandle: 'nqb',
+        authorUid: 'uid_attacker',
+      },
+    ],
+    publishedThemes: [],
+    extensionThemes: [],
+    adminUids,
+  });
+
+  const spoofPubItem = catalog.find((i) => i.targetId === 'plugin.attacker.spoof');
+  assert.ok(spoofPubItem);
+  assert.notEqual(spoofPubItem.trustTier, 'verified-admin');
+  assert.equal(spoofPubItem.trustTier, 'validated');
+
+  const spoofLocalItem = catalog.find((i) => i.targetId === 'plugin.local.spoof');
+  assert.ok(spoofLocalItem);
+  assert.notEqual(spoofLocalItem.trustTier, 'verified-admin');
+  assert.equal(spoofLocalItem.trustTier, 'validated');
+
+  const realAdminItem = catalog.find((i) => i.targetId === 'plugin.admin.legit');
+  assert.ok(realAdminItem);
+  assert.equal(realAdminItem.trustTier, 'verified-admin');
 });

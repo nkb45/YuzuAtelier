@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, KeyRound, Mail, RefreshCw, User as UserIcon, X } from 'lucide-react';
 import { AuthModalMode, useAuth } from '../contexts/AuthContext';
+import { AnimatedModal } from './ui/AnimatedOverlay';
 
 export function AuthModal() {
   const {
@@ -36,17 +37,6 @@ export function AuthModal() {
       clearAuthError();
     }
   }, [authModalOpen, authModalMode, clearAuthError]);
-
-  useEffect(() => {
-    if (!authModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeAuthModal();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [authModalOpen, closeAuthModal]);
-
-  if (!authModalOpen) return null;
 
   const switchMode = (next: AuthModalMode) => {
     setMode(next);
@@ -157,27 +147,19 @@ export function AuthModal() {
   const activeError = localError || authError;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="auth-modal-title"
+    <AnimatedModal
+      open={authModalOpen}
+      onClose={closeAuthModal}
+      ariaLabelledBy="auth-modal-title"
+      backdropClassName="bg-black/45 backdrop-blur-xs"
+      panelClassName="w-full max-w-md border shadow-2xl overflow-hidden yuzu-modal text-xs"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-hairline)',
+        color: 'var(--yuzu-text)',
+        boxShadow: 'var(--yuzu-shadow-elevated)',
+      }}
     >
-      <div
-        className="fixed inset-0 bg-black/45 backdrop-blur-xs"
-        onClick={closeAuthModal}
-        aria-hidden="true"
-      />
-
-      <div
-        className="relative z-10 w-full max-w-md border shadow-2xl overflow-hidden yuzu-modal text-xs"
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-hairline)',
-          color: 'var(--yuzu-text)',
-          boxShadow: 'var(--yuzu-shadow-elevated)',
-        }}
-      >
         <header
           className="px-5 py-3.5 border-b flex items-center justify-between gap-2"
           style={{
@@ -459,7 +441,6 @@ export function AuthModal() {
             </>
           )}
         </div>
-      </div>
-    </div>
+    </AnimatedModal>
   );
 }

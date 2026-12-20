@@ -11,6 +11,7 @@ import {
   parseSampleTestCases,
 } from '../utils/sampleParser';
 import { Button } from './ui';
+import { AnimatedModal } from './ui/AnimatedOverlay';
 
 interface SampleImportModalProps {
   open: boolean;
@@ -51,20 +52,9 @@ export function SampleImportModal({
   const [mode, setMode] = useState<'append' | 'replace'>('append');
   const [loadFirstIntoStdin, setLoadFirstIntoStdin] = useState(true);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
   const parsedCases = useMemo(() => {
     return parseSampleTestCases(rawText, 'Sample');
   }, [rawText]);
-
-  if (!open) return null;
 
   const handlePasteFromClipboard = async () => {
     try {
@@ -80,22 +70,18 @@ export function SampleImportModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="sample-import-title"
-      onClick={onClose}
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      ariaLabelledBy="sample-import-title"
+      backdropClassName="bg-black/40 backdrop-blur-sm"
+      panelClassName="yuzu-modal w-full max-w-2xl max-h-[88vh] border flex flex-col overflow-hidden shadow-2xl"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-border)',
+        color: 'var(--yuzu-text)',
+      }}
     >
-      <div
-        className="yuzu-modal w-full max-w-2xl max-h-[88vh] border flex flex-col overflow-hidden shadow-2xl"
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-border)',
-          color: 'var(--yuzu-text)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
         <div
           className="px-4 py-3 border-b flex items-center justify-between gap-3 shrink-0"
@@ -302,7 +288,6 @@ export function SampleImportModal({
             <span>Import {parsedCases.length} Case(s)</span>
           </Button>
         </div>
-      </div>
-    </div>
+    </AnimatedModal>
   );
 }

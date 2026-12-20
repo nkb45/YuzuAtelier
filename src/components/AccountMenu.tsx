@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ChevronDown, Cloud, CloudOff, Globe, LogIn, LogOut, Palette, RefreshCw, ShieldCheck, Store, Users, WifiOff, Wrench } from 'lucide-react';
+import { AlertCircle, ChevronDown, Cloud, CloudOff, Globe, LogIn, LogOut, RefreshCw, ShieldCheck, Users, WifiOff } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchPublicProfileByUid } from '../services/publicProfileService';
 import type { PublicProfile } from '../types';
-import { isAdminHandle } from '../utils/publicProfileUtils';
+import { AnimatedDropdown } from './ui/AnimatedOverlay';
 
 export type CloudSyncState = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
@@ -28,9 +28,6 @@ export function AccountMenu({
   onSyncNow,
   onOpenProfile,
   onOpenCreators,
-  onOpenThemeStore,
-  onOpenMarketplace,
-  onOpenDeveloperHub,
   onOpenAiAdmin,
   onNotice,
 }: AccountMenuProps) {
@@ -257,16 +254,16 @@ export function AccountMenu({
         <ChevronDown className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
       </button>
 
-      {open && (
-        <div
-          className="absolute right-0 mt-1.5 w-68 border shadow-xl z-50 overflow-hidden text-xs rounded-[var(--yuzu-card-radius)]"
-          style={{
-            backgroundColor: 'var(--yuzu-surface)',
-            borderColor: 'var(--yuzu-hairline)',
-            color: 'var(--yuzu-text)',
-            boxShadow: 'var(--yuzu-shadow-elevated)',
-          }}
-        >
+      <AnimatedDropdown
+        open={open}
+        className="absolute right-0 mt-1.5 w-68 border shadow-xl z-50 overflow-hidden text-xs rounded-[var(--yuzu-card-radius)]"
+        style={{
+          backgroundColor: 'var(--yuzu-surface)',
+          borderColor: 'var(--yuzu-hairline)',
+          color: 'var(--yuzu-text)',
+          boxShadow: 'var(--yuzu-shadow-elevated)',
+        }}
+      >
           <div className="px-3 py-2.5 border-b" style={{ borderColor: 'var(--yuzu-hairline)' }}>
             <div className="flex items-center gap-2.5">
               {showAvatarImg ? (
@@ -293,7 +290,7 @@ export function AccountMenu({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="font-semibold truncate">{displayName}</span>
-                  {isAdminHandle(profileOverride?.handle) && (
+                  {isAiAdmin && (
                     <span
                       className="px-1.5 py-0.5 text-[10px] font-semibold inline-flex items-center gap-0.5 shrink-0 border rounded-[var(--yuzu-control-radius)]"
                       style={{
@@ -411,48 +408,6 @@ export function AccountMenu({
               </button>
             )}
 
-            {onOpenThemeStore && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onOpenThemeStore();
-                }}
-                className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
-              >
-                <Palette className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-                <span>Theme Store & Publish</span>
-              </button>
-            )}
-
-            {onOpenMarketplace && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onOpenMarketplace();
-                }}
-                className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
-              >
-                <Store className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-                <span>Extension Marketplace</span>
-              </button>
-            )}
-
-            {onOpenDeveloperHub && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onOpenDeveloperHub();
-                }}
-                className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
-              >
-                <Wrench className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-                <span>Developer Hub</span>
-              </button>
-            )}
-
             {isAiAdmin && (
               <button
                 type="button"
@@ -481,8 +436,7 @@ export function AccountMenu({
               <span>Sign out</span>
             </button>
           </div>
-        </div>
-      )}
+      </AnimatedDropdown>
     </div>
   );
 }

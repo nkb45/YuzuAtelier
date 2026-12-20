@@ -26,7 +26,7 @@ import type {
   ReviewSummary,
 } from '../../services/marketplaceService';
 import type { CustomWidgetDefinition, GlobalSettings, ThemeDefinition } from '../../types';
-import { isAdminHandle } from '../../utils/publicProfileUtils';
+import { isVerifiedAdminAuthorUid } from '../../utils/publicProfileUtils';
 
 export type MarketplaceTab =
   | 'discover'
@@ -285,13 +285,14 @@ function getReviewStat(
     : { averageRating: 0, reviewCount: 0 };
 }
 
-function getTrustTier(opts: {
+export function getTrustTier(opts: {
   isOfficial?: boolean;
-  authorHandle?: string;
+  authorUid?: string;
+  adminUids?: ReadonlySet<string> | readonly string[];
   isValidated?: boolean;
 }): MarketplaceTrustTier {
   if (opts.isOfficial) return 'official';
-  if (opts.authorHandle && isAdminHandle(opts.authorHandle)) return 'verified-admin';
+  if (opts.authorUid && isVerifiedAdminAuthorUid(opts.authorUid, opts.adminUids)) return 'verified-admin';
   if (opts.isValidated) return 'validated';
   return 'community';
 }
@@ -304,6 +305,7 @@ export interface BuildCatalogInput {
   extensionThemes: ThemeDefinition[];
   devProjects?: ExtensionDevProject[];
   reviewSummaries?: Record<string, ReviewSummary>;
+  adminUids?: ReadonlySet<string> | readonly string[];
 }
 
 function isCustomWidgetTaggedExtension(ext: {
@@ -328,6 +330,7 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
     extensionThemes,
     devProjects = [],
     reviewSummaries = {},
+    adminUids,
   } = input;
 
   const items: MarketplaceItem[] = [];
@@ -457,7 +460,11 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       hasUpdate,
       installedVersion: local?.installedVersion,
       latestVersion: pub.version,
-      trustTier: getTrustTier({ authorHandle: pub.authorHandle, isValidated: true }),
+      trustTier: getTrustTier({
+        authorUid: pub.authorUid,
+        adminUids,
+        isValidated: true,
+      }),
       compatibility: compat,
       permissions: pub.permissions || [],
       dependencies: pub.dependencies || {},
@@ -584,7 +591,11 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       hasUpdate: false,
       installedVersion: local.installedVersion,
       latestVersion: local.installedVersion,
-      trustTier: getTrustTier({ authorHandle: local.authorHandle, isValidated: true }),
+      trustTier: getTrustTier({
+        authorUid: local.authorUid || local.manifest.authorUid,
+        adminUids,
+        isValidated: true,
+      }),
       compatibility: compat,
       permissions: local.manifest.permissions || [],
       dependencies: local.manifest.dependencies || {},
@@ -641,7 +652,12 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       hasUpdate: false,
       installedVersion: isInstalled ? theme.version || '1.0.0' : undefined,
       latestVersion: theme.version || '1.0.0',
-      trustTier: getTrustTier({ isOfficial: isOff, isValidated: true }),
+      trustTier: getTrustTier({
+        isOfficial: isOff,
+        authorUid: theme.authorUid,
+        adminUids,
+        isValidated: true,
+      }),
       compatibility: { compatible: true, reasons: [] },
       permissions: [],
       dependencies: {},

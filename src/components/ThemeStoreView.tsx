@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { auth } from '../firebase';
+import { AnimatedModal } from './ui/AnimatedOverlay';
 import { useAuth } from '../contexts/AuthContext';
 import {
   BUILTIN_COMMUNITY_THEMES,
@@ -651,28 +652,22 @@ export function ThemeStoreView({
   const isBuiltinCommunity = (id: string) => BUILTIN_COMMUNITY_THEMES.some((t) => t.id === id);
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex justify-end md:p-3"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="theme-store-title"
+    <AnimatedModal
+      open={true}
+      onClose={onBack}
+      closeOnEscape={false}
+      variant="drawer-right"
+      panelAs="aside"
+      zIndexClass="z-40"
+      backdropClassName="bg-black/30 backdrop-blur-sm"
+      ariaLabelledBy="theme-store-title"
+      panelClassName="w-full md:w-[760px] lg:w-[860px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-border)',
+        color: 'var(--yuzu-text)',
+      }}
     >
-      {/* Subtle scrim so underlying IDE/Home visibly previews theme changes live */}
-      <div
-        className="fixed inset-0 bg-black/30 backdrop-blur-sm"
-        onClick={onBack}
-        aria-hidden="true"
-      />
-
-      {/* Right-Side Settings-Style Drawer */}
-      <aside
-        className="relative z-10 w-full md:w-[760px] lg:w-[860px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal"
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-border)',
-          color: 'var(--yuzu-text)',
-        }}
-      >
         {/* Live Preview Banner */}
         {previewTheme && (
           <div
@@ -1966,7 +1961,6 @@ export function ThemeStoreView({
           </aside>
         </div>
       )}
-      </aside>
-    </div>
+    </AnimatedModal>
   );
 }

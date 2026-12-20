@@ -225,7 +225,7 @@ export function MarketplaceBrowseView({
                 style={{
                   backgroundColor: 'var(--yuzu-accent)',
                   borderColor: 'var(--yuzu-accent)',
-                  color: '#111827',
+                  color: 'var(--yuzu-accent-text)',
                   borderRadius: 'var(--yuzu-control-radius)',
                 }}
               >
@@ -271,7 +271,7 @@ export function MarketplaceBrowseView({
                 style={{
                   backgroundColor: 'var(--yuzu-accent)',
                   borderColor: 'var(--yuzu-accent)',
-                  color: '#111827',
+                  color: 'var(--yuzu-accent-text)',
                   borderRadius: 'var(--yuzu-control-radius)',
                 }}
               >
@@ -578,7 +578,7 @@ export function MarketplaceBrowseView({
               style={{
                 backgroundColor: 'var(--yuzu-accent)',
                 borderColor: 'var(--yuzu-accent)',
-                color: '#111827',
+                color: 'var(--yuzu-accent-text)',
                 borderRadius: 'var(--yuzu-control-radius)',
               }}
             >

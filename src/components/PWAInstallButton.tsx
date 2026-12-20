@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Download, RefreshCw, Share, Smartphone, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall, usePWAUpdate } from '../hooks/usePWAInstall';
+import { AnimatedModal } from './ui/AnimatedOverlay';
 
 export interface PWAInstallButtonProps {
   variant?: 'header' | 'compact' | 'card';
@@ -68,7 +69,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Add to Home Screen (iOS)</span>
           </button>
-          {showIOSGuide && <IOSInstallModal onClose={() => setShowIOSGuide(false)} />}
+          <IOSInstallModal open={showIOSGuide} onClose={() => setShowIOSGuide(false)} />
         </>
       );
     }
@@ -138,7 +139,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             Install App
           </span>
         </button>
-        {showIOSGuide && <IOSInstallModal onClose={() => setShowIOSGuide(false)} />}
+        <IOSInstallModal open={showIOSGuide} onClose={() => setShowIOSGuide(false)} />
       </>
     );
   }
@@ -146,22 +147,20 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   return null;
 };
 
-const IOSInstallModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+const IOSInstallModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="ios-install-title"
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      ariaLabelledBy="ios-install-title"
+      backdropClassName="bg-black/50 backdrop-blur-xs"
+      panelClassName="yuzu-modal w-full max-w-sm border p-5 shadow-xl space-y-3"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-border)',
+        color: 'var(--yuzu-text)',
+      }}
     >
-      <div
-        className="yuzu-modal w-full max-w-sm border p-5 shadow-xl space-y-3"
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-border)',
-          color: 'var(--yuzu-text)',
-        }}
-      >
         <div className="flex items-center justify-between gap-2">
           <h3 id="ios-install-title" className="font-display text-sm font-bold">
             Install YuzuCode on iOS
@@ -207,8 +206,7 @@ const IOSInstallModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         >
           Done
         </button>
-      </div>
-    </div>
+    </AnimatedModal>
   );
 };
 

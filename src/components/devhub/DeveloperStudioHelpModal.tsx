@@ -13,6 +13,7 @@ import {
   Workflow,
   X,
 } from 'lucide-react';
+import { AnimatedModal } from '../ui/AnimatedOverlay';
 
 import overviewHubImg from '../../assets/images/guide/guide_overview_hub.png';
 import validatorImg from '../../assets/images/guide/guide_validator.png';
@@ -535,8 +536,6 @@ export function DeveloperStudioHelpModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, lightboxIndex, lightboxItems.length, onClose]);
 
-  if (!open) return null;
-
   const activeLightbox =
     lightboxIndex !== null ? lightboxItems[lightboxIndex] || null : null;
 
@@ -545,24 +544,23 @@ export function DeveloperStudioHelpModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Developer Studio How-to Guide"
+    <>
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      closeOnEscape={false}
+      ariaLabel="Developer Studio How-to Guide"
+      backdropClassName="backdrop-blur-xs"
+      backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
+      containerClassName="flex items-center justify-center p-2.5 sm:p-5"
+      panelClassName="w-full max-w-6xl max-h-[94vh] flex flex-col border overflow-hidden"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-hairline)',
+        borderRadius: 'var(--yuzu-card-radius)',
+        boxShadow: 'var(--yuzu-shadow)',
+      }}
     >
-      <div
-        className="w-full max-w-6xl max-h-[94vh] flex flex-col border overflow-hidden"
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-hairline)',
-          borderRadius: 'var(--yuzu-card-radius)',
-          boxShadow: 'var(--yuzu-shadow)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
         <div
           className="px-5 py-3.5 border-b flex items-center justify-between gap-4 shrink-0"
@@ -906,12 +904,13 @@ export function DeveloperStudioHelpModal({
             )}
           </div>
         </div>
-      </div>
+    </AnimatedModal>
 
       {/* Lightbox Zoom Overlay with Next / Prev */}
       {activeLightbox && lightboxIndex !== null && (
         <div
-          className="fixed inset-0 z-[60] flex flex-col items-center justify-center p-4 sm:p-8 gap-3"
+          className="fixed inset-0 z-[60] flex flex-col items-center justify-center p-4 sm:p-8 gap-3 yuzu-overlay-backdrop"
+          data-state="open"
           style={{ backgroundColor: 'rgba(10, 12, 16, 0.9)' }}
           onClick={(e) => {
             e.stopPropagation();
@@ -1013,6 +1012,6 @@ export function DeveloperStudioHelpModal({
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

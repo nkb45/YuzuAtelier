@@ -1,8 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  Blocks,
   Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Circle,
   Code2,
   Copy,
+  Download,
   Edit3,
   ExternalLink,
   Eye,
@@ -13,6 +20,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Sparkles,
   ThumbsUp,
   User as UserIcon,
   Users,
@@ -21,6 +29,7 @@ import {
 import type { User } from 'firebase/auth';
 import { auth } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
+import type { HydratedPublishedExtension } from '../services/extensionStoreService';
 import {
   fetchPublicProfileByQuery,
   fetchPublicProfileByUid,
@@ -33,16 +42,24 @@ import {
   PublicProfileDraft,
   ThemeDefinition,
 } from '../types';
+import { checkIsMarketplaceAdmin, fetchVerifiedAdminUids } from '../services/marketplaceService';
 import {
   buildDefaultHandle,
   buildExternalProfileLinks,
   buildProfileShareUrl,
-  isAdminHandle,
-  isValidBannerColor,
+  computeProfileCompleteness,
+  isVerifiedAdminAuthorUid,
   normalizeProfileHandle,
   PROFILE_BANNER_PRESETS,
+  PROFILE_GRADIENT_PRESETS,
+  resolveProfileBannerStyle,
+  SOCIAL_SERVICE_META,
+  SocialServiceId,
   validatePublicProfileDraft,
+  validateSocialHandle,
 } from '../utils/publicProfileUtils';
+import { ExtensionIcon } from './IconResolver';
+import { AnimatedModal } from './ui';
 
 export type PublicProfileModalTab = 'profile' | 'edit' | 'directory';
 
@@ -56,12 +73,45 @@ export interface PublicProfileModalProps {
   } | null;
   initialMode?: PublicProfileModalTab;
   publishedThemes: ThemeDefinition[];
+  publishedExtensions?: HydratedPublishedExtension[];
   activeThemeId: string;
   onClose: () => void;
   onApplyTheme: (theme: ThemeDefinition) => void;
   onStartPreviewTheme?: (theme: ThemeDefinition) => void;
   onOpenThemeStore?: () => void;
+  onOpenMarketplaceItem?: (tab: 'widgets' | 'plugins' | 'themes' | 'custom-widgets', itemId?: string) => void;
   onNotice?: (kind: 'ok' | 'err', text: string) => void;
+}
+
+function SocialServiceIcon({ service }: { service: SocialServiceId }) {
+  if (service === 'github') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        width="13"
+        height="13"
+        fill="currentColor"
+        aria-hidden="true"
+        className="shrink-0"
+      >
+        <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+      </svg>
+    );
+  }
+  const monogram = service === 'atcoder' ? 'AC' : 'CF';
+  return (
+    <span
+      aria-hidden="true"
+      className="w-[18px] h-[18px] border inline-flex items-center justify-center font-mono text-[9px] font-bold leading-none shrink-0 rounded-[var(--yuzu-control-radius)]"
+      style={{
+        borderColor: 'var(--yuzu-border-strong)',
+        backgroundColor: 'var(--yuzu-surface)',
+        color: 'var(--yuzu-text)',
+      }}
+    >
+      {monogram}
+    </span>
+  );
 }
 
 function makeInitialDraft(user: User | null, existing: PublicProfile | null): PublicProfileDraft {
@@ -71,7 +121,7 @@ function makeInitialDraft(user: User | null, existing: PublicProfile | null): Pu
       displayName: existing.displayName,
       bio: existing.bio,
       photoURL: existing.photoURL || '',
-      bannerColor: existing.bannerColor || PROFILE_BANNER_PRESETS[0],
+      bannerColor: existing.bannerColor || undefined,
       favoriteStandard: existing.favoriteStandard,
       atcoderHandle: existing.atcoderHandle || '',
       codeforcesHandle: existing.codeforcesHandle || '',
@@ -87,7 +137,7 @@ function makeInitialDraft(user: User | null, existing: PublicProfile | null): Pu
     displayName: fallbackName.slice(0, 48),
     bio: '',
     photoURL: user?.photoURL || '',
-    bannerColor: PROFILE_BANNER_PRESETS[0],
+    bannerColor: undefined,
     favoriteStandard: 'cpp20',
     atcoderHandle: '',
     codeforcesHandle: '',
@@ -121,15 +171,18 @@ export function PublicProfileModal({
   fallbackAuthor = null,
   initialMode = 'profile',
   publishedThemes,
+  publishedExtensions = [],
   activeThemeId,
   onClose,
   onApplyTheme,
   onStartPreviewTheme,
   onOpenThemeStore,
+  onOpenMarketplaceItem,
   onNotice,
 }: PublicProfileModalProps) {
   const { user, openAuthModal, refreshAuthUser } = useAuth();
   const [tab, setTab] = useState<PublicProfileModalTab>(initialMode);
+  const [portfolioTab, setPortfolioTab] = useState<'themes' | 'extensions'>('themes');
   const [activeQuery, setActiveQuery] = useState<string | null>(targetQuery);
 
   const [viewedProfile, setViewedProfile] = useState<PublicProfile | null>(null);
@@ -144,6 +197,27 @@ export function PublicProfileModal({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
+  const [verifiedAdminUids, setVerifiedAdminUids] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void Promise.all([
+      fetchVerifiedAdminUids(),
+      checkIsMarketplaceAdmin(user),
+    ]).then(([uids, selfIsAdmin]) => {
+      if (!active) return;
+      const merged = new Set<string>(uids);
+      if (selfIsAdmin && user?.uid && user.emailVerified) {
+        merged.add(user.uid);
+      }
+      setVerifiedAdminUids(merged);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, user]);
 
   // Sync props when opened or target changes
   useEffect(() => {
@@ -154,19 +228,6 @@ export function PublicProfileModal({
     setSaveError('');
     setCopiedLink(false);
   }, [open, targetQuery, initialMode]);
-
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
 
   const loadedQueryRef = useRef<string | null>(null);
 
@@ -253,9 +314,30 @@ export function PublicProfileModal({
     return publishedThemes.filter((t) => t.authorUid === effectiveTargetUid);
   }, [publishedThemes, effectiveTargetUid]);
 
+  const creatorExtensions = useMemo(() => {
+    if (!effectiveTargetUid) return [];
+    return publishedExtensions.filter((e) => e.authorUid === effectiveTargetUid);
+  }, [publishedExtensions, effectiveTargetUid]);
+
+  useEffect(() => {
+    if (!open || tab !== 'profile') return;
+    if (creatorThemes.length === 0 && creatorExtensions.length > 0) {
+      setPortfolioTab('extensions');
+    } else {
+      setPortfolioTab('themes');
+    }
+  }, [open, tab, effectiveTargetUid, creatorThemes.length, creatorExtensions.length]);
+
   const totalLikes = useMemo(
-    () => creatorThemes.reduce((sum, t) => sum + (t.likeCount || 0), 0),
-    [creatorThemes]
+    () =>
+      creatorThemes.reduce((sum, t) => sum + (t.likeCount || 0), 0) +
+      creatorExtensions.reduce((sum, e) => sum + (e.likeCount || 0), 0),
+    [creatorThemes, creatorExtensions]
+  );
+
+  const totalInstalls = useMemo(
+    () => creatorExtensions.reduce((sum, e) => sum + (e.installCount || 0), 0),
+    [creatorExtensions]
   );
 
   const externalLinks = useMemo(
@@ -277,7 +359,36 @@ export function PublicProfileModal({
     );
   }, [directory, directorySearch]);
 
-  if (!open) return null;
+  const draftSeed = user?.uid || draft.handle || 'yuzu-creator';
+  const draftBannerStyle = useMemo(
+    () => resolveProfileBannerStyle(draft.bannerColor, draftSeed),
+    [draft.bannerColor, draftSeed]
+  );
+
+  const profileCompleteness = useMemo(
+    () => computeProfileCompleteness(draft, user?.photoURL),
+    [draft, user?.photoURL]
+  );
+
+  const socialValidation = useMemo(
+    () => ({
+      atcoder: validateSocialHandle('atcoder', draft.atcoderHandle),
+      codeforces: validateSocialHandle('codeforces', draft.codeforcesHandle),
+      github: validateSocialHandle('github', draft.githubHandle),
+    }),
+    [draft.atcoderHandle, draft.codeforcesHandle, draft.githubHandle]
+  );
+
+  const previewLinks = useMemo(
+    () =>
+      buildExternalProfileLinks({
+        atcoderHandle: socialValidation.atcoder.valid ? socialValidation.atcoder.normalized : undefined,
+        codeforcesHandle: socialValidation.codeforces.valid ? socialValidation.codeforces.normalized : undefined,
+        githubHandle: socialValidation.github.valid ? socialValidation.github.normalized : undefined,
+        websiteUrl: draft.websiteUrl,
+      }),
+    [socialValidation, draft.websiteUrl]
+  );
 
   const handleCopyShareLink = async (profileToShare: Pick<PublicProfile, 'uid' | 'handle'>) => {
     const url = buildProfileShareUrl(profileToShare);
@@ -358,44 +469,233 @@ export function PublicProfileModal({
     viewedProfile?.photoURL ||
     (isOwnProfile ? user?.photoURL : fallbackAuthor?.photoUrl) ||
     undefined;
-  const resolvedBanner =
-    viewedProfile?.bannerColor && isValidBannerColor(viewedProfile.bannerColor)
-      ? viewedProfile.bannerColor
-      : PROFILE_BANNER_PRESETS[0];
+  const resolvedBannerStyle = resolveProfileBannerStyle(
+    viewedProfile?.bannerColor,
+    viewedProfile?.uid || effectiveTargetUid || fallbackAuthor?.uid || viewedProfile?.handle || resolvedName
+  );
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="public-profile-modal-title"
-    >
-      <div
-        className="fixed inset-0 bg-black/45 backdrop-blur-xs"
-        onClick={onClose}
-        aria-hidden="true"
-      />
+  const renderBusinessCardPreview = () => {
+    const previewName = draft.displayName.trim() || 'Your Name';
+    const previewHandle = draft.handle.trim() || 'handle';
+    const previewPhoto = (draft.photoURL || user?.photoURL || '').trim();
+    const validPreviewPhoto = /^https:\/\/.+$/i.test(previewPhoto) ? previewPhoto : '';
+    const isPreviewAdmin = isVerifiedAdminAuthorUid(user?.uid, verifiedAdminUids);
 
+    return (
       <div
-        className="yuzu-modal relative z-10 w-full max-w-3xl max-h-[88vh] border shadow-2xl flex flex-col overflow-hidden"
+        className="border overflow-hidden flex flex-col"
         style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-border)',
-          color: 'var(--yuzu-text)',
+          backgroundColor: 'var(--yuzu-bg)',
+          borderColor: 'var(--yuzu-hairline)',
           borderRadius: 'var(--yuzu-card-radius)',
         }}
       >
-        {/* Top Modal Header */}
-        <header
-          className="px-4 sm:px-5 py-3 border-b flex items-center justify-between gap-3 shrink-0"
+        {/* Banner */}
+        <div
+          className="h-20 w-full relative overflow-hidden"
           style={{
-            backgroundColor: 'var(--yuzu-header-bg)',
-            borderColor: 'var(--yuzu-hairline)',
+            backgroundColor: draftBannerStyle.backgroundColor,
+            backgroundImage: draftBannerStyle.backgroundImage,
           }}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="absolute inset-0 yuzu-banner-texture-subtle" />
+          <div
+            className="absolute inset-x-0 bottom-0 h-8"
+            style={{
+              background:
+                'linear-gradient(to top, color-mix(in srgb, #000000 28%, transparent) 0%, transparent 100%)',
+            }}
+          />
+          {!draft.isPublic && (
+            <span
+              className="absolute top-2 right-2 px-1.5 py-0.5 text-[10px] font-medium border rounded-[var(--yuzu-control-radius)]"
+              style={{
+                backgroundColor: 'rgba(17, 20, 17, 0.72)',
+                borderColor: 'rgba(255, 255, 255, 0.2)',
+                color: '#FDE68A',
+              }}
+            >
+              Draft
+            </span>
+          )}
+        </div>
+
+        <div className="px-4 pb-4 -mt-7 relative z-10 space-y-3">
+          {/* Avatar + Standard */}
+          <div className="flex items-end justify-between gap-2">
+            {validPreviewPhoto ? (
+              <img
+                src={validPreviewPhoto}
+                alt={previewName}
+                referrerPolicy="no-referrer"
+                className="w-14 h-14 object-cover border-2 shrink-0 rounded-[var(--yuzu-control-radius)]"
+                style={{
+                  borderColor: 'var(--yuzu-bg)',
+                  backgroundColor: 'var(--yuzu-surface)',
+                  boxShadow: '0 0 0 1px var(--yuzu-border-strong)',
+                }}
+              />
+            ) : (
+              <div
+                className="w-14 h-14 border-2 flex items-center justify-center font-display font-bold text-lg shrink-0 rounded-[var(--yuzu-control-radius)]"
+                style={{
+                  borderColor: 'var(--yuzu-bg)',
+                  backgroundColor: draftBannerStyle.backgroundColor,
+                  backgroundImage: draftBannerStyle.backgroundImage,
+                  color: '#FFFFFF',
+                  boxShadow: '0 0 0 1px var(--yuzu-border-strong)',
+                }}
+              >
+                {previewName.slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            {draft.favoriteStandard && (
+              <span
+                className="text-[10px] font-mono pb-0.5"
+                style={{ color: 'var(--yuzu-text-subtle)' }}
+              >
+                {draft.favoriteStandard.toUpperCase()}
+              </span>
+            )}
+          </div>
+
+          {/* Name / Handle / Admin badge */}
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-display font-bold text-sm truncate">{previewName}</span>
+              {isPreviewAdmin && (
+                <span
+                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold shrink-0"
+                  style={{ color: 'var(--yuzu-accent)' }}
+                  title="Verified Admin Creator"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Admin</span>
+                </span>
+              )}
+            </div>
+            <div className="text-[11px] font-mono truncate" style={{ color: 'var(--yuzu-accent)' }}>
+              @{previewHandle}
+            </div>
+          </div>
+
+          {/* Bio */}
+          {draft.bio.trim() ? (
+            <p className="text-[11.5px] leading-relaxed whitespace-pre-wrap line-clamp-4" style={{ color: 'var(--yuzu-text-muted)' }}>
+              {draft.bio.trim()}
+            </p>
+          ) : (
+            <p className="text-[11px] italic" style={{ color: 'var(--yuzu-text-subtle)' }}>
+              Add a short bio to introduce yourself to other creators.
+            </p>
+          )}
+
+          {/* Social Links */}
+          {previewLinks.length > 0 && (
+            <div
+              className="pt-2.5 border-t flex flex-wrap gap-1.5"
+              style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)' }}
+            >
+              {previewLinks.map((lnk) => (
+                <span
+                  key={lnk.id}
+                  className="px-2 py-1 border inline-flex items-center gap-1 text-[10.5px] rounded-[var(--yuzu-control-radius)]"
+                  style={{
+                    backgroundColor: 'var(--yuzu-surface)',
+                    borderColor: 'var(--yuzu-hairline)',
+                    color: 'var(--yuzu-text-muted)',
+                  }}
+                >
+                  {lnk.id === 'atcoder' || lnk.id === 'codeforces' || lnk.id === 'github' ? (
+                    <SocialServiceIcon service={lnk.id} />
+                  ) : (
+                    <LinkIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="font-mono truncate max-w-[120px]">{lnk.value}</span>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Profile Completeness */}
+          <div
+            className="pt-3 border-t space-y-2"
+            style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)' }}
+          >
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium" style={{ color: 'var(--yuzu-text)' }}>
+                Profile completeness
+              </span>
+              <span className="font-mono tabular-nums font-semibold" style={{ color: 'var(--yuzu-accent)' }}>
+                {profileCompleteness.completed}/{profileCompleteness.total}
+              </span>
+            </div>
+            <div
+              className="w-full h-1.5 overflow-hidden rounded-[var(--yuzu-control-radius)]"
+              style={{ backgroundColor: 'var(--yuzu-surface-alt)' }}
+              role="progressbar"
+              aria-valuenow={profileCompleteness.completed}
+              aria-valuemin={0}
+              aria-valuemax={profileCompleteness.total}
+              aria-label="Profile completeness"
+            >
+              <div
+                className="h-full transition-all duration-200"
+                style={{
+                  width: `${Math.round(profileCompleteness.ratio * 100)}%`,
+                  backgroundColor: 'var(--yuzu-accent)',
+                }}
+              />
+            </div>
+            <ul className="grid grid-cols-1 gap-1 pt-0.5">
+              {profileCompleteness.items.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex items-center gap-1.5 text-[10.5px]"
+                  style={{ color: item.done ? 'var(--yuzu-text-muted)' : 'var(--yuzu-text-subtle)' }}
+                >
+                  {item.done ? (
+                    <CheckCircle2 className="w-3 h-3 shrink-0" style={{ color: 'var(--yuzu-green)' }} aria-hidden="true" />
+                  ) : (
+                    <Circle className="w-3 h-3 shrink-0 opacity-60" aria-hidden="true" />
+                  )}
+                  <span className={item.done ? 'line-through opacity-75' : ''}>{item.label}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      ariaLabelledBy="public-profile-modal-title"
+      containerClassName="flex items-center justify-center p-3 sm:p-5"
+      backdropClassName="bg-black/55 backdrop-blur-[4px]"
+      panelClassName="yuzu-modal w-full max-w-4xl max-h-[88vh] border flex flex-col overflow-hidden"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-border-strong)',
+        color: 'var(--yuzu-text)',
+        boxShadow:
+          'inset 0 1px 0 color-mix(in srgb, #ffffff 8%, transparent), 0 32px 64px -24px rgba(0, 0, 0, 0.5)',
+      }}
+    >
+        {/* Top Modal Header */}
+        <header
+          className="px-5 sm:px-6 py-3.5 border-b flex items-center justify-between gap-3 shrink-0"
+          style={{
+            backgroundColor: 'var(--yuzu-header-bg)',
+            borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 80%, transparent)',
+          }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
             <Globe className="w-4 h-4 shrink-0" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-            <h2 id="public-profile-modal-title" className="font-display font-semibold text-sm truncate">
+            <h2 id="public-profile-modal-title" className="font-display font-semibold text-sm tracking-tight truncate">
               {tab === 'directory'
                 ? 'YuzuCode Creators'
                 : tab === 'edit'
@@ -553,12 +853,30 @@ export function PublicProfileModal({
               </div>
 
               {loadingDirectory ? (
-                <div className="py-12 text-center text-xs" style={{ color: 'var(--yuzu-text-muted)' }}>
-                  Loading public creators...
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4" aria-label="Loading public creators">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div
+                      key={idx}
+                      className="border overflow-hidden"
+                      style={{
+                        backgroundColor: 'var(--yuzu-bg)',
+                        borderColor: 'var(--yuzu-hairline)',
+                        borderRadius: 'var(--yuzu-card-radius)',
+                      }}
+                    >
+                      <div className="h-10 yuzu-skeleton" />
+                      <div className="p-4 -mt-5 space-y-2.5">
+                        <div className="w-11 h-11 yuzu-skeleton border-2" style={{ borderColor: 'var(--yuzu-bg)' }} />
+                        <div className="h-3.5 w-1/2 yuzu-skeleton" />
+                        <div className="h-2.5 w-1/3 yuzu-skeleton" />
+                        <div className="h-3 w-5/6 yuzu-skeleton" />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : filteredDirectory.length === 0 ? (
                 <div
-                  className="border p-10 text-center space-y-2"
+                  className="border p-12 text-center space-y-2.5"
                   style={{
                     backgroundColor: 'var(--yuzu-bg)',
                     borderColor: 'var(--yuzu-hairline)',
@@ -574,9 +892,14 @@ export function PublicProfileModal({
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {filteredDirectory.map((creator) => {
-                    const count = publishedThemes.filter((t) => t.authorUid === creator.uid).length;
+                    const themeCount = publishedThemes.filter((t) => t.authorUid === creator.uid).length;
+                    const extCount = publishedExtensions.filter((e) => e.authorUid === creator.uid).length;
+                    const creatorBanner = resolveProfileBannerStyle(
+                      creator.bannerColor,
+                      creator.uid || creator.handle || creator.displayName
+                    );
                     return (
                       <button
                         key={creator.uid}
@@ -586,93 +909,118 @@ export function PublicProfileModal({
                           setViewedProfile(creator);
                           setTab('profile');
                         }}
-                        className="yuzu-card yuzu-card-interactive border text-left overflow-hidden cursor-pointer flex flex-col"
+                        className="group yuzu-atelier-card border text-left overflow-hidden cursor-pointer flex flex-col"
                         style={{
                           backgroundColor: 'var(--yuzu-bg)',
                           borderColor: 'var(--yuzu-hairline)',
                         }}
                       >
+                        {/* Textured Banner Strip */}
                         <div
-                          className="h-2.5 w-full"
+                          className="h-11 w-full relative overflow-hidden"
                           style={{
-                            backgroundColor:
-                              creator.bannerColor && isValidBannerColor(creator.bannerColor)
-                                ? creator.bannerColor
-                                : PROFILE_BANNER_PRESETS[0],
+                            backgroundColor: creatorBanner.backgroundColor,
+                            backgroundImage: creatorBanner.backgroundImage,
                           }}
-                        />
-                        <div className="p-3.5 flex items-start gap-3">
-                          {creator.photoURL ? (
-                            <img
-                              src={creator.photoURL}
-                              alt={creator.displayName}
-                              referrerPolicy="no-referrer"
-                              className="w-10 h-10 object-cover border shrink-0 rounded-[var(--yuzu-control-radius)]"
-                              style={{ borderColor: 'var(--yuzu-hairline)' }}
-                            />
-                          ) : (
-                            <div
-                              className="w-10 h-10 flex items-center justify-center font-display font-bold text-sm shrink-0 rounded-[var(--yuzu-control-radius)]"
-                              style={{
-                                backgroundColor: 'var(--yuzu-accent-soft)',
-                                color: 'var(--yuzu-accent)',
-                              }}
-                            >
-                              {creator.displayName.slice(0, 2).toUpperCase()}
-                            </div>
-                          )}
+                        >
+                          <div className="absolute inset-0 yuzu-banner-texture-subtle" />
+                        </div>
 
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="font-display font-semibold text-sm truncate">
-                                  {creator.displayName}
-                                </span>
-                                {isAdminHandle(creator.handle) && (
-                                  <span
-                                    className="px-1.5 py-0.5 text-[10px] font-semibold inline-flex items-center gap-1 shrink-0 rounded-[var(--yuzu-control-radius)] border"
-                                    style={{
-                                      backgroundColor: 'var(--yuzu-accent-soft)',
-                                      borderColor: 'var(--yuzu-accent)',
-                                      color: 'var(--yuzu-accent)',
-                                    }}
-                                  >
-                                    <ShieldCheck className="w-3 h-3" aria-hidden="true" />
-                                    Admin
-                                  </span>
-                                )}
+                        <div className="px-4 pb-4 -mt-5 relative z-10 flex flex-col gap-2.5 flex-1">
+                          <div className="flex items-end justify-between gap-2">
+                            {creator.photoURL ? (
+                              <img
+                                src={creator.photoURL}
+                                alt={creator.displayName}
+                                referrerPolicy="no-referrer"
+                                className="w-11 h-11 object-cover border-2 shrink-0 rounded-[var(--yuzu-control-radius)]"
+                                style={{
+                                  borderColor: 'var(--yuzu-bg)',
+                                  boxShadow: '0 0 0 1px var(--yuzu-border-strong), 0 6px 14px -8px rgba(0, 0, 0, 0.35)',
+                                }}
+                              />
+                            ) : (
+                              <div
+                                className="w-11 h-11 border-2 flex items-center justify-center font-display font-bold text-sm shrink-0 rounded-[var(--yuzu-control-radius)]"
+                                style={{
+                                  borderColor: 'var(--yuzu-bg)',
+                                  backgroundColor: creatorBanner.backgroundColor,
+                                  backgroundImage: creatorBanner.backgroundImage,
+                                  color: '#FFFFFF',
+                                  boxShadow: '0 0 0 1px var(--yuzu-border-strong), 0 6px 14px -8px rgba(0, 0, 0, 0.35)',
+                                }}
+                              >
+                                {creator.displayName.slice(0, 2).toUpperCase()}
                               </div>
-                              {creator.favoriteStandard && (
-                                <span
-                                  className="px-1.5 py-0.5 text-[10px] font-mono font-semibold shrink-0 rounded-[var(--yuzu-control-radius)]"
-                                  style={{
-                                    backgroundColor: 'var(--yuzu-surface-alt)',
-                                    color: 'var(--yuzu-text-muted)',
-                                  }}
-                                >
-                                  {creator.favoriteStandard.toUpperCase()}
-                                </span>
+                            )}
+
+                            {creator.favoriteStandard && (
+                              <span
+                                className="text-[10px] font-mono font-medium shrink-0 pb-0.5"
+                                style={{ color: 'var(--yuzu-text-subtle)' }}
+                              >
+                                {creator.favoriteStandard.toUpperCase()}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-display font-semibold text-sm truncate group-hover:text-[var(--yuzu-accent)] transition-colors">
+                                {creator.displayName}
+                              </span>
+                              {isVerifiedAdminAuthorUid(creator.uid, verifiedAdminUids) && (
+                                <ShieldCheck
+                                  className="w-3.5 h-3.5 shrink-0"
+                                  style={{ color: 'var(--yuzu-accent)' }}
+                                  aria-label="Admin Creator"
+                                />
                               )}
                             </div>
-                            <div className="text-[11px] font-mono truncate" style={{ color: 'var(--yuzu-accent)' }}>
+                            <div className="text-[11px] font-mono truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
                               @{creator.handle}
                             </div>
-                            {creator.bio && (
-                              <p
-                                className="text-[11px] mt-1.5 line-clamp-2"
-                                style={{ color: 'var(--yuzu-text-muted)' }}
-                              >
-                                {creator.bio}
-                              </p>
-                            )}
-                            <div
-                              className="mt-2 text-[10px] flex items-center gap-2 tabular-nums"
-                              style={{ color: 'var(--yuzu-text-subtle)' }}
+                          </div>
+
+                          {creator.bio && (
+                            <p
+                              className="text-xs leading-relaxed line-clamp-2"
+                              style={{ color: 'var(--yuzu-text-muted)' }}
                             >
-                              <span>{count} published theme{count === 1 ? '' : 's'}</span>
-                              {creator.atcoderHandle && <span>· AtCoder: {creator.atcoderHandle}</span>}
-                              {creator.githubHandle && <span>· GitHub: @{creator.githubHandle}</span>}
-                            </div>
+                              {creator.bio}
+                            </p>
+                          )}
+
+                          <div
+                            className="mt-auto pt-2.5 border-t text-[11px] flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums"
+                            style={{
+                              borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)',
+                              color: 'var(--yuzu-text-subtle)',
+                            }}
+                          >
+                            <span>
+                              {themeCount} theme{themeCount === 1 ? '' : 's'}
+                            </span>
+                            {extCount > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                  {extCount} extension{extCount === 1 ? '' : 's'}
+                                </span>
+                              </>
+                            )}
+                            {creator.atcoderHandle && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="truncate">AtCoder: {creator.atcoderHandle}</span>
+                              </>
+                            )}
+                            {!creator.atcoderHandle && creator.githubHandle && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="truncate">GitHub: @{creator.githubHandle}</span>
+                              </>
+                            )}
                           </div>
                         </div>
                       </button>
@@ -687,7 +1035,7 @@ export function PublicProfileModal({
           {/* TAB 2: EDIT OWN PROFILE                                        */}
           {/* ============================================================== */}
           {tab === 'edit' && (
-            <form onSubmit={(e) => void handleSaveProfile(e)} className="p-4 sm:p-6 space-y-4 text-xs">
+            <form onSubmit={(e) => void handleSaveProfile(e)} className="p-4 sm:p-6 text-xs">
               {!user ? (
                 <div
                   className="border p-6 text-center space-y-3"
@@ -713,317 +1061,460 @@ export function PublicProfileModal({
                   </button>
                 </div>
               ) : (
-                <>
-                  {!user.emailVerified && (
-                    <div
-                      className="p-3 border flex flex-wrap items-center justify-between gap-2"
-                      style={{
-                        backgroundColor: 'var(--yuzu-warning-soft)',
-                        borderColor: 'var(--yuzu-warning)',
-                        color: 'var(--yuzu-warning)',
-                        borderRadius: 'var(--yuzu-control-radius)',
-                      }}
-                    >
-                      <span>Verify your email address before saving a public profile.</span>
-                      <button
-                        type="button"
-                        onClick={() => openAuthModal('verify')}
-                        className="px-2.5 py-1 font-semibold border cursor-pointer rounded-[var(--yuzu-control-radius)]"
-                        style={{
-                          backgroundColor: 'var(--yuzu-surface)',
-                          borderColor: 'var(--yuzu-warning)',
-                        }}
-                      >
-                        Verify Email
-                      </button>
-                    </div>
-                  )}
-
-                  {saveError && (
-                    <div
-                      role="alert"
-                      className="p-3 border"
-                      style={{
-                        backgroundColor: 'var(--yuzu-red-soft)',
-                        borderColor: 'var(--yuzu-red)',
-                        color: 'var(--yuzu-red)',
-                        borderRadius: 'var(--yuzu-control-radius)',
-                      }}
-                    >
-                      {saveError}
-                    </div>
-                  )}
-
-                  {/* Banner Preview + Visibility */}
-                  <div
-                    className="border overflow-hidden"
-                    style={{
-                      borderColor: 'var(--yuzu-hairline)',
-                      borderRadius: 'var(--yuzu-card-radius)',
-                      backgroundColor: 'var(--yuzu-bg)',
-                    }}
-                  >
-                    <div
-                      className="h-14 w-full"
-                      style={{ backgroundColor: draft.bannerColor || PROFILE_BANNER_PRESETS[0] }}
-                    />
-                    <div className="p-3.5 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium mr-1" style={{ color: 'var(--yuzu-text-muted)' }}>
-                          Banner Accent:
-                        </span>
-                        {PROFILE_BANNER_PRESETS.map((hex) => {
-                          const selected = (draft.bannerColor || '').toUpperCase() === hex.toUpperCase();
-                          return (
-                            <button
-                              key={hex}
-                              type="button"
-                              aria-label={`Select banner color ${hex}`}
-                              onClick={() => setDraft((d) => ({ ...d, bannerColor: hex }))}
-                              className="w-5 h-5 border cursor-pointer rounded-[var(--yuzu-control-radius)]"
-                              style={{
-                                backgroundColor: hex,
-                                borderColor: selected ? 'var(--yuzu-text)' : 'transparent',
-                                outline: selected ? '2px solid var(--yuzu-accent)' : 'none',
-                              }}
-                            />
-                          );
-                        })}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setDraft((d) => ({ ...d, isPublic: !d.isPublic }))}
-                        aria-pressed={draft.isPublic}
-                        className="px-2.5 py-1 border font-medium flex items-center gap-1.5 cursor-pointer rounded-[var(--yuzu-control-radius)]"
-                        style={{
-                          backgroundColor: draft.isPublic ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
-                          borderColor: draft.isPublic ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
-                          color: draft.isPublic ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)',
-                        }}
-                      >
-                        {draft.isPublic ? (
-                          <>
-                            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Publicly Listed</span>
-                          </>
-                        ) : (
-                          <>
-                            <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Hidden (Draft)</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <label className="space-y-1">
-                      <span className="font-medium block">
-                        Public Handle <span style={{ color: 'var(--yuzu-text-subtle)' }}>(@handle)</span>
-                      </span>
-                      <div className="flex items-center border rounded-[var(--yuzu-control-radius)]" style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-bg)' }}>
-                        <span className="px-2.5 font-mono" style={{ color: 'var(--yuzu-text-muted)' }}>@</span>
-                        <input
-                          type="text"
-                          required
-                          maxLength={32}
-                          value={draft.handle}
-                          onChange={(e) =>
-                            setDraft((d) => ({ ...d, handle: normalizeProfileHandle(e.target.value) }))
-                          }
-                          placeholder="yuzu_coder"
-                          className="w-full pr-2.5 py-1.5 bg-transparent font-mono outline-none"
-                        />
-                      </div>
-                      <span className="text-[11px] block truncate" style={{ color: 'var(--yuzu-text-subtle)' }}>
-                        Share URL: /?u={draft.handle || 'handle'}
-                      </span>
-                    </label>
-
-                    <label className="space-y-1">
-                      <span className="font-medium block">Display Name</span>
-                      <input
-                        type="text"
-                        required
-                        maxLength={48}
-                        value={draft.displayName}
-                        onChange={(e) => setDraft((d) => ({ ...d, displayName: e.target.value }))}
-                        placeholder="Yuzu Creator"
-                        className="w-full px-2.5 py-1.5 border outline-none rounded-[var(--yuzu-control-radius)]"
-                        style={{
-                          backgroundColor: 'var(--yuzu-bg)',
-                          borderColor: 'var(--yuzu-hairline)',
-                          color: 'var(--yuzu-text)',
-                        }}
-                      />
-                    </label>
-                  </div>
-
-                  <label className="space-y-1 block">
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium">Bio</span>
-                      <span className="text-[11px] tabular-nums" style={{ color: 'var(--yuzu-text-subtle)' }}>
-                        {draft.bio.length}/300
-                      </span>
-                    </div>
-                    <textarea
-                      rows={3}
-                      maxLength={300}
-                      value={draft.bio}
-                      onChange={(e) => setDraft((d) => ({ ...d, bio: e.target.value }))}
-                      placeholder="Competitive programmer, C++ systems builder, custom theme author..."
-                      className="w-full px-2.5 py-2 border outline-none resize-none rounded-[var(--yuzu-control-radius)]"
+                <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_272px] gap-5 items-start">
+                  {/* Mobile collapsible preview */}
+                  <div className="lg:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setMobilePreviewOpen((v) => !v)}
+                      aria-expanded={mobilePreviewOpen}
+                      className="w-full px-3 py-2 border flex items-center justify-between gap-2 cursor-pointer rounded-[var(--yuzu-control-radius)]"
                       style={{
                         backgroundColor: 'var(--yuzu-bg)',
                         borderColor: 'var(--yuzu-hairline)',
                         color: 'var(--yuzu-text)',
                       }}
-                    />
-                  </label>
+                    >
+                      <span className="font-medium inline-flex items-center gap-2">
+                        <Eye className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                        <span>Card Preview</span>
+                      </span>
+                      <span className="inline-flex items-center gap-2 font-mono text-[11px] tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>
+                        <span>{profileCompleteness.completed}/{profileCompleteness.total}</span>
+                        {mobilePreviewOpen ? <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />}
+                      </span>
+                    </button>
+                    {mobilePreviewOpen && <div className="mt-2.5">{renderBusinessCardPreview()}</div>}
+                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <label className="space-y-1">
-                      <span className="font-medium block">Preferred C++ Standard</span>
-                      <select
-                        value={draft.favoriteStandard || ''}
-                        onChange={(e) =>
-                          setDraft((d) => ({
-                            ...d,
-                            favoriteStandard: (e.target.value || undefined) as CppStandard | undefined,
-                          }))
-                        }
-                        className="w-full px-2.5 py-1.5 border outline-none rounded-[var(--yuzu-control-radius)]"
+                  {/* Left: Edit Form */}
+                  <div className="space-y-4 min-w-0">
+                    {!user.emailVerified && (
+                      <div
+                        className="p-3 border flex flex-wrap items-center justify-between gap-2"
                         style={{
-                          backgroundColor: 'var(--yuzu-bg)',
-                          borderColor: 'var(--yuzu-hairline)',
-                          color: 'var(--yuzu-text)',
+                          backgroundColor: 'var(--yuzu-warning-soft)',
+                          borderColor: 'var(--yuzu-warning)',
+                          color: 'var(--yuzu-warning)',
+                          borderRadius: 'var(--yuzu-control-radius)',
                         }}
                       >
-                        <option value="">Not specified</option>
-                        <option value="cpp17">C++17</option>
-                        <option value="cpp20">C++20</option>
-                        <option value="cpp23">C++23</option>
-                      </select>
-                    </label>
+                        <span>Verify your email address before saving a public profile.</span>
+                        <button
+                          type="button"
+                          onClick={() => openAuthModal('verify')}
+                          className="px-2.5 py-1 font-semibold border cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                          style={{
+                            backgroundColor: 'var(--yuzu-surface)',
+                            borderColor: 'var(--yuzu-warning)',
+                          }}
+                        >
+                          Verify Email
+                        </button>
+                      </div>
+                    )}
 
-                    <label className="space-y-1">
-                      <span className="font-medium block">Avatar Image URL (https://)</span>
-                      <input
-                        type="url"
-                        maxLength={500}
-                        value={draft.photoURL || ''}
-                        onChange={(e) => setDraft((d) => ({ ...d, photoURL: e.target.value }))}
-                        placeholder="https://..."
-                        className="w-full px-2.5 py-1.5 border outline-none rounded-[var(--yuzu-control-radius)]"
+                    {saveError && (
+                      <div
+                        role="alert"
+                        className="p-3 border flex items-start gap-2"
                         style={{
-                          backgroundColor: 'var(--yuzu-bg)',
-                          borderColor: 'var(--yuzu-hairline)',
-                          color: 'var(--yuzu-text)',
+                          backgroundColor: 'var(--yuzu-red-soft)',
+                          borderColor: 'var(--yuzu-red)',
+                          color: 'var(--yuzu-red)',
+                          borderRadius: 'var(--yuzu-control-radius)',
                         }}
-                      />
-                    </label>
-                  </div>
+                      >
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>{saveError}</span>
+                      </div>
+                    )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <label className="space-y-1">
-                      <span className="font-medium block">AtCoder ID</span>
-                      <input
-                        type="text"
-                        maxLength={40}
-                        value={draft.atcoderHandle || ''}
-                        onChange={(e) => setDraft((d) => ({ ...d, atcoderHandle: e.target.value }))}
-                        placeholder="e.g. tourist"
-                        className="w-full px-2.5 py-1.5 border font-mono outline-none rounded-[var(--yuzu-control-radius)]"
-                        style={{
-                          backgroundColor: 'var(--yuzu-bg)',
-                          borderColor: 'var(--yuzu-hairline)',
-                          color: 'var(--yuzu-text)',
-                        }}
-                      />
-                    </label>
-
-                    <label className="space-y-1">
-                      <span className="font-medium block">Codeforces Handle</span>
-                      <input
-                        type="text"
-                        maxLength={40}
-                        value={draft.codeforcesHandle || ''}
-                        onChange={(e) => setDraft((d) => ({ ...d, codeforcesHandle: e.target.value }))}
-                        placeholder="e.g. tourist"
-                        className="w-full px-2.5 py-1.5 border font-mono outline-none rounded-[var(--yuzu-control-radius)]"
-                        style={{
-                          backgroundColor: 'var(--yuzu-bg)',
-                          borderColor: 'var(--yuzu-hairline)',
-                          color: 'var(--yuzu-text)',
-                        }}
-                      />
-                    </label>
-
-                    <label className="space-y-1">
-                      <span className="font-medium block">GitHub Username</span>
-                      <input
-                        type="text"
-                        maxLength={40}
-                        value={draft.githubHandle || ''}
-                        onChange={(e) => setDraft((d) => ({ ...d, githubHandle: e.target.value }))}
-                        placeholder="e.g. octocat"
-                        className="w-full px-2.5 py-1.5 border font-mono outline-none rounded-[var(--yuzu-control-radius)]"
-                        style={{
-                          backgroundColor: 'var(--yuzu-bg)',
-                          borderColor: 'var(--yuzu-hairline)',
-                          color: 'var(--yuzu-text)',
-                        }}
-                      />
-                    </label>
-
-                    <label className="space-y-1">
-                      <span className="font-medium block">Personal Website</span>
-                      <input
-                        type="text"
-                        maxLength={240}
-                        value={draft.websiteUrl || ''}
-                        onChange={(e) => setDraft((d) => ({ ...d, websiteUrl: e.target.value }))}
-                        placeholder="https://example.com"
-                        className="w-full px-2.5 py-1.5 border outline-none rounded-[var(--yuzu-control-radius)]"
-                        style={{
-                          backgroundColor: 'var(--yuzu-bg)',
-                          borderColor: 'var(--yuzu-hairline)',
-                          color: 'var(--yuzu-text)',
-                        }}
-                      />
-                    </label>
-                  </div>
-
-                  <p className="text-[11px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
-                    Note: Your account email address is strictly private and is never stored or displayed in public profiles.
-                  </p>
-
-                  <div className="pt-2 flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setTab('profile')}
-                      className="px-3.5 py-1.5 border font-medium cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                    {/* Banner Controls + Visibility */}
+                    <div
+                      className="border overflow-hidden"
                       style={{
                         borderColor: 'var(--yuzu-hairline)',
+                        borderRadius: 'var(--yuzu-card-radius)',
                         backgroundColor: 'var(--yuzu-bg)',
                       }}
                     >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={saving}
-                      className="px-4 py-1.5 font-semibold cursor-pointer disabled:opacity-60 rounded-[var(--yuzu-control-radius)]"
-                      style={{
-                        backgroundColor: 'var(--yuzu-accent)',
-                        color: 'var(--yuzu-accent-text)',
-                      }}
-                    >
-                      {saving ? 'Saving...' : 'Save Public Profile'}
-                    </button>
+                      <div
+                        className="h-14 w-full relative overflow-hidden"
+                        style={{
+                          backgroundColor: draftBannerStyle.backgroundColor,
+                          backgroundImage: draftBannerStyle.backgroundImage,
+                        }}
+                      >
+                        <div className="absolute inset-0 yuzu-banner-texture-subtle" />
+                        {draftBannerStyle.isGenerated && (
+                          <span
+                            className="absolute bottom-1.5 left-2.5 px-1.5 py-0.5 text-[10px] font-medium inline-flex items-center gap-1 rounded-[var(--yuzu-control-radius)]"
+                            style={{
+                              backgroundColor: 'rgba(17, 20, 17, 0.58)',
+                              color: '#FFFFFF',
+                            }}
+                          >
+                            <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+                            <span>Auto-generated</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-3.5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium" style={{ color: 'var(--yuzu-text-muted)' }}>
+                            Banner Style
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setDraft((d) => ({ ...d, isPublic: !d.isPublic }))}
+                            aria-pressed={draft.isPublic}
+                            className="px-2.5 py-1 border font-medium flex items-center gap-1.5 cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                            style={{
+                              backgroundColor: draft.isPublic ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
+                              borderColor: draft.isPublic ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                              color: draft.isPublic ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)',
+                            }}
+                          >
+                            {draft.isPublic ? (
+                              <>
+                                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Publicly Listed</span>
+                              </>
+                            ) : (
+                              <>
+                                <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Hidden (Draft)</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        {/* Gradient Presets + Auto */}
+                        <div className="space-y-1.5">
+                          <div className="text-[11px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                            Choose a gradient
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setDraft((d) => ({ ...d, bannerColor: undefined }))}
+                              aria-pressed={!draft.bannerColor}
+                              className="px-2 py-1 border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                              style={{
+                                backgroundColor: !draft.bannerColor ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
+                                borderColor: !draft.bannerColor ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                                color: !draft.bannerColor ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)',
+                              }}
+                              title="Use deterministic gradient generated from your UID"
+                            >
+                              <Sparkles className="w-3 h-3" aria-hidden="true" />
+                              <span>Auto</span>
+                            </button>
+                            {PROFILE_GRADIENT_PRESETS.map((preset) => {
+                              const selected =
+                                (draft.bannerColor || '').toUpperCase() === preset.colorToken.toUpperCase();
+                              return (
+                                <button
+                                  key={preset.id}
+                                  type="button"
+                                  aria-label={`Select gradient ${preset.label}`}
+                                  aria-pressed={selected}
+                                  title={preset.label}
+                                  onClick={() => setDraft((d) => ({ ...d, bannerColor: preset.colorToken }))}
+                                  className="w-10 h-6 border cursor-pointer rounded-[var(--yuzu-control-radius)] relative overflow-hidden"
+                                  style={{
+                                    backgroundColor: preset.colorToken,
+                                    backgroundImage: preset.gradient,
+                                    borderColor: selected ? 'var(--yuzu-text)' : 'transparent',
+                                    outline: selected ? '2px solid var(--yuzu-accent)' : 'none',
+                                    outlineOffset: '1px',
+                                  }}
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Solid Accent Colors */}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t" style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)' }}>
+                          <span className="text-[11px] mr-1" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                            Solid:
+                          </span>
+                          {PROFILE_BANNER_PRESETS.map((hex) => {
+                            const selected = (draft.bannerColor || '').toUpperCase() === hex.toUpperCase();
+                            return (
+                              <button
+                                key={hex}
+                                type="button"
+                                aria-label={`Select banner color ${hex}`}
+                                aria-pressed={selected}
+                                onClick={() => setDraft((d) => ({ ...d, bannerColor: hex }))}
+                                className="w-5 h-5 border cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                                style={{
+                                  backgroundColor: hex,
+                                  borderColor: selected ? 'var(--yuzu-text)' : 'transparent',
+                                  outline: selected ? '2px solid var(--yuzu-accent)' : 'none',
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <label className="space-y-1">
+                        <span className="font-medium block">
+                          Public Handle <span style={{ color: 'var(--yuzu-text-subtle)' }}>(@handle)</span>
+                        </span>
+                        <div className="flex items-center border rounded-[var(--yuzu-control-radius)]" style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-bg)' }}>
+                          <span className="px-2.5 font-mono" style={{ color: 'var(--yuzu-text-muted)' }}>@</span>
+                          <input
+                            type="text"
+                            required
+                            maxLength={32}
+                            value={draft.handle}
+                            onChange={(e) =>
+                              setDraft((d) => ({ ...d, handle: normalizeProfileHandle(e.target.value) }))
+                            }
+                            placeholder="yuzu_coder"
+                            className="w-full pr-2.5 py-1.5 bg-transparent font-mono outline-none"
+                          />
+                        </div>
+                        <span className="text-[11px] block truncate" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                          Share URL: /?u={draft.handle || 'handle'}
+                        </span>
+                      </label>
+
+                      <label className="space-y-1">
+                        <span className="font-medium block">Display Name</span>
+                        <input
+                          type="text"
+                          required
+                          maxLength={48}
+                          value={draft.displayName}
+                          onChange={(e) => setDraft((d) => ({ ...d, displayName: e.target.value }))}
+                          placeholder="Yuzu Creator"
+                          className="w-full px-2.5 py-1.5 border outline-none rounded-[var(--yuzu-control-radius)]"
+                          style={{
+                            backgroundColor: 'var(--yuzu-bg)',
+                            borderColor: 'var(--yuzu-hairline)',
+                            color: 'var(--yuzu-text)',
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <label className="space-y-1 block">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium">Bio</span>
+                        <span className="text-[11px] tabular-nums" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                          {draft.bio.length}/300
+                        </span>
+                      </div>
+                      <textarea
+                        rows={3}
+                        maxLength={300}
+                        value={draft.bio}
+                        onChange={(e) => setDraft((d) => ({ ...d, bio: e.target.value }))}
+                        placeholder="Competitive programmer, C++ systems builder, custom theme author..."
+                        className="w-full px-2.5 py-2 border outline-none resize-none rounded-[var(--yuzu-control-radius)]"
+                        style={{
+                          backgroundColor: 'var(--yuzu-bg)',
+                          borderColor: 'var(--yuzu-hairline)',
+                          color: 'var(--yuzu-text)',
+                        }}
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <label className="space-y-1">
+                        <span className="font-medium block">Preferred C++ Standard</span>
+                        <select
+                          value={draft.favoriteStandard || ''}
+                          onChange={(e) =>
+                            setDraft((d) => ({
+                              ...d,
+                              favoriteStandard: (e.target.value || undefined) as CppStandard | undefined,
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 border outline-none rounded-[var(--yuzu-control-radius)]"
+                          style={{
+                            backgroundColor: 'var(--yuzu-bg)',
+                            borderColor: 'var(--yuzu-hairline)',
+                            color: 'var(--yuzu-text)',
+                          }}
+                        >
+                          <option value="">Not specified</option>
+                          <option value="cpp17">C++17</option>
+                          <option value="cpp20">C++20</option>
+                          <option value="cpp23">C++23</option>
+                        </select>
+                      </label>
+
+                      <label className="space-y-1">
+                        <span className="font-medium block">Avatar Image URL (https://)</span>
+                        <input
+                          type="url"
+                          maxLength={500}
+                          value={draft.photoURL || ''}
+                          onChange={(e) => setDraft((d) => ({ ...d, photoURL: e.target.value }))}
+                          placeholder="https://..."
+                          className="w-full px-2.5 py-1.5 border outline-none rounded-[var(--yuzu-control-radius)]"
+                          style={{
+                            backgroundColor: 'var(--yuzu-bg)',
+                            borderColor: 'var(--yuzu-hairline)',
+                            color: 'var(--yuzu-text)',
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {/* Social Handles with icon, domain prefix, inline validation */}
+                    <div className="space-y-3">
+                      {(
+                        [
+                          { service: 'atcoder' as const, field: 'atcoderHandle' as const },
+                          { service: 'codeforces' as const, field: 'codeforcesHandle' as const },
+                          { service: 'github' as const, field: 'githubHandle' as const },
+                        ]
+                      ).map(({ service, field }) => {
+                        const meta = SOCIAL_SERVICE_META[service];
+                        const val = draft[field] || '';
+                        const check = socialValidation[service];
+                        const hasValue = val.trim().length > 0;
+                        const isValidNonEmpty = hasValue && check.valid;
+                        const isInvalid = hasValue && !check.valid;
+                        const errId = `profile-${service}-error`;
+                        return (
+                          <div key={service} className="space-y-1">
+                            <label htmlFor={`profile-${service}-input`} className="font-medium block">
+                              {meta.label}
+                            </label>
+                            <div
+                              className="flex items-center border rounded-[var(--yuzu-control-radius)] overflow-hidden transition-colors"
+                              style={{
+                                backgroundColor: 'var(--yuzu-bg)',
+                                borderColor: isInvalid
+                                  ? 'var(--yuzu-red)'
+                                  : isValidNonEmpty
+                                  ? 'var(--yuzu-green)'
+                                  : 'var(--yuzu-hairline)',
+                              }}
+                            >
+                              <span
+                                className="px-2.5 py-1.5 border-r flex items-center gap-1.5 shrink-0 select-none"
+                                style={{
+                                  backgroundColor: 'var(--yuzu-surface-alt)',
+                                  borderColor: 'var(--yuzu-hairline)',
+                                  color: 'var(--yuzu-text-muted)',
+                                }}
+                              >
+                                <SocialServiceIcon service={service} />
+                                <span className="font-mono text-[11px] hidden sm:inline">{meta.prefix}</span>
+                              </span>
+                              <input
+                                id={`profile-${service}-input`}
+                                type="text"
+                                maxLength={40}
+                                value={val}
+                                aria-invalid={isInvalid}
+                                aria-describedby={isInvalid ? errId : undefined}
+                                onChange={(e) => setDraft((d) => ({ ...d, [field]: e.target.value }))}
+                                placeholder={meta.placeholder}
+                                className="w-full min-w-0 px-2.5 py-1.5 bg-transparent font-mono outline-none"
+                              />
+                              <span className="pr-2.5 shrink-0 flex items-center">
+                                {isValidNonEmpty && (
+                                  <CheckCircle2
+                                    className="w-3.5 h-3.5"
+                                    style={{ color: 'var(--yuzu-green)' }}
+                                    aria-label={`Valid ${meta.label}`}
+                                  />
+                                )}
+                                {isInvalid && (
+                                  <AlertCircle
+                                    className="w-3.5 h-3.5"
+                                    style={{ color: 'var(--yuzu-red)' }}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </span>
+                            </div>
+                            {isInvalid && (
+                              <p
+                                id={errId}
+                                role="alert"
+                                className="text-[11px] flex items-center gap-1"
+                                style={{ color: 'var(--yuzu-red)' }}
+                              >
+                                <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                <span>{check.error}</span>
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      <label className="space-y-1 block">
+                        <span className="font-medium block">Personal Website</span>
+                        <input
+                          type="text"
+                          maxLength={240}
+                          value={draft.websiteUrl || ''}
+                          onChange={(e) => setDraft((d) => ({ ...d, websiteUrl: e.target.value }))}
+                          placeholder="https://example.com"
+                          className="w-full px-2.5 py-1.5 border outline-none rounded-[var(--yuzu-control-radius)]"
+                          style={{
+                            backgroundColor: 'var(--yuzu-bg)',
+                            borderColor: 'var(--yuzu-hairline)',
+                            color: 'var(--yuzu-text)',
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <p className="text-[11px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                      Note: Your account email address is strictly private and is never stored or displayed in public profiles.
+                    </p>
+
+                    <div className="pt-2 flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setTab('profile')}
+                        className="px-3.5 py-1.5 border font-medium cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                        style={{
+                          borderColor: 'var(--yuzu-hairline)',
+                          backgroundColor: 'var(--yuzu-bg)',
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={saving}
+                        className="px-4 py-1.5 font-semibold cursor-pointer disabled:opacity-60 rounded-[var(--yuzu-control-radius)]"
+                        style={{
+                          backgroundColor: 'var(--yuzu-accent)',
+                          color: 'var(--yuzu-accent-text)',
+                        }}
+                      >
+                        {saving ? 'Saving...' : 'Save Public Profile'}
+                      </button>
+                    </div>
                   </div>
-                </>
+
+                  {/* Right: Sticky Desktop Live Business Card Preview */}
+                  <aside className="hidden lg:block lg:sticky lg:top-5 space-y-2" aria-label="Live profile card preview">
+                    <div className="text-[11px] font-medium flex items-center gap-1.5" style={{ color: 'var(--yuzu-text-muted)' }}>
+                      <Eye className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                      <span>Public Card Preview</span>
+                    </div>
+                    {renderBusinessCardPreview()}
+                  </aside>
+                </div>
               )}
             </form>
           )}
@@ -1032,13 +1523,29 @@ export function PublicProfileModal({
           {/* TAB 3: PROFILE VIEWER                                          */}
           {/* ============================================================== */}
           {tab === 'profile' && (
-            <div className="pb-5">
+            <div className="pb-7">
               {loadingProfile ? (
-                <div className="py-16 text-center text-xs" style={{ color: 'var(--yuzu-text-muted)' }}>
-                  Loading creator profile...
+                <div className="space-y-6" aria-label="Loading creator profile">
+                  <div className="h-32 sm:h-36 yuzu-skeleton" />
+                  <div className="px-6 sm:px-8 -mt-12 space-y-5">
+                    <div className="w-20 h-20 yuzu-skeleton border-2" style={{ borderColor: 'var(--yuzu-surface)' }} />
+                    <div className="space-y-2">
+                      <div className="h-6 w-48 yuzu-skeleton" />
+                      <div className="h-3.5 w-28 yuzu-skeleton" />
+                    </div>
+                    <div className="grid grid-cols-3 gap-4 py-4 border-y" style={{ borderColor: 'var(--yuzu-hairline)' }}>
+                      <div className="h-9 yuzu-skeleton" />
+                      <div className="h-9 yuzu-skeleton" />
+                      <div className="h-9 yuzu-skeleton" />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="h-32 yuzu-skeleton" />
+                      <div className="h-32 yuzu-skeleton" />
+                    </div>
+                  </div>
                 </div>
               ) : profileError ? (
-                <div className="p-6 text-center space-y-3">
+                <div className="p-8 text-center space-y-3">
                   <div className="text-xs" style={{ color: 'var(--yuzu-red)' }}>
                     {profileError}
                   </div>
@@ -1052,7 +1559,7 @@ export function PublicProfileModal({
                   </button>
                 </div>
               ) : !viewedProfile && !fallbackAuthor?.name && !isOwnProfile ? (
-                <div className="p-10 text-center space-y-3">
+                <div className="p-12 text-center space-y-3">
                   <UserIcon className="w-8 h-8 mx-auto" style={{ color: 'var(--yuzu-text-subtle)' }} aria-hidden="true" />
                   <div className="font-display font-semibold text-sm">Creator Profile Not Found</div>
                   <p className="text-xs max-w-md mx-auto" style={{ color: 'var(--yuzu-text-muted)' }}>
@@ -1061,7 +1568,7 @@ export function PublicProfileModal({
                   <button
                     type="button"
                     onClick={() => setTab('directory')}
-                    className="px-3.5 py-1.5 text-xs font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                    className="px-4 py-2 text-xs font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
                     style={{
                       backgroundColor: 'var(--yuzu-accent)',
                       color: 'var(--yuzu-accent-text)',
@@ -1072,99 +1579,121 @@ export function PublicProfileModal({
                 </div>
               ) : (
                 <>
-                  {/* Hero Banner */}
+                  {/* Textured Architectural Hero Banner */}
                   <div
-                    className="h-24 sm:h-28 w-full relative"
-                    style={{ backgroundColor: resolvedBanner }}
-                  />
+                    className="h-32 sm:h-38 w-full relative overflow-hidden"
+                    style={{
+                      backgroundColor: resolvedBannerStyle.backgroundColor,
+                      backgroundImage: resolvedBannerStyle.backgroundImage,
+                    }}
+                  >
+                    <div className="absolute inset-0 yuzu-banner-texture" />
+                    <div
+                      className="absolute inset-x-0 bottom-0 h-14"
+                      style={{
+                        background:
+                          'linear-gradient(to top, color-mix(in srgb, #000000 32%, transparent) 0%, transparent 100%)',
+                      }}
+                    />
+                    <div
+                      className="absolute inset-x-0 bottom-0 h-px"
+                      style={{ backgroundColor: 'color-mix(in srgb, #ffffff 18%, transparent)' }}
+                    />
+                  </div>
 
-                  <div className="px-4 sm:px-6 -mt-9 relative z-10 space-y-5">
+                  <div className="px-5 sm:px-8 -mt-11 relative z-10 space-y-6">
                     {/* Identity Header */}
-                    <div className="flex flex-wrap items-end justify-between gap-3">
-                      <div className="flex items-end gap-3.5 min-w-0">
+                    <div className="flex flex-wrap items-end justify-between gap-4">
+                      <div className="flex items-end gap-4 min-w-0">
                         {resolvedPhoto ? (
                           <img
                             src={resolvedPhoto}
                             alt={resolvedName}
                             referrerPolicy="no-referrer"
-                            className="w-18 h-18 object-cover border-2 shadow-md shrink-0 rounded-[var(--yuzu-card-radius)]"
+                            className="w-20 h-20 object-cover border-2 shrink-0 rounded-[var(--yuzu-card-radius)]"
                             style={{
                               borderColor: 'var(--yuzu-surface)',
                               backgroundColor: 'var(--yuzu-surface)',
+                              boxShadow:
+                                '0 0 0 1px var(--yuzu-border-strong), 0 14px 28px -12px rgba(0, 0, 0, 0.45)',
                             }}
                           />
                         ) : (
                           <div
-                            className="w-18 h-18 border-2 shadow-md flex items-center justify-center font-display font-bold text-xl shrink-0 rounded-[var(--yuzu-card-radius)]"
+                            className="w-20 h-20 border-2 flex items-center justify-center font-display font-bold text-2xl shrink-0 rounded-[var(--yuzu-card-radius)]"
                             style={{
                               borderColor: 'var(--yuzu-surface)',
-                              backgroundColor: 'var(--yuzu-accent)',
-                              color: 'var(--yuzu-accent-text)',
+                              backgroundColor: resolvedBannerStyle.backgroundColor,
+                              backgroundImage: resolvedBannerStyle.backgroundImage,
+                              color: '#FFFFFF',
+                              boxShadow:
+                                '0 0 0 1px var(--yuzu-border-strong), 0 14px 28px -12px rgba(0, 0, 0, 0.45)',
                             }}
                           >
                             {resolvedName.slice(0, 2).toUpperCase()}
                           </div>
                         )}
 
-                        <div className="min-w-0 pb-0.5">
+                        <div className="min-w-0 pb-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-display font-bold text-lg sm:text-xl truncate">
+                            <h3 className="font-display font-bold text-xl sm:text-2xl tracking-[-0.02em] truncate">
                               {resolvedName}
                             </h3>
-                            {isAdminHandle(viewedProfile?.handle) && (
+                            {isVerifiedAdminAuthorUid(viewedProfile?.uid, verifiedAdminUids) && (
                               <span
-                                className="px-2 py-0.5 text-[11px] font-semibold inline-flex items-center gap-1 border rounded-[var(--yuzu-control-radius)]"
-                                style={{
-                                  borderColor: 'var(--yuzu-accent)',
-                                  backgroundColor: 'var(--yuzu-accent-soft)',
-                                  color: 'var(--yuzu-accent)',
-                                }}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium"
+                                style={{ color: 'var(--yuzu-accent)' }}
+                                title="Verified Admin Creator"
                               >
                                 <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                                Admin
+                                <span>Admin</span>
                               </span>
                             )}
                             {viewedProfile && !viewedProfile.isPublic && (
                               <span
-                                className="px-1.5 py-0.5 text-[10px] font-semibold border rounded-[var(--yuzu-control-radius)]"
-                                style={{
-                                  borderColor: 'var(--yuzu-warning)',
-                                  backgroundColor: 'var(--yuzu-warning-soft)',
-                                  color: 'var(--yuzu-warning)',
-                                }}
+                                className="text-[11px] font-medium"
+                                style={{ color: 'var(--yuzu-warning)' }}
                               >
-                                Hidden (Only you)
-                              </span>
-                            )}
-                            {viewedProfile?.favoriteStandard && (
-                              <span
-                                className="px-1.5 py-0.5 text-[10px] font-mono font-semibold inline-flex items-center gap-1 rounded-[var(--yuzu-control-radius)]"
-                                style={{
-                                  backgroundColor: 'var(--yuzu-accent-soft)',
-                                  color: 'var(--yuzu-accent)',
-                                }}
-                              >
-                                <Code2 className="w-3 h-3" aria-hidden="true" />
-                                {viewedProfile.favoriteStandard.toUpperCase()}
+                                · Hidden
                               </span>
                             )}
                           </div>
-                          {viewedProfile && (
-                            <div className="text-xs font-mono" style={{ color: 'var(--yuzu-accent)' }}>
-                              @{viewedProfile.handle}
-                            </div>
-                          )}
+                          <div
+                            className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs font-mono"
+                            style={{ color: 'var(--yuzu-text-muted)' }}
+                          >
+                            {viewedProfile && (
+                              <span style={{ color: 'var(--yuzu-accent)' }}>@{viewedProfile.handle}</span>
+                            )}
+                            {viewedProfile?.favoriteStandard && (
+                              <>
+                                <span aria-hidden="true" style={{ color: 'var(--yuzu-border-strong)' }}>·</span>
+                                <span className="inline-flex items-center gap-1">
+                                  <Code2 className="w-3 h-3" aria-hidden="true" />
+                                  {viewedProfile.favoriteStandard.toUpperCase()}
+                                </span>
+                              </>
+                            )}
+                            {viewedProfile?.updatedAt && (
+                              <>
+                                <span aria-hidden="true" style={{ color: 'var(--yuzu-border-strong)' }}>·</span>
+                                <span className="font-sans text-[11px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                                  Updated {viewedProfile.updatedAt}
+                                </span>
+                              </>
+                            )}
+                          </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 pb-1">
                         {viewedProfile && viewedProfile.isPublic && (
                           <button
                             type="button"
                             onClick={() => void handleCopyShareLink(viewedProfile)}
-                            className="px-3 py-1.5 border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                            className="px-3.5 py-2 border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] transition-colors rounded-[var(--yuzu-control-radius)] whitespace-nowrap"
                             style={{
-                              backgroundColor: 'var(--yuzu-bg)',
+                              backgroundColor: 'transparent',
                               borderColor: 'var(--yuzu-hairline)',
                             }}
                           >
@@ -1189,7 +1718,7 @@ export function PublicProfileModal({
                               if (user) setDraft(makeInitialDraft(user, viewedProfile));
                               setTab('edit');
                             }}
-                            className="px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                            className="px-4 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:opacity-90 transition-opacity rounded-[var(--yuzu-control-radius)] whitespace-nowrap"
                             style={{
                               backgroundColor: 'var(--yuzu-accent)',
                               color: 'var(--yuzu-accent-text)',
@@ -1205,17 +1734,19 @@ export function PublicProfileModal({
                     {/* Own Uncreated Profile Banner */}
                     {isOwnProfile && !viewedProfile && (
                       <div
-                        className="border p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
+                        className="border p-5 flex flex-wrap items-center justify-between gap-4 text-xs"
                         style={{
                           backgroundColor: 'var(--yuzu-bg)',
                           borderColor: 'var(--yuzu-hairline)',
                           borderRadius: 'var(--yuzu-card-radius)',
                         }}
                       >
-                        <div>
-                          <div className="font-semibold">You haven&apos;t set up your public profile yet.</div>
-                          <div className="mt-0.5" style={{ color: 'var(--yuzu-text-muted)' }}>
-                            Choose a custom @handle, add your bio and AtCoder/GitHub links, and share your published themes.
+                        <div className="space-y-1">
+                          <div className="font-display font-semibold text-sm">
+                            You haven&apos;t set up your public profile yet.
+                          </div>
+                          <div style={{ color: 'var(--yuzu-text-muted)' }}>
+                            Choose a custom @handle, add your bio and AtCoder/GitHub links, and showcase your published work.
                           </div>
                         </div>
                         <button
@@ -1224,7 +1755,7 @@ export function PublicProfileModal({
                             if (user) setDraft(makeInitialDraft(user, null));
                             setTab('edit');
                           }}
-                          className="px-3.5 py-1.5 font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                          className="px-4 py-2 font-semibold cursor-pointer hover:opacity-90 transition-opacity rounded-[var(--yuzu-control-radius)] whitespace-nowrap"
                           style={{
                             backgroundColor: 'var(--yuzu-accent)',
                             color: 'var(--yuzu-accent-text)',
@@ -1236,14 +1767,14 @@ export function PublicProfileModal({
                     )}
 
                     {/* Bio & External Links */}
-                    <div className="space-y-3">
+                    <div className="space-y-4">
                       {viewedProfile?.bio ? (
-                        <p className="text-xs leading-relaxed whitespace-pre-wrap" style={{ color: 'var(--yuzu-text)' }}>
+                        <p className="text-[13px] leading-relaxed whitespace-pre-wrap max-w-2xl" style={{ color: 'var(--yuzu-text)' }}>
                           {viewedProfile.bio}
                         </p>
                       ) : !isOwnProfile && !viewedProfile ? (
                         <p className="text-xs italic" style={{ color: 'var(--yuzu-text-muted)' }}>
-                          This creator has published themes on YuzuCode without a custom bio yet.
+                          This creator has published work on YuzuCode without a custom bio yet.
                         </p>
                       ) : null}
 
@@ -1255,68 +1786,220 @@ export function PublicProfileModal({
                               href={lnk.href}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-2.5 py-1 border inline-flex items-center gap-1.5 hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                              className="group px-3 py-1.5 border inline-flex items-center gap-1.5 hover:border-[var(--yuzu-border-strong)] hover:bg-[var(--yuzu-hover-tint)] transition-colors rounded-[var(--yuzu-control-radius)]"
                               style={{
                                 backgroundColor: 'var(--yuzu-bg)',
-                                borderColor: 'var(--yuzu-hairline)',
+                                borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 85%, transparent)',
                                 color: 'var(--yuzu-text)',
                               }}
                             >
-                              <LinkIcon className="w-3 h-3" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-                              <span style={{ color: 'var(--yuzu-text-muted)' }}>{lnk.label}:</span>
+                              <LinkIcon className="w-3 h-3 shrink-0" style={{ color: 'var(--yuzu-text-subtle)' }} aria-hidden="true" />
+                              <span style={{ color: 'var(--yuzu-text-muted)' }}>{lnk.label}</span>
+                              <span aria-hidden="true" style={{ color: 'var(--yuzu-border-strong)' }}>/</span>
                               <span className="font-mono font-medium">{lnk.value}</span>
-                              <ExternalLink className="w-3 h-3 opacity-50" aria-hidden="true" />
+                              <ExternalLink className="w-3 h-3 opacity-45 group-hover:opacity-90 transition-opacity" aria-hidden="true" />
                             </a>
                           ))}
                         </div>
                       )}
+                    </div>
 
-                      {/* Stats Bar */}
+                    {/* Architectural Metrics Strip */}
+                    <div
+                      className="grid grid-cols-3 border-y py-4 gap-4"
+                      style={{
+                        borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 80%, transparent)',
+                      }}
+                    >
+                      <div className="space-y-0.5">
+                        <div className="font-display text-xl sm:text-2xl font-semibold tabular-nums tracking-tight">
+                          {creatorThemes.length}
+                        </div>
+                        <div className="text-[11px] flex items-center gap-1.5" style={{ color: 'var(--yuzu-text-muted)' }}>
+                          <Palette className="w-3 h-3" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                          <span>Published Themes</span>
+                        </div>
+                      </div>
                       <div
-                        className="flex flex-wrap items-center gap-4 pt-2 border-t text-[11px] tabular-nums"
-                        style={{
-                          borderColor: 'var(--yuzu-hairline)',
-                          color: 'var(--yuzu-text-muted)',
-                        }}
+                        className="pl-4 border-l space-y-0.5"
+                        style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 80%, transparent)' }}
                       >
-                        <span className="inline-flex items-center gap-1">
-                          <Palette className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-                          <strong style={{ color: 'var(--yuzu-text)' }}>{creatorThemes.length}</strong> Published Theme{creatorThemes.length === 1 ? '' : 's'}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <ThumbsUp className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-                          <strong style={{ color: 'var(--yuzu-text)' }}>{totalLikes}</strong> Total Likes
-                        </span>
-                        {viewedProfile?.updatedAt && (
-                          <span>Updated {viewedProfile.updatedAt}</span>
-                        )}
+                        <div className="font-display text-xl sm:text-2xl font-semibold tabular-nums tracking-tight">
+                          {creatorExtensions.length}
+                        </div>
+                        <div className="text-[11px] flex items-center gap-1.5" style={{ color: 'var(--yuzu-text-muted)' }}>
+                          <Blocks className="w-3 h-3" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                          <span>Extensions{totalInstalls > 0 ? ` · ${totalInstalls} installs` : ''}</span>
+                        </div>
+                      </div>
+                      <div
+                        className="pl-4 border-l space-y-0.5"
+                        style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 80%, transparent)' }}
+                      >
+                        <div className="font-display text-xl sm:text-2xl font-semibold tabular-nums tracking-tight">
+                          {totalLikes}
+                        </div>
+                        <div className="text-[11px] flex items-center gap-1.5" style={{ color: 'var(--yuzu-text-muted)' }}>
+                          <ThumbsUp className="w-3 h-3" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+                          <span>Total Likes</span>
+                        </div>
                       </div>
                     </div>
 
-                    {/* Creator's Published Themes */}
-                    <section className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <h4 className="font-display font-semibold text-xs uppercase tracking-wider" style={{ color: 'var(--yuzu-text-muted)' }}>
-                          Published Themes ({creatorThemes.length})
-                        </h4>
-                        {onOpenThemeStore && (
+                    {/* Creator Portfolio Tabs (Themes / Extensions) */}
+                    <section className="space-y-4">
+                      <div
+                        className="flex items-center justify-between gap-4 border-b"
+                        style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 80%, transparent)' }}
+                      >
+                        <div className="flex items-center gap-1" role="tablist" aria-label="Creator portfolio">
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={portfolioTab === 'themes'}
+                            onClick={() => setPortfolioTab('themes')}
+                            className="px-3 py-2 text-xs font-medium border-b-2 cursor-pointer transition-colors whitespace-nowrap"
+                            style={{
+                              borderColor: portfolioTab === 'themes' ? 'var(--yuzu-accent)' : 'transparent',
+                              color: portfolioTab === 'themes' ? 'var(--yuzu-text)' : 'var(--yuzu-text-muted)',
+                            }}
+                          >
+                            Themes <span className="font-mono text-[11px] ml-1 opacity-70">{creatorThemes.length}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={portfolioTab === 'extensions'}
+                            onClick={() => setPortfolioTab('extensions')}
+                            className="px-3 py-2 text-xs font-medium border-b-2 cursor-pointer transition-colors whitespace-nowrap"
+                            style={{
+                              borderColor: portfolioTab === 'extensions' ? 'var(--yuzu-accent)' : 'transparent',
+                              color: portfolioTab === 'extensions' ? 'var(--yuzu-text)' : 'var(--yuzu-text-muted)',
+                            }}
+                          >
+                            Widgets &amp; Plugins <span className="font-mono text-[11px] ml-1 opacity-70">{creatorExtensions.length}</span>
+                          </button>
+                        </div>
+
+                        {portfolioTab === 'themes' && onOpenThemeStore && (
                           <button
                             type="button"
                             onClick={() => {
                               onClose();
                               onOpenThemeStore();
                             }}
-                            className="text-[11px] font-medium cursor-pointer hover:underline"
+                            className="text-[11px] font-medium cursor-pointer hover:underline pb-1 whitespace-nowrap"
                             style={{ color: 'var(--yuzu-accent)' }}
                           >
-                            Open Theme Store
+                            Browse Marketplace
                           </button>
                         )}
                       </div>
 
-                      {creatorThemes.length === 0 ? (
+                      {portfolioTab === 'themes' ? (
+                        creatorThemes.length === 0 ? (
+                          <div
+                            className="border p-8 text-center text-xs"
+                            style={{
+                              backgroundColor: 'var(--yuzu-bg)',
+                              borderColor: 'var(--yuzu-hairline)',
+                              color: 'var(--yuzu-text-muted)',
+                              borderRadius: 'var(--yuzu-card-radius)',
+                            }}
+                          >
+                            No themes published to the Marketplace yet.
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            {creatorThemes.map((t) => {
+                              const isActive = activeThemeId === t.id;
+                              return (
+                                <div
+                                  key={t.id}
+                                  className="yuzu-atelier-card border overflow-hidden flex flex-col justify-between"
+                                  style={{
+                                    backgroundColor: 'var(--yuzu-bg)',
+                                    borderColor: isActive ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                                  }}
+                                >
+                                  {/* Mini Palette Bar */}
+                                  <div className="flex h-3 w-full" aria-hidden="true">
+                                    <span className="flex-1" style={{ backgroundColor: t.colors.background }} />
+                                    <span className="flex-1" style={{ backgroundColor: t.colors.surface }} />
+                                    <span className="flex-1" style={{ backgroundColor: t.colors.editorBg }} />
+                                    <span className="flex-1" style={{ backgroundColor: t.colors.accent }} />
+                                    <span className="flex-1" style={{ backgroundColor: t.colors.syntaxKeyword }} />
+                                    <span className="flex-1" style={{ backgroundColor: t.colors.syntaxString }} />
+                                  </div>
+
+                                  <div className="p-4 flex flex-col justify-between gap-3 flex-1">
+                                    <div className="space-y-1">
+                                      <div className="flex items-start justify-between gap-2">
+                                        <div className="font-display font-semibold text-sm truncate">
+                                          {t.name}
+                                        </div>
+                                        <span
+                                          className="text-[11px] font-mono shrink-0"
+                                          style={{ color: 'var(--yuzu-text-subtle)' }}
+                                        >
+                                          v{t.version}
+                                        </span>
+                                      </div>
+                                      <div className="text-[11px] capitalize" style={{ color: 'var(--yuzu-text-muted)' }}>
+                                        {t.tone} theme
+                                      </div>
+                                      {t.description && (
+                                        <p className="text-xs leading-relaxed line-clamp-2 pt-0.5" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                                          {t.description}
+                                        </p>
+                                      )}
+                                    </div>
+
+                                    <div
+                                      className="flex items-center justify-between gap-2 pt-2.5 border-t"
+                                      style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)' }}
+                                    >
+                                      <span className="text-[11px] inline-flex items-center gap-1 tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>
+                                        <ThumbsUp className="w-3 h-3" aria-hidden="true" />
+                                        {t.likeCount ?? 0}
+                                      </span>
+                                      <div className="flex items-center gap-1.5">
+                                        {onStartPreviewTheme && (
+                                          <button
+                                            type="button"
+                                            onClick={() => onStartPreviewTheme(t)}
+                                            className="px-2.5 py-1 border text-[11px] font-medium cursor-pointer hover:bg-[var(--yuzu-hover-tint)] transition-colors rounded-[var(--yuzu-control-radius)]"
+                                            style={{
+                                              borderColor: 'var(--yuzu-hairline)',
+                                              backgroundColor: 'transparent',
+                                            }}
+                                          >
+                                            Preview
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => onApplyTheme(t)}
+                                          disabled={isActive}
+                                          className="px-3 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-55 hover:opacity-90 transition-opacity rounded-[var(--yuzu-control-radius)]"
+                                          style={{
+                                            backgroundColor: isActive ? 'var(--yuzu-active-tint)' : 'var(--yuzu-accent)',
+                                            color: isActive ? 'var(--yuzu-text-muted)' : 'var(--yuzu-accent-text)',
+                                          }}
+                                        >
+                                          {isActive ? 'Applied' : 'Apply'}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )
+                      ) : creatorExtensions.length === 0 ? (
                         <div
-                          className="border p-5 text-center text-xs"
+                          className="border p-8 text-center text-xs"
                           style={{
                             backgroundColor: 'var(--yuzu-bg)',
                             borderColor: 'var(--yuzu-hairline)',
@@ -1324,75 +2007,97 @@ export function PublicProfileModal({
                             borderRadius: 'var(--yuzu-card-radius)',
                           }}
                         >
-                          No themes published to the community Theme Store yet.
+                          No widgets or plugins published to the Marketplace yet.
                         </div>
                       ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {creatorThemes.map((t) => {
-                            const isActive = activeThemeId === t.id;
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          {creatorExtensions.map((ext) => {
+                            const targetTab =
+                              ext.kind === 'plugin'
+                                ? 'plugins'
+                                : ext.kind === 'theme'
+                                ? 'themes'
+                                : 'widgets';
                             return (
                               <div
-                                key={t.id}
-                                className="yuzu-card border p-3 flex flex-col justify-between gap-2.5"
+                                key={ext.id}
+                                className="yuzu-atelier-card border p-4 flex flex-col justify-between gap-3"
                                 style={{
                                   backgroundColor: 'var(--yuzu-bg)',
-                                  borderColor: isActive ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                                  borderColor: 'var(--yuzu-hairline)',
                                 }}
                               >
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <div className="font-display font-semibold text-xs truncate">
-                                      {t.name}
+                                <div className="flex items-start gap-3 min-w-0">
+                                  <div
+                                    className="w-9 h-9 border flex items-center justify-center shrink-0 overflow-hidden"
+                                    style={{
+                                      backgroundColor: 'var(--yuzu-surface)',
+                                      borderColor: 'var(--yuzu-hairline)',
+                                      color: 'var(--yuzu-accent)',
+                                      borderRadius: 'var(--yuzu-control-radius)',
+                                    }}
+                                  >
+                                    <ExtensionIcon
+                                      name={ext.icon}
+                                      iconUrl={ext.iconUrl}
+                                      alt={ext.displayName || ext.name}
+                                      className="w-4 h-4"
+                                    />
+                                  </div>
+                                  <div className="min-w-0 flex-1 space-y-0.5">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className="font-display font-semibold text-sm truncate">
+                                        {ext.displayName || ext.name}
+                                      </div>
+                                      <span
+                                        className="text-[11px] font-mono shrink-0"
+                                        style={{ color: 'var(--yuzu-text-subtle)' }}
+                                      >
+                                        v{ext.version}
+                                      </span>
                                     </div>
                                     <div className="text-[11px] capitalize" style={{ color: 'var(--yuzu-text-muted)' }}>
-                                      {t.tone} · v{t.version}
+                                      {ext.kind} · {ext.category}
                                     </div>
-                                  </div>
-                                  <div className="flex items-center gap-1 shrink-0" aria-hidden="true">
-                                    <span className="w-3 h-3 border rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: t.colors.background, borderColor: 'var(--yuzu-hairline)' }} />
-                                    <span className="w-3 h-3 border rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: t.colors.editorBg, borderColor: 'var(--yuzu-hairline)' }} />
-                                    <span className="w-3 h-3 rounded-[var(--yuzu-control-radius)]" style={{ backgroundColor: t.colors.accent }} />
+                                    {ext.description && (
+                                      <p className="text-xs leading-relaxed line-clamp-2 pt-0.5" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                                        {ext.description}
+                                      </p>
+                                    )}
                                   </div>
                                 </div>
 
-                                {t.description && (
-                                  <p className="text-[11px] line-clamp-2" style={{ color: 'var(--yuzu-text-subtle)' }}>
-                                    {t.description}
-                                  </p>
-                                )}
-
-                                <div className="flex items-center justify-between gap-2 pt-1">
-                                  <span className="text-[11px] inline-flex items-center gap-1 tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>
-                                    <ThumbsUp className="w-3 h-3" aria-hidden="true" />
-                                    {t.likeCount ?? 0}
-                                  </span>
-                                  <div className="flex items-center gap-1.5">
-                                    {onStartPreviewTheme && (
-                                      <button
-                                        type="button"
-                                        onClick={() => onStartPreviewTheme(t)}
-                                        className="px-2 py-1 border text-[11px] font-medium cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
-                                        style={{
-                                          borderColor: 'var(--yuzu-hairline)',
-                                          backgroundColor: 'var(--yuzu-surface)',
-                                        }}
-                                      >
-                                        Preview
-                                      </button>
-                                    )}
+                                <div
+                                  className="flex items-center justify-between gap-2 pt-2.5 border-t"
+                                  style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)' }}
+                                >
+                                  <div className="flex items-center gap-2 text-[11px] tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>
+                                    <span className="inline-flex items-center gap-1">
+                                      <Download className="w-3 h-3" aria-hidden="true" />
+                                      {ext.installCount ?? 0}
+                                    </span>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="inline-flex items-center gap-1">
+                                      <ThumbsUp className="w-3 h-3" aria-hidden="true" />
+                                      {ext.likeCount ?? 0}
+                                    </span>
+                                  </div>
+                                  {onOpenMarketplaceItem && (
                                     <button
                                       type="button"
-                                      onClick={() => onApplyTheme(t)}
-                                      disabled={isActive}
-                                      className="px-2.5 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-55 rounded-[var(--yuzu-control-radius)]"
+                                      onClick={() => {
+                                        onClose();
+                                        onOpenMarketplaceItem(targetTab, ext.extensionId || ext.id);
+                                      }}
+                                      className="px-2.5 py-1 border text-[11px] font-medium cursor-pointer hover:bg-[var(--yuzu-hover-tint)] transition-colors rounded-[var(--yuzu-control-radius)]"
                                       style={{
-                                        backgroundColor: isActive ? 'var(--yuzu-active-tint)' : 'var(--yuzu-accent)',
-                                        color: isActive ? 'var(--yuzu-text-muted)' : 'var(--yuzu-accent-text)',
+                                        borderColor: 'var(--yuzu-hairline)',
+                                        backgroundColor: 'transparent',
                                       }}
                                     >
-                                      {isActive ? 'Applied' : 'Apply'}
+                                      Inspect
                                     </button>
-                                  </div>
+                                  )}
                                 </div>
                               </div>
                             );
@@ -1406,7 +2111,6 @@ export function PublicProfileModal({
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </AnimatedModal>
   );
 }

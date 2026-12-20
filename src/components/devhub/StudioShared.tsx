@@ -20,6 +20,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { AnimatedModal } from '../ui/AnimatedOverlay';
 import { EXTENSION_PERMISSIONS_CATALOG } from '../../extensions/permissions';
 import type {
   ExtensionDevProject,
@@ -460,19 +461,15 @@ export const GuidedCreationModal: React.FC<{
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.52)' }}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Guided ${kind === 'widget' ? 'Widget' : 'Plugin'} Creation`}
-      onClick={onClose}
+    <AnimatedModal
+      open={true}
+      onClose={onClose}
+      ariaLabel={`Guided ${kind === 'widget' ? 'Widget' : 'Plugin'} Creation`}
+      backdropClassName="backdrop-blur-xs"
+      backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.52)' }}
+      panelClassName="w-full max-w-2xl border shadow-2xl rounded-[var(--yuzu-card-radius)] overflow-hidden flex flex-col max-h-[88vh]"
+      panelStyle={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-border-strong)' }}
     >
-      <div
-        className="w-full max-w-2xl border shadow-2xl rounded-[var(--yuzu-card-radius)] overflow-hidden flex flex-col max-h-[88vh]"
-        style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-border-strong)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
         <div
           className="px-5 py-3.5 border-b flex items-center justify-between"
           style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
@@ -597,8 +594,7 @@ export const GuidedCreationModal: React.FC<{
             )}
           </div>
         </div>
-      </div>
-    </div>
+    </AnimatedModal>
   );
 };
 
@@ -633,19 +629,15 @@ export const TemplatePickerModal: React.FC<{
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.52)' }}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Choose ${kind} template`}
-      onClick={onClose}
+    <AnimatedModal
+      open={true}
+      onClose={onClose}
+      ariaLabel={`Choose ${kind} template`}
+      backdropClassName="backdrop-blur-xs"
+      backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.52)' }}
+      panelClassName="w-full max-w-3xl border shadow-2xl rounded-[var(--yuzu-card-radius)] overflow-hidden flex flex-col max-h-[86vh]"
+      panelStyle={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-border-strong)' }}
     >
-      <div
-        className="w-full max-w-3xl border shadow-2xl rounded-[var(--yuzu-card-radius)] overflow-hidden flex flex-col max-h-[86vh]"
-        style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-border-strong)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
         <div
           className="px-5 py-3.5 border-b flex items-center justify-between"
           style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
@@ -767,8 +759,7 @@ export const TemplatePickerModal: React.FC<{
                 );
               })}
         </div>
-      </div>
-    </div>
+    </AnimatedModal>
   );
 };
 
@@ -856,19 +847,15 @@ export const ProjectSettingsModal: React.FC<{
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.52)' }}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Project Settings"
-      onClick={onClose}
+    <AnimatedModal
+      open={true}
+      onClose={onClose}
+      ariaLabel="Project Settings"
+      backdropClassName="backdrop-blur-xs"
+      backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.52)' }}
+      panelClassName="w-full max-w-2xl border shadow-2xl rounded-[var(--yuzu-card-radius)] overflow-hidden flex flex-col max-h-[88vh]"
+      panelStyle={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-border-strong)' }}
     >
-      <div
-        className="w-full max-w-2xl border shadow-2xl rounded-[var(--yuzu-card-radius)] overflow-hidden flex flex-col max-h-[88vh]"
-        style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-border-strong)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
         <div
           className="px-5 py-3.5 border-b flex items-center justify-between"
           style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
@@ -1125,7 +1112,6 @@ export const ProjectSettingsModal: React.FC<{
             Save Settings
           </button>
         </div>
-      </div>
-    </div>
+    </AnimatedModal>
   );
 };

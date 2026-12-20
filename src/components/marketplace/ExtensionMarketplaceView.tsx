@@ -51,6 +51,7 @@ import {
   computeReviewSummaryMap,
   fetchAllVisibleReviews,
   fetchPublishedCollections,
+  fetchVerifiedAdminUids,
   FirestoreMarketplaceCollection,
   MarketplaceReportTargetKind,
   MarketplaceReviewDoc,
@@ -247,6 +248,7 @@ export function ExtensionMarketplaceView({
   const [allReviews, setAllReviews] = useState<MarketplaceReviewDoc[]>([]);
   const [firestoreCollections, setFirestoreCollections] = useState<FirestoreMarketplaceCollection[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [serverAdminUids, setServerAdminUids] = useState<Set<string>>(() => new Set());
 
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
   const [installModalItem, setInstallModalItem] = useState<MarketplaceItem | null>(null);
@@ -263,8 +265,30 @@ export function ExtensionMarketplaceView({
   const [themeImportOpen, setThemeImportOpen] = useState(false);
   const [quickCustomWidgetOpen, setQuickCustomWidgetOpen] = useState(false);
 
+  const lastInstallModalItemRef = useRef<MarketplaceItem | null>(null);
+  if (installModalItem) lastInstallModalItemRef.current = installModalItem;
+  const displayInstallModalItem = installModalItem ?? lastInstallModalItemRef.current;
+
+  const lastReportTargetRef = useRef<{
+    targetKind: MarketplaceReportTargetKind;
+    targetId: string;
+    targetTitle: string;
+  } | null>(null);
+  if (reportTarget) lastReportTargetRef.current = reportTarget;
+  const displayReportTarget = reportTarget ?? lastReportTargetRef.current;
+
   const zipInputRef = useRef<HTMLInputElement | null>(null);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
+
+  const scrollMarketplaceToTop = useCallback((behavior: ScrollBehavior = 'auto') => {
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTo({ top: 0, behavior });
+    }
+    if (typeof window !== 'undefined' && window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior });
+    }
+  }, []);
 
   const emitNotice = useCallback(
     (kind: 'ok' | 'err' | 'warn', message: string) => {
@@ -279,6 +303,11 @@ export function ExtensionMarketplaceView({
     setActiveTab(norm.tab);
     if (norm.librarySubTab) setLibrarySubTab(norm.librarySubTab);
   }, [initialTab]);
+
+  // Reset scroll position whenever navigating between Marketplace tabs, items, collections, or library sub-tabs
+  useEffect(() => {
+    scrollMarketplaceToTop('auto');
+  }, [activeTab, selectedItemUid, activeCollectionId, librarySubTab, scrollMarketplaceToTop]);
 
   // Load local dev projects, permissions, versions, reviews, collections & admin check
   const loadStoreMetadata = useCallback(async () => {
@@ -306,6 +335,16 @@ export function ExtensionMarketplaceView({
 
   useEffect(() => {
     let active = true;
+    void fetchVerifiedAdminUids().then((uids) => {
+      if (active) setServerAdminUids(uids);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
     void checkIsMarketplaceAdmin(user).then((res) => {
       if (active) setIsAdmin(res);
     });
@@ -313,6 +352,14 @@ export function ExtensionMarketplaceView({
       active = false;
     };
   }, [user]);
+
+  const verifiedAdminUids = useMemo(() => {
+    const out = new Set<string>(serverAdminUids);
+    if (isAdmin && user?.uid && user.emailVerified) {
+      out.add(user.uid);
+    }
+    return out;
+  }, [serverAdminUids, isAdmin, user?.uid, user?.emailVerified]);
 
   // Outside click closes search autocomplete popover
   useEffect(() => {
@@ -346,6 +393,7 @@ export function ExtensionMarketplaceView({
         extensionThemes,
         devProjects,
         reviewSummaries,
+        adminUids: verifiedAdminUids,
       }),
     [
       settings,
@@ -355,6 +403,7 @@ export function ExtensionMarketplaceView({
       extensionThemes,
       devProjects,
       reviewSummaries,
+      verifiedAdminUids,
     ]
   );
 
@@ -458,8 +507,9 @@ export function ExtensionMarketplaceView({
           query: tab === 'search' ? prev.query : '',
         }));
       }
+      scrollMarketplaceToTop('auto');
     },
-    []
+    [scrollMarketplaceToTop]
   );
 
   const handleSubmitSearch = useCallback(
@@ -893,7 +943,7 @@ export function ExtensionMarketplaceView({
 
   return (
     <div
-      className="min-h-screen flex flex-col"
+      className="h-screen w-screen flex flex-col overflow-hidden"
       style={{ backgroundColor: 'var(--yuzu-bg)', color: 'var(--yuzu-text)' }}
     >
       {/* Hidden ZIP Upload Input */}
@@ -911,7 +961,7 @@ export function ExtensionMarketplaceView({
 
       {/* Global Header */}
       <header
-        className="sticky top-0 z-30 border-b"
+        className="shrink-0 z-30 border-b"
         style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
@@ -942,7 +992,7 @@ export function ExtensionMarketplaceView({
                   style={{
                     backgroundColor: 'var(--yuzu-accent)',
                     borderColor: 'var(--yuzu-accent)',
-                    color: '#111827',
+                    color: 'var(--yuzu-accent-text)',
                     borderRadius: 'var(--yuzu-control-radius)',
                   }}
                 >
@@ -1194,8 +1244,11 @@ export function ExtensionMarketplaceView({
                 <button
                   key={id}
                   type="button"
-                  onClick={() => handleNavigateTab(id)}
-                  className="px-3.5 py-2.5 text-xs whitespace-nowrap border-b-2 inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={(e) => {
+                    e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                    handleNavigateTab(id);
+                  }}
+                  className="px-3.5 py-2.5 text-xs whitespace-nowrap shrink-0 border-b-2 inline-flex items-center gap-1.5 cursor-pointer"
                   style={{
                     borderColor: active ? 'var(--yuzu-accent)' : 'transparent',
                     color: active ? 'var(--yuzu-text)' : 'var(--yuzu-text-muted)',
@@ -1210,7 +1263,7 @@ export function ExtensionMarketplaceView({
                       style={{
                         backgroundColor: 'var(--yuzu-accent-soft)',
                         borderColor: 'var(--yuzu-accent)',
-                        color: 'var(--yuzu-accent-text)',
+                        color: 'var(--yuzu-accent)',
                         borderRadius: 'var(--yuzu-control-radius)',
                       }}
                     >
@@ -1240,12 +1293,12 @@ export function ExtensionMarketplaceView({
       {/* Active Live Theme Preview Bar */}
       {previewTheme && (
         <div
-          className="border-b"
+          className="shrink-0 border-b"
           style={{ backgroundColor: 'var(--yuzu-accent-soft)', borderColor: 'var(--yuzu-accent)' }}
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
-              <Eye className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent-text)' }} />
+              <Eye className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} />
               <span style={{ color: 'var(--yuzu-text)' }}>
                 Live Previewing theme <strong>{previewTheme.name}</strong>
               </span>
@@ -1271,7 +1324,7 @@ export function ExtensionMarketplaceView({
                 style={{
                   backgroundColor: 'var(--yuzu-accent)',
                   borderColor: 'var(--yuzu-accent)',
-                  color: '#111827',
+                  color: 'var(--yuzu-accent-text)',
                   borderRadius: 'var(--yuzu-control-radius)',
                 }}
               >
@@ -1283,7 +1336,11 @@ export function ExtensionMarketplaceView({
       )}
 
       {/* Main Content Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-20">
+      <main
+        ref={mainScrollRef}
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden"
+      >
+        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-20">
         {selectedItem ? (
           <MarketplaceDetailView
             item={selectedItem}
@@ -1296,6 +1353,7 @@ export function ExtensionMarketplaceView({
             currentUser={user}
             currentUserHandle={myAuthorHandle}
             isAdmin={isAdmin}
+            verifiedAdminUids={verifiedAdminUids}
             isBusy={busyIds.has(selectedItem.uid)}
             isComparing={compareIds.includes(selectedItem.uid)}
             compareFull={compareIds.length >= 4}
@@ -1442,6 +1500,7 @@ export function ExtensionMarketplaceView({
             onOpenCustomWidgetCreator={() => setQuickCustomWidgetOpen(true)}
           />
         )}
+        </div>
       </main>
 
       {/* Floating Compare Tray */}
@@ -1453,9 +1512,10 @@ export function ExtensionMarketplaceView({
       />
 
       {/* Pre-Install Verification & Permissions Modal */}
-      {installModalItem && (
+      {displayInstallModalItem && (
         <MarketplaceInstallModal
-          item={installModalItem}
+          open={Boolean(installModalItem)}
+          item={displayInstallModalItem}
           installedExtensions={installedExtensions}
           isInstalling={isModalInstalling}
           installError={installError}
@@ -1465,22 +1525,22 @@ export function ExtensionMarketplaceView({
       )}
 
       {/* Side-by-Side Comparison Modal */}
-      {compareModalOpen && compareItems.length >= 2 && (
-        <MarketplaceCompareModal
-          items={compareItems}
-          onClose={() => setCompareModalOpen(false)}
-          onSelectItem={handleSelectItem}
-          onPrimaryAction={(it) => {
-            setCompareModalOpen(false);
-            void handlePrimaryAction(it);
-          }}
-        />
-      )}
+      <MarketplaceCompareModal
+        open={compareModalOpen && compareItems.length >= 2}
+        items={compareItems}
+        onClose={() => setCompareModalOpen(false)}
+        onSelectItem={handleSelectItem}
+        onPrimaryAction={(it) => {
+          setCompareModalOpen(false);
+          void handlePrimaryAction(it);
+        }}
+      />
 
       {/* Report Issue Modal */}
-      {reportTarget && (
+      {displayReportTarget && (
         <MarketplaceReportModal
-          target={reportTarget}
+          open={Boolean(reportTarget)}
+          target={displayReportTarget}
           currentUser={user}
           onClose={() => setReportTarget(null)}
           onNotice={emitNotice}
@@ -1488,24 +1548,22 @@ export function ExtensionMarketplaceView({
       )}
 
       {/* Theme JSON Import Modal */}
-      {themeImportOpen && (
-        <MarketplaceThemeImportModal
-          onImportTheme={(t) => {
-            onInstallTheme(t);
-            onImportTheme(t);
-          }}
-          onClose={() => setThemeImportOpen(false)}
-        />
-      )}
+      <MarketplaceThemeImportModal
+        open={themeImportOpen}
+        onImportTheme={(t) => {
+          onInstallTheme(t);
+          onImportTheme(t);
+        }}
+        onClose={() => setThemeImportOpen(false)}
+      />
 
       {/* Quick Custom Widget Modal */}
-      {quickCustomWidgetOpen && (
-        <MarketplaceQuickCustomWidgetModal
-          onCreateCustomWidget={handleCreateQuickCustomWidget}
-          onOpenWidgetStudio={() => onOpenDeveloperHub('widget-studio')}
-          onClose={() => setQuickCustomWidgetOpen(false)}
-        />
-      )}
+      <MarketplaceQuickCustomWidgetModal
+        open={quickCustomWidgetOpen}
+        onCreateCustomWidget={handleCreateQuickCustomWidget}
+        onOpenWidgetStudio={() => onOpenDeveloperHub('widget-studio')}
+        onClose={() => setQuickCustomWidgetOpen(false)}
+      />
     </div>
   );
 }

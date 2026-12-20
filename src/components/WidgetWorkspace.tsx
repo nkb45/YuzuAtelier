@@ -1302,7 +1302,8 @@ export function WidgetWorkspace({
         return (
           <div
             role="menu"
-            className="yuzu-glass fixed z-50 w-52 border p-1 shadow-2xl text-xs"
+            data-state="open"
+            className="yuzu-glass yuzu-dropdown-panel fixed z-50 w-52 border p-1 shadow-2xl text-xs"
             style={{
               left: Math.min(contextMenu.x, window.innerWidth - 220),
               top: Math.min(contextMenu.y, window.innerHeight - 320),

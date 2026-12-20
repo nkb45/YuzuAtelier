@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -45,6 +45,7 @@ import type { ThemeDefinition } from '../../types';
 import { serializeThemeExportJson } from '../../utils/themeUtils';
 import { ExtensionIcon } from '../IconResolver';
 import { CustomWidgetPanelReplica, WidgetPanelReplica } from '../WidgetPanelPreview';
+import { AnimatedModal } from '../ui/AnimatedOverlay';
 import {
   buildCustomWidgetExtensionFromDef,
   getRelatedMarketplaceItems,
@@ -73,6 +74,7 @@ interface MarketplaceDetailViewProps {
   currentUser: User | null;
   currentUserHandle?: string;
   isAdmin: boolean;
+  verifiedAdminUids?: ReadonlySet<string>;
   isBusy: boolean;
   isComparing: boolean;
   compareFull: boolean;
@@ -118,6 +120,7 @@ export function MarketplaceDetailView({
   currentUser,
   currentUserHandle,
   isAdmin,
+  verifiedAdminUids,
   isBusy,
   isComparing,
   compareFull,
@@ -154,6 +157,9 @@ export function MarketplaceDetailView({
   const [draftComment, setDraftComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const lastLightboxImageRef = useRef<string | null>(null);
+  if (lightboxImage) lastLightboxImageRef.current = lightboxImage;
+  const displayLightboxImage = lightboxImage ?? lastLightboxImageRef.current;
   const [customPreviewMode, setCustomPreviewMode] = useState<'replica' | 'sandbox'>('replica');
 
   useEffect(() => {
@@ -402,7 +408,7 @@ export function MarketplaceDetailView({
               style={{
                 backgroundColor: item.featured ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
                 borderColor: item.featured ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
-                color: item.featured ? 'var(--yuzu-accent-text)' : 'var(--yuzu-text)',
+                color: item.featured ? 'var(--yuzu-accent)' : 'var(--yuzu-text)',
                 borderRadius: 'var(--yuzu-control-radius)',
               }}
             >
@@ -418,7 +424,7 @@ export function MarketplaceDetailView({
             style={{
               backgroundColor: isComparing ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
               borderColor: isComparing ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
-              color: isComparing ? 'var(--yuzu-accent-text)' : 'var(--yuzu-text)',
+              color: isComparing ? 'var(--yuzu-accent)' : 'var(--yuzu-text)',
               borderRadius: 'var(--yuzu-control-radius)',
             }}
           >
@@ -483,27 +489,31 @@ export function MarketplaceDetailView({
 
       {/* Product Header Card */}
       <section
-        className="border p-6"
+        className="yuzu-atelier-hero border p-7 sm:p-8"
         style={{
           backgroundColor: 'var(--yuzu-surface)',
+          backgroundImage: `radial-gradient(ellipse 65% 110% at 92% 0%, color-mix(in srgb, ${item.themeDef?.colors.accent || 'var(--yuzu-accent)'} 10%, transparent) 0%, transparent 65%)`,
           borderColor: 'var(--yuzu-hairline)',
-          borderRadius: 'var(--yuzu-card-radius)',
         }}
       >
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
-          <div className="flex items-start gap-4 min-w-0">
+          <div className="flex items-start gap-4.5 min-w-0">
             <div
-              className="w-14 h-14 border flex items-center justify-center shrink-0 overflow-hidden"
+              className="w-15 h-15 border flex items-center justify-center shrink-0 overflow-hidden"
               style={{
                 backgroundColor:
                   item.isOfficial || item.featured
                     ? 'var(--yuzu-accent-soft)'
                     : 'var(--yuzu-surface-alt)',
-                borderColor: 'var(--yuzu-hairline)',
+                borderColor:
+                  item.isOfficial || item.featured
+                    ? 'color-mix(in srgb, var(--yuzu-accent) 30%, var(--yuzu-hairline))'
+                    : 'var(--yuzu-hairline)',
                 color:
                   item.isOfficial || item.featured
-                    ? 'var(--yuzu-accent-text)'
+                    ? 'var(--yuzu-accent)'
                     : 'var(--yuzu-text)',
+                boxShadow: '0 10px 22px -16px rgba(0, 0, 0, 0.3)',
                 borderRadius: 'var(--yuzu-control-radius)',
               }}
             >
@@ -515,11 +525,11 @@ export function MarketplaceDetailView({
             </div>
 
             <div className="space-y-2 min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <h1 className="text-2xl font-bold tracking-tight" style={{ color: 'var(--yuzu-text)' }}>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-[-0.02em]" style={{ color: 'var(--yuzu-text)' }}>
                   {item.title}
                 </h1>
-                <span className="text-xs font-medium" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                <span className="text-xs font-mono" style={{ color: 'var(--yuzu-text-subtle)' }}>
                   {formatKindLabel(item.targetKind)} · v{item.version}
                 </span>
               </div>
@@ -537,6 +547,7 @@ export function MarketplaceDetailView({
                   authorUid={item.authorUid}
                   authorHandle={item.authorHandle}
                   authorPhotoUrl={item.authorPhotoUrl}
+                  isVerifiedAdmin={item.trustTier === 'verified-admin'}
                   onOpenCreatorProfile={onOpenCreatorProfile}
                 />
                 <span className="inline-flex items-center gap-1">
@@ -562,7 +573,7 @@ export function MarketplaceDetailView({
                 style={{
                   backgroundColor: item.isActiveTheme ? 'var(--yuzu-surface-alt)' : 'var(--yuzu-accent)',
                   borderColor: item.isActiveTheme ? 'var(--yuzu-hairline)' : 'var(--yuzu-accent)',
-                  color: item.isActiveTheme ? 'var(--yuzu-text)' : '#111827',
+                  color: item.isActiveTheme ? 'var(--yuzu-text)' : 'var(--yuzu-accent-text)',
                   borderRadius: 'var(--yuzu-control-radius)',
                 }}
               >
@@ -1428,7 +1439,7 @@ export function MarketplaceDetailView({
                 style={{
                   backgroundColor: 'var(--yuzu-accent)',
                   borderColor: 'var(--yuzu-accent)',
-                  color: '#111827',
+                  color: 'var(--yuzu-accent-text)',
                   borderRadius: 'var(--yuzu-control-radius)',
                 }}
               >
@@ -1509,6 +1520,7 @@ export function MarketplaceDetailView({
                             authorUid={rev.authorUid}
                             authorHandle={rev.authorHandle}
                             authorPhotoUrl={rev.authorPhotoUrl}
+                            isVerifiedAdmin={Boolean(verifiedAdminUids?.has(rev.authorUid))}
                             onOpenCreatorProfile={onOpenCreatorProfile}
                           />
                           <span>· {rev.updatedAt.slice(0, 10)}</span>
@@ -1590,32 +1602,33 @@ export function MarketplaceDetailView({
       )}
 
       {/* Lightbox Modal for Screenshot Zoom */}
-      {lightboxImage && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.8)' }}
+      <AnimatedModal
+        open={Boolean(lightboxImage)}
+        onClose={() => setLightboxImage(null)}
+        ariaLabel="Screenshot preview"
+        backdropClassName="backdrop-blur-xs"
+        backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.8)' }}
+        panelClassName="relative max-w-4xl w-full"
+      >
+        <button
+          type="button"
           onClick={() => setLightboxImage(null)}
+          className="absolute -top-10 right-0 p-1.5 border text-white cursor-pointer"
+          style={{ borderColor: 'rgba(255,255,255,0.25)', borderRadius: 'var(--yuzu-control-radius)' }}
+          aria-label="Close screenshot preview"
         >
-          <div className="relative max-w-4xl w-full" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              onClick={() => setLightboxImage(null)}
-              className="absolute -top-10 right-0 p-1.5 border text-white cursor-pointer"
-              style={{ borderColor: 'rgba(255,255,255,0.25)', borderRadius: 'var(--yuzu-control-radius)' }}
-              aria-label="Close screenshot preview"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <img
-              src={lightboxImage}
-              alt="Screenshot preview"
-              className="w-full max-h-[82vh] object-contain border"
-              style={{ borderColor: 'var(--yuzu-hairline)' }}
-              referrerPolicy="no-referrer"
-            />
-          </div>
-        </div>
-      )}
+          <X className="w-4 h-4" />
+        </button>
+        {displayLightboxImage && (
+          <img
+            src={displayLightboxImage}
+            alt="Screenshot preview"
+            className="w-full max-h-[82vh] object-contain border"
+            style={{ borderColor: 'var(--yuzu-hairline)' }}
+            referrerPolicy="no-referrer"
+          />
+        )}
+      </AnimatedModal>
     </div>
   );
 }

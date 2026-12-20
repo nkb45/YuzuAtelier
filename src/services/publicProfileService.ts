@@ -10,10 +10,9 @@ import {
   getDocs,
   limit,
   query,
+  runTransaction,
   serverTimestamp,
-  setDoc,
   Timestamp,
-  updateDoc,
   where,
 } from 'firebase/firestore';
 import {
@@ -23,6 +22,8 @@ import {
 } from '../firebase';
 import { CppStandard, PublicProfile, PublicProfileDraft } from '../types';
 import {
+  isReservedProfileHandle,
+  isValidProfileHandle,
   isValidUidFormat,
   normalizeProfileHandle,
   validatePublicProfileDraft,
@@ -212,7 +213,7 @@ export async function fetchPublicProfilesDirectory(): Promise<PublicProfile[]> {
 export async function saveMyPublicProfile(
   user: User,
   rawDraft: PublicProfileDraft,
-  knownExists?: boolean
+  _knownExists?: boolean
 ): Promise<PublicProfile> {
   if (!user.emailVerified) {
     throw new Error('Please verify your email address before saving a public profile.');
@@ -228,73 +229,88 @@ export async function saveMyPublicProfile(
   }
   const clean = validation.draft;
 
-  // Check if handle is already used by another public creator
-  const handleQueryPath = 'publicProfiles';
-  try {
-    const handleCheck = query(
-      collection(db, handleQueryPath),
-      where('isPublic', '==', true),
-      where('handle', '==', clean.handle),
-      limit(2)
-    );
-    const handleSnap = await getDocs(handleCheck);
-    const conflict = handleSnap.docs.some((d) => d.id !== user.uid);
-    if (conflict) {
-      throw new Error(`The handle "@${clean.handle}" is already taken by another creator.`);
-    }
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('already taken')) {
-      throw error;
-    }
-    handleFirestoreError(error, OperationType.LIST, handleQueryPath);
-  }
-
   const path = `publicProfiles/${user.uid}`;
-  const docRef = doc(db, 'publicProfiles', user.uid);
+  const profileRef = doc(db, 'publicProfiles', user.uid);
+  const newHandleRef = doc(db, 'handles', clean.handle);
+
+  const fallbackPhoto = safeHttpsUrl(user.photoURL, 500) || '';
+  const photoValue = (clean.photoURL ?? fallbackPhoto).slice(0, 500);
 
   try {
-    let docExists = knownExists;
-    if (typeof docExists !== 'boolean') {
-      const existingSnap = await getDocWithCacheFallback(docRef);
-      docExists = existingSnap.exists();
-    }
+    await runTransaction(db, async (transaction) => {
+      // All transaction reads must happen before writes
+      const profileSnap = await transaction.get(profileRef);
+      const rawOldHandle = profileSnap.exists()
+        ? (profileSnap.data() as { handle?: unknown }).handle
+        : undefined;
+      const oldHandle =
+        typeof rawOldHandle === 'string' ? normalizeProfileHandle(rawOldHandle) : undefined;
 
-    const fallbackPhoto = safeHttpsUrl(user.photoURL, 500) || '';
-    const photoValue = (clean.photoURL ?? fallbackPhoto).slice(0, 500);
+      const newHandleSnap = await transaction.get(newHandleRef);
+      if (newHandleSnap.exists()) {
+        const claimedUid = (newHandleSnap.data() as { uid?: unknown }).uid;
+        if (claimedUid !== user.uid) {
+          throw new Error(`The handle "@${clean.handle}" is already taken by another creator.`);
+        }
+      }
 
-    if (docExists) {
-      await updateDoc(docRef, {
-        handle: clean.handle,
-        displayName: clean.displayName,
-        bio: clean.bio,
-        photoURL: photoValue,
-        bannerColor: clean.bannerColor ? clean.bannerColor : deleteField(),
-        favoriteStandard: clean.favoriteStandard ? clean.favoriteStandard : deleteField(),
-        atcoderHandle: clean.atcoderHandle || '',
-        codeforcesHandle: clean.codeforcesHandle || '',
-        githubHandle: clean.githubHandle || '',
-        websiteUrl: clean.websiteUrl || '',
-        isPublic: clean.isPublic,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(docRef, {
-        uid: user.uid,
-        handle: clean.handle,
-        displayName: clean.displayName,
-        bio: clean.bio,
-        ...(photoValue ? { photoURL: photoValue } : {}),
-        ...(clean.bannerColor ? { bannerColor: clean.bannerColor } : {}),
-        ...(clean.favoriteStandard ? { favoriteStandard: clean.favoriteStandard } : {}),
-        atcoderHandle: clean.atcoderHandle || '',
-        codeforcesHandle: clean.codeforcesHandle || '',
-        githubHandle: clean.githubHandle || '',
-        websiteUrl: clean.websiteUrl || '',
-        isPublic: clean.isPublic,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
+      const shouldReleaseOldHandle = Boolean(
+        oldHandle && oldHandle !== clean.handle && isValidProfileHandle(oldHandle)
+      );
+      const oldHandleRef = shouldReleaseOldHandle ? doc(db, 'handles', oldHandle!) : null;
+      const oldHandleSnap = oldHandleRef ? await transaction.get(oldHandleRef) : null;
+
+      // Claim new handle for both public and private profiles
+      if (!newHandleSnap.exists()) {
+        transaction.set(newHandleRef, {
+          uid: user.uid,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      if (profileSnap.exists()) {
+        transaction.update(profileRef, {
+          handle: clean.handle,
+          displayName: clean.displayName,
+          bio: clean.bio,
+          photoURL: photoValue,
+          bannerColor: clean.bannerColor ? clean.bannerColor : deleteField(),
+          favoriteStandard: clean.favoriteStandard ? clean.favoriteStandard : deleteField(),
+          atcoderHandle: clean.atcoderHandle || '',
+          codeforcesHandle: clean.codeforcesHandle || '',
+          githubHandle: clean.githubHandle || '',
+          websiteUrl: clean.websiteUrl || '',
+          isPublic: clean.isPublic,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        transaction.set(profileRef, {
+          uid: user.uid,
+          handle: clean.handle,
+          displayName: clean.displayName,
+          bio: clean.bio,
+          ...(photoValue ? { photoURL: photoValue } : {}),
+          ...(clean.bannerColor ? { bannerColor: clean.bannerColor } : {}),
+          ...(clean.favoriteStandard ? { favoriteStandard: clean.favoriteStandard } : {}),
+          atcoderHandle: clean.atcoderHandle || '',
+          codeforcesHandle: clean.codeforcesHandle || '',
+          githubHandle: clean.githubHandle || '',
+          websiteUrl: clean.websiteUrl || '',
+          isPublic: clean.isPublic,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      // Release previous handle only if it belongs to this user
+      if (
+        oldHandleRef &&
+        oldHandleSnap?.exists() &&
+        (oldHandleSnap.data() as { uid?: unknown }).uid === user.uid
+      ) {
+        transaction.delete(oldHandleRef);
+      }
+    });
 
     const nextAuthName = clean.displayName;
     const currentAuthName = (user.displayName || '').trim();
@@ -327,6 +343,19 @@ export async function saveMyPublicProfile(
     }
     return mapped;
   } catch (error) {
+    if (error instanceof Error && error.message.includes('already taken')) {
+      throw error;
+    }
+    const code =
+      error && typeof error === 'object' && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+    if (
+      (code === 'permission-denied' || code === 'firestore/permission-denied') &&
+      isReservedProfileHandle(clean.handle)
+    ) {
+      throw new Error(`The handle "@${clean.handle}" is already taken by another creator.`);
+    }
     if (error instanceof Error && error.message.startsWith('{')) {
       throw error;
     }

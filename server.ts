@@ -168,14 +168,44 @@ interface LiveAiConfig {
 }
 
 const AI_CACHE_TTL_MS = 15_000;
+const ADMIN_UIDS_CACHE_TTL_MS = 5 * 60 * 1000;
 let cachedLiveConfig: { fetchedAt: number; value: LiveAiConfig } | null = null;
+let cachedConfiguredAdminUids: { fetchedAt: number; uids: string[] } | null = null;
 const cachedFirestoreAllowlistUsers = new Map<string, { fetchedAt: number; allowed: boolean }>();
 const cachedFirestoreAdminUsers = new Map<string, { fetchedAt: number; isAdmin: boolean }>();
 
 function clearAiAccessCaches(): void {
   cachedLiveConfig = null;
+  cachedConfiguredAdminUids = null;
   cachedFirestoreAllowlistUsers.clear();
   cachedFirestoreAdminUsers.clear();
+}
+
+async function resolveConfiguredAdminUids(): Promise<string[]> {
+  if (cachedConfiguredAdminUids && Date.now() - cachedConfiguredAdminUids.fetchedAt < ADMIN_UIDS_CACHE_TTL_MS) {
+    return cachedConfiguredAdminUids.uids;
+  }
+  const { adminEmails } = getConfiguredAiAllowlist();
+  if (!firebaseAdminAuth || adminEmails.size === 0) {
+    cachedConfiguredAdminUids = { fetchedAt: Date.now(), uids: [] };
+    return [];
+  }
+  const resolved = new Set<string>();
+  await Promise.all(
+    Array.from(adminEmails).map(async (email) => {
+      try {
+        const userRecord = await firebaseAdminAuth.getUserByEmail(email);
+        if (userRecord.uid && /^[A-Za-z0-9_-]{1,128}$/.test(userRecord.uid)) {
+          resolved.add(userRecord.uid);
+        }
+      } catch {
+        // Non-fatal if user does not exist or service account lacks Auth read permission
+      }
+    })
+  );
+  const uids = Array.from(resolved);
+  cachedConfiguredAdminUids = { fetchedAt: Date.now(), uids };
+  return uids;
 }
 
 function defaultLiveAiConfig(): LiveAiConfig {
@@ -1622,6 +1652,12 @@ async function createServer() {
   /* ---------------------------------------------------------------- */
   /* Gemini AI Assistant & Layout Assistant Routes                    */
   /* ---------------------------------------------------------------- */
+
+  app.get('/api/marketplace/verified-admin-uids', async (_req: Request, res: Response) => {
+    const adminUids = await resolveConfiguredAdminUids();
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({ adminUids });
+  });
 
   app.get('/api/ai/status', (_req: Request, res: Response) => {
     const allowlist = getConfiguredAiAllowlist();

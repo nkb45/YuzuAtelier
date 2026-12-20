@@ -32,6 +32,7 @@ import {
   upsertAiAllowedUser,
 } from '../services/aiAdminService';
 import { Button, EmptyState, LoadingIndicator, Notification } from './ui';
+import { AnimatedModal } from './ui/AnimatedOverlay';
 
 export interface AiAdminModalProps {
   open: boolean;
@@ -153,21 +154,10 @@ export function AiAdminModal({ open, onClose, onNotice, onUpdated }: AiAdminModa
     void loadAll();
   }, [open, loadAll]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
   const pendingCount = useMemo(
     () => requests.filter((r) => r.status === 'pending').length,
     [requests]
   );
-
-  if (!open) return null;
 
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -275,24 +265,19 @@ export function AiAdminModal({ open, onClose, onNotice, onUpdated }: AiAdminModa
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs"
-      role="dialog"
-      aria-modal="true"
-      aria-label="AI Access Admin Manager"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      ariaLabel="AI Access Admin Manager"
+      backdropClassName="bg-black/55 backdrop-blur-xs"
+      panelClassName="w-full max-w-2xl max-h-[88vh] flex flex-col border shadow-2xl overflow-hidden text-xs rounded-[var(--yuzu-card-radius)]"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-hairline)',
+        color: 'var(--yuzu-text)',
+        boxShadow: 'var(--yuzu-shadow-elevated)',
       }}
     >
-      <div
-        className="w-full max-w-2xl max-h-[88vh] flex flex-col border shadow-2xl overflow-hidden text-xs rounded-[var(--yuzu-card-radius)]"
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-hairline)',
-          color: 'var(--yuzu-text)',
-          boxShadow: 'var(--yuzu-shadow-elevated)',
-        }}
-      >
         {/* Modal Header */}
         <div
           className="px-4 py-3 border-b flex items-center justify-between gap-3 shrink-0"
@@ -793,7 +778,6 @@ export function AiAdminModal({ open, onClose, onNotice, onUpdated }: AiAdminModa
             </div>
           </>
         )}
-      </div>
-    </div>
+    </AnimatedModal>
   );
 }

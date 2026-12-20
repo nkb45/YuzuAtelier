@@ -19,7 +19,6 @@ import type {
   WidgetBreakpointId,
 } from '../../extensions/types';
 import type { ThemeColors, ThemeDefinition } from '../../types';
-import { isAdminHandle } from '../../utils/publicProfileUtils';
 import { ExtensionSandboxWidget } from '../ExtensionSandboxWidget';
 import { ExtensionIcon } from '../IconResolver';
 import {
@@ -60,6 +59,7 @@ export function AuthorInline({
   authorUid,
   authorHandle,
   authorPhotoUrl,
+  isVerifiedAdmin = false,
   onOpenCreatorProfile,
   onStopPropagation,
 }: {
@@ -67,11 +67,12 @@ export function AuthorInline({
   authorUid?: string;
   authorHandle?: string;
   authorPhotoUrl?: string;
+  isVerifiedAdmin?: boolean;
   onOpenCreatorProfile?: (uidOrHandle: string, fallbackName?: string) => void;
   onStopPropagation?: boolean;
 }) {
   const target = authorHandle || authorUid;
-  const isOfficialAdmin = isAdminHandle(authorHandle);
+  const isOfficialAdmin = Boolean(isVerifiedAdmin);
 
   if (target && onOpenCreatorProfile) {
     return (
@@ -90,15 +91,19 @@ export function AuthorInline({
             src={authorPhotoUrl}
             alt=""
             className="w-4 h-4 object-cover shrink-0 border"
-            style={{ borderColor: 'var(--yuzu-hairline)', borderRadius: 'var(--yuzu-control-radius)' }}
+            style={{
+              borderColor: 'var(--yuzu-border-strong)',
+              boxShadow: '0 0 0 1px color-mix(in srgb, var(--yuzu-surface) 90%, transparent) inset',
+              borderRadius: 'var(--yuzu-control-radius)',
+            }}
             referrerPolicy="no-referrer"
           />
         ) : (
           <span
-            className="w-4 h-4 flex items-center justify-center text-[9px] font-bold shrink-0 border"
+            className="w-4 h-4 flex items-center justify-center text-[9px] font-semibold shrink-0 border"
             style={{
               backgroundColor: 'var(--yuzu-surface-alt)',
-              borderColor: 'var(--yuzu-hairline)',
+              borderColor: 'var(--yuzu-border-strong)',
               color: 'var(--yuzu-text)',
               borderRadius: 'var(--yuzu-control-radius)',
             }}
@@ -566,30 +571,28 @@ export function UnifiedItemCard({
 
   return (
     <article
-      className="group border flex flex-col justify-between transition-colors cursor-pointer"
+      className="group yuzu-atelier-card border flex flex-col justify-between cursor-pointer overflow-hidden"
       style={{
         backgroundColor: 'var(--yuzu-surface)',
-        borderColor: item.isActiveTheme
-          ? 'var(--yuzu-accent)'
-          : isComparing
-          ? 'var(--yuzu-accent)'
-          : 'var(--yuzu-hairline)',
-        borderRadius: 'var(--yuzu-card-radius)',
+        borderColor: item.isActiveTheme || isComparing ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
       }}
       onClick={() => onSelect(item)}
     >
-      <div className="p-4 flex flex-col gap-3 min-w-0">
+      <div className="p-4.5 flex flex-col gap-3.5 min-w-0">
         {/* Top Header Row */}
         <div className="flex items-start justify-between gap-2.5">
-          <div className="flex items-start gap-2.5 min-w-0">
+          <div className="flex items-start gap-3 min-w-0">
             <div
-              className="w-9 h-9 border flex items-center justify-center shrink-0 overflow-hidden"
+              className="w-9 h-9 border flex items-center justify-center shrink-0 overflow-hidden transition-transform duration-200 group-hover:scale-[1.03]"
               style={{
                 backgroundColor:
                   item.isOfficial || item.featured
                     ? 'var(--yuzu-accent-soft)'
                     : 'var(--yuzu-surface-alt)',
-                borderColor: 'var(--yuzu-hairline)',
+                borderColor:
+                  item.isOfficial || item.featured
+                    ? 'color-mix(in srgb, var(--yuzu-accent) 28%, var(--yuzu-hairline))'
+                    : 'var(--yuzu-hairline)',
                 color:
                   item.isOfficial || item.featured
                     ? 'var(--yuzu-accent)'
@@ -605,7 +608,7 @@ export function UnifiedItemCard({
             </div>
             <div className="min-w-0">
               <h3
-                className="text-sm font-semibold leading-snug truncate group-hover:underline"
+                className="font-display text-[13.5px] font-semibold leading-snug truncate tracking-[-0.01em] transition-colors group-hover:text-[var(--yuzu-accent)]"
                 style={{ color: 'var(--yuzu-text)' }}
               >
                 {item.title}
@@ -620,14 +623,18 @@ export function UnifiedItemCard({
           </div>
 
           <div
-            className="flex items-center gap-1 shrink-0"
+            className="flex items-center gap-0.5 shrink-0"
             onClick={(e) => e.stopPropagation()}
           >
             <button
               type="button"
               onClick={() => onToggleCompare(item)}
               disabled={!isComparing && compareFull}
-              className="p-1.5 border cursor-pointer disabled:opacity-35 transition-colors"
+              className={`p-1.5 border cursor-pointer disabled:opacity-35 transition-all duration-150 ${
+                isComparing
+                  ? 'opacity-100'
+                  : 'opacity-45 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100'
+              }`}
               style={{
                 backgroundColor: isComparing ? 'var(--yuzu-accent-soft)' : 'transparent',
                 borderColor: isComparing ? 'var(--yuzu-accent)' : 'transparent',
@@ -648,7 +655,11 @@ export function UnifiedItemCard({
             <button
               type="button"
               onClick={() => onToggleFavorite(item)}
-              className="p-1.5 border cursor-pointer transition-colors"
+              className={`p-1.5 border cursor-pointer transition-all duration-150 ${
+                item.isFavorited
+                  ? 'opacity-100'
+                  : 'opacity-65 sm:opacity-40 sm:group-hover:opacity-100 focus-visible:opacity-100'
+              }`}
               style={{
                 backgroundColor: 'transparent',
                 borderColor: 'transparent',
@@ -669,20 +680,32 @@ export function UnifiedItemCard({
         {/* Visual Mini Preview for Themes */}
         {isTheme && item.themeDef && (
           <div className="space-y-2">
-            <MiniIdePreview colors={item.themeDef.colors} height="h-20" />
-            <div className="flex items-center gap-1" aria-hidden="true">
+            <div
+              className="transition-transform duration-300 group-hover:scale-[1.01]"
+              style={{
+                boxShadow: '0 8px 20px -14px rgba(0, 0, 0, 0.25)',
+                borderRadius: 'var(--yuzu-control-radius)',
+              }}
+            >
+              <MiniIdePreview colors={item.themeDef.colors} height="h-21" />
+            </div>
+            <div className="flex items-center gap-0.5">
               {[
-                item.themeDef.colors.background,
-                item.themeDef.colors.surface,
-                item.themeDef.colors.accent,
-                item.themeDef.colors.syntaxKeyword,
-                item.themeDef.colors.syntaxString,
-                item.themeDef.colors.green,
-              ].map((swatch, idx) => (
+                { label: 'Background', swatch: item.themeDef.colors.background },
+                { label: 'Surface', swatch: item.themeDef.colors.surface },
+                { label: 'Accent', swatch: item.themeDef.colors.accent },
+                { label: 'Keyword', swatch: item.themeDef.colors.syntaxKeyword },
+                { label: 'String', swatch: item.themeDef.colors.syntaxString },
+                { label: 'Success', swatch: item.themeDef.colors.green },
+              ].map(({ label, swatch }) => (
                 <span
-                  key={idx}
-                  className="h-2 flex-1 border"
-                  style={{ backgroundColor: swatch, borderColor: 'var(--yuzu-hairline)' }}
+                  key={label}
+                  title={`${label}: ${swatch}`}
+                  className="h-2 flex-1 border transition-transform duration-150 hover:scale-y-150 origin-bottom"
+                  style={{
+                    backgroundColor: swatch,
+                    borderColor: 'color-mix(in srgb, var(--yuzu-border) 65%, transparent)',
+                  }}
                 />
               ))}
             </div>
@@ -690,7 +713,17 @@ export function UnifiedItemCard({
         )}
 
         {/* Real IDE-Placed Panel Preview for Widgets & Custom Widgets */}
-        {isWidget && <MarketplaceWidgetIdePreview item={item} height={128} />}
+        {isWidget && (
+          <div
+            className="transition-transform duration-300 group-hover:scale-[1.01]"
+            style={{
+              boxShadow: '0 8px 20px -14px rgba(0, 0, 0, 0.22)',
+              borderRadius: 'var(--yuzu-control-radius)',
+            }}
+          >
+            <MarketplaceWidgetIdePreview item={item} height={128} />
+          </div>
+        )}
 
         {/* Description */}
         <p
@@ -702,28 +735,31 @@ export function UnifiedItemCard({
 
         {recommendationReason && (
           <p
-            className="text-[11px] truncate border-l-2 pl-2"
-            style={{ borderColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent)' }}
+            className="text-[11px] truncate font-medium"
+            style={{ color: 'var(--yuzu-accent)' }}
           >
             {recommendationReason}
           </p>
         )}
 
-        {/* Metadata strip (zero-pill hairline text) */}
+        {/* Quiet unboxed metadata strip */}
         <div
-          className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t tabular-nums"
-          style={{ borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-text-subtle)' }}
+          className="flex items-center justify-between gap-2 text-[11px] tabular-nums"
+          style={{ color: 'var(--yuzu-text-subtle)' }}
         >
           <StarRatingInline
             averageRating={item.averageRating}
             reviewCount={item.reviewCount}
             compact
           />
-          <div className="flex items-center gap-2 truncate">
+          <div className="flex items-center gap-1.5 truncate">
             {item.installCount > 0 && <span>{item.installCount} installs</span>}
+            {item.installCount > 0 && item.likeCount > 0 && <span aria-hidden="true">·</span>}
             {item.likeCount > 0 && <span>{item.likeCount} likes</span>}
             {!item.compatibility.compatible && (
-              <span style={{ color: 'var(--yuzu-red)' }}>Incompatible</span>
+              <span className="font-medium" style={{ color: 'var(--yuzu-red)' }}>
+                Incompatible
+              </span>
             )}
             {item.hasUpdate && (
               <span className="font-semibold" style={{ color: 'var(--yuzu-accent)' }}>
@@ -734,10 +770,10 @@ export function UnifiedItemCard({
         </div>
       </div>
 
-      {/* Footer Row */}
+      {/* Airy Footer Row */}
       <div
-        className="px-4 py-2.5 border-t flex items-center justify-between gap-2"
-        style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)' }}
+        className="mx-4.5 py-3 border-t flex items-center justify-between gap-2"
+        style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="min-w-0 flex-1 text-xs">
@@ -746,6 +782,7 @@ export function UnifiedItemCard({
             authorUid={item.authorUid}
             authorHandle={item.authorHandle}
             authorPhotoUrl={item.authorPhotoUrl}
+            isVerifiedAdmin={item.trustTier === 'verified-admin'}
             onOpenCreatorProfile={onOpenCreatorProfile}
             onStopPropagation
           />
@@ -755,9 +792,9 @@ export function UnifiedItemCard({
             <button
               type="button"
               onClick={() => onPreviewTheme(item.themeDef!)}
-              className="px-2 py-1 text-[11px] font-medium border cursor-pointer"
+              className="px-2.5 py-1 text-[11px] font-medium border cursor-pointer hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap"
               style={{
-                backgroundColor: 'var(--yuzu-surface)',
+                backgroundColor: 'transparent',
                 borderColor: 'var(--yuzu-hairline)',
                 color: 'var(--yuzu-text)',
                 borderRadius: 'var(--yuzu-control-radius)',
@@ -770,11 +807,11 @@ export function UnifiedItemCard({
             type="button"
             disabled={isPrimaryApplied || !item.compatibility.compatible}
             onClick={() => onPrimaryAction(item)}
-            className="px-2.5 py-1 text-[11px] font-semibold border cursor-pointer disabled:opacity-55 inline-flex items-center gap-1 transition-colors"
+            className="px-3 py-1 text-[11px] font-semibold border cursor-pointer disabled:opacity-55 inline-flex items-center gap-1 transition-all duration-150 whitespace-nowrap hover:opacity-90"
             style={{
               backgroundColor:
                 item.isActiveTheme || (item.isInstalled && !item.hasUpdate && !isTheme)
-                  ? 'var(--yuzu-surface)'
+                  ? 'var(--yuzu-surface-alt)'
                   : 'var(--yuzu-accent)',
               borderColor:
                 item.isActiveTheme || (item.isInstalled && !item.hasUpdate && !isTheme)
@@ -783,7 +820,7 @@ export function UnifiedItemCard({
               color:
                 item.isActiveTheme || (item.isInstalled && !item.hasUpdate && !isTheme)
                   ? 'var(--yuzu-text)'
-                  : '#111827',
+                  : 'var(--yuzu-accent-text)',
               borderRadius: 'var(--yuzu-control-radius)',
             }}
           >

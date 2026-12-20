@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BookmarkPlus, Check, LayoutGrid, RotateCcw, Trash2, X } from 'lucide-react';
 import type { SavedLayoutDefinition } from '../types';
 import { Button } from './ui';
+import { AnimatedModal } from './ui/AnimatedOverlay';
 
 export interface SaveLayoutPresetModalProps {
   open: boolean;
@@ -71,17 +72,6 @@ export function SaveLayoutPresetModal({
     setSetAsDefault(false);
   }, [open, activeLayoutId, activeProjectName, customLayouts]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
   const canSave = name.trim().length > 0 && currentPanelCount > 0;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -109,22 +99,18 @@ export function SaveLayoutPresetModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="save-layout-preset-title"
-      onClick={onClose}
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      ariaLabelledBy="save-layout-preset-title"
+      backdropClassName="bg-black/40 backdrop-blur-sm"
+      panelClassName="yuzu-modal w-full max-w-xl max-h-[88vh] border flex flex-col overflow-hidden shadow-2xl"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-border)',
+        color: 'var(--yuzu-text)',
+      }}
     >
-      <div
-        className="yuzu-modal w-full max-w-xl max-h-[88vh] border flex flex-col overflow-hidden shadow-2xl"
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-border)',
-          color: 'var(--yuzu-text)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
         <div
           className="px-4 py-3 border-b flex items-center justify-between gap-3 shrink-0"
@@ -388,7 +374,6 @@ export function SaveLayoutPresetModal({
             )}
           </div>
         </div>
-      </div>
-    </div>
+    </AnimatedModal>
   );
 }

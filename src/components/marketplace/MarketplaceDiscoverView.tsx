@@ -46,6 +46,94 @@ interface MarketplaceDiscoverViewProps {
   onOpenCollection: (collection: CuratedCollectionView) => void;
 }
 
+function getLocalDayKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffleWithSeed<T>(items: T[], seedStr: string): T[] {
+  const copy = [...items];
+  const rand = mulberry32(hashSeed(seedStr));
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Prioritize items that are NOT added by default:
+ * 0 = Community / non-official items not yet installed/active
+ * 1 = Optional official extension packages not yet installed
+ * 2 = Non-builtin items already installed or user-created (excluding active theme)
+ * 3 = Built-in default widgets, official themes, and currently active theme
+ */
+function getDiscoveryPriority(item: MarketplaceItem): number {
+  const isDefaultBuiltin =
+    Boolean(item.builtinWidget) ||
+    (item.targetKind === 'theme' && item.isOfficial);
+  const notAdded = !item.isInstalled && !item.isActiveTheme;
+
+  if (notAdded && !item.isOfficial) return 0;
+  if (notAdded && !isDefaultBuiltin) return 1;
+  if (!isDefaultBuiltin && !item.isActiveTheme) return 2;
+  return 3;
+}
+
+function rankAndRotateDaily<T>(
+  items: T[],
+  getItem: (entry: T) => MarketplaceItem,
+  dayKey: string,
+  salt: string,
+  preferFeatured = false
+): T[] {
+  const buckets: [T[], T[], T[], T[]] = [[], [], [], []];
+  for (const entry of items) {
+    const p = getDiscoveryPriority(getItem(entry));
+    buckets[p].push(entry);
+  }
+  const result: T[] = [];
+  buckets.forEach((bucket, tier) => {
+    if (bucket.length === 0) return;
+    if (preferFeatured) {
+      const feat = shuffleWithSeed(
+        bucket.filter((e) => getItem(e).featured),
+        `${dayKey}:${salt}:t${tier}:feat`
+      );
+      const rest = shuffleWithSeed(
+        bucket.filter((e) => !getItem(e).featured),
+        `${dayKey}:${salt}:t${tier}:rest`
+      );
+      result.push(...feat, ...rest);
+    } else {
+      result.push(...shuffleWithSeed(bucket, `${dayKey}:${salt}:t${tier}`));
+    }
+  });
+  return result;
+}
+
 export function MarketplaceDiscoverView({
   catalog,
   collections,
@@ -61,22 +149,29 @@ export function MarketplaceDiscoverView({
   onNavigateTab,
   onOpenCollection,
 }: MarketplaceDiscoverViewProps) {
+  const [dayKey, setDayKey] = useState<string>(() => getLocalDayKey());
+
+  // Automatically roll over Discover selections if the tab remains open across midnight
+  useEffect(() => {
+    const syncDay = () => {
+      const next = getLocalDayKey();
+      setDayKey((prev) => (prev === next ? prev : next));
+    };
+    const interval = window.setInterval(syncDay, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncDay();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
   const heroItems = useMemo(() => {
-    const featured = catalog.filter((i) => i.featured);
-    if (featured.length > 0) return featured.slice(0, 6);
-    return filterAndSortCatalog(catalog, {
-      query: '',
-      kind: 'all',
-      category: 'All',
-      tag: 'All',
-      minRating: 0,
-      updatedWithinDays: 0,
-      installStatus: 'all',
-      compatibility: 'all',
-      tone: 'all',
-      sortBy: 'popular',
-    }).slice(0, 5);
-  }, [catalog]);
+    const rotated = rankAndRotateDaily(catalog, (i) => i, dayKey, 'hero', true);
+    return rotated.slice(0, 6);
+  }, [catalog, dayKey]);
 
   const [heroSlide, setHeroSlide] = useState(0);
   const [heroTransitioning, setHeroTransitioning] = useState(true);
@@ -166,43 +261,19 @@ export function MarketplaceDiscoverView({
 
   const activeHero = heroItems[logicalHeroIndex] || heroItems[0] || null;
 
-  const trendingItems = useMemo(
-    () =>
-      filterAndSortCatalog(catalog, {
-        query: '',
-        kind: 'all',
-        category: 'All',
-        tag: 'All',
-        minRating: 0,
-        updatedWithinDays: 0,
-        installStatus: 'all',
-        compatibility: 'all',
-        tone: 'all',
-        sortBy: 'trending',
-      }).slice(0, 4),
-    [catalog]
-  );
+  const dailyRecommendations = useMemo(() => {
+    const heroSet = new Set(heroItems.map((i) => i.uid));
+    const rotated = rankAndRotateDaily(recommendations, (r) => r.item, dayKey, 'rec');
+    const fresh = rotated.filter((r) => !heroSet.has(r.item.uid));
+    return (fresh.length >= 4 ? fresh : rotated).slice(0, 4);
+  }, [recommendations, heroItems, dayKey]);
 
-  const popularItems = useMemo(
-    () =>
-      filterAndSortCatalog(catalog, {
-        query: '',
-        kind: 'all',
-        category: 'All',
-        tag: 'All',
-        minRating: 0,
-        updatedWithinDays: 0,
-        installStatus: 'all',
-        compatibility: 'all',
-        tone: 'all',
-        sortBy: 'popular',
-      }).slice(0, 4),
-    [catalog]
-  );
+  const { trendingItems, popularItems, newAndUpdated } = useMemo(() => {
+    const used = new Set<string>(heroItems.map((i) => i.uid));
+    dailyRecommendations.forEach((r) => used.add(r.item.uid));
 
-  const newAndUpdated = useMemo(
-    () =>
-      filterAndSortCatalog(catalog, {
+    const pickShelf = (sortBy: 'trending' | 'popular' | 'updated', salt: string, count = 4): MarketplaceItem[] => {
+      const base = filterAndSortCatalog(catalog, {
         query: '',
         kind: 'all',
         category: 'All',
@@ -212,10 +283,39 @@ export function MarketplaceDiscoverView({
         installStatus: 'all',
         compatibility: 'all',
         tone: 'all',
-        sortBy: 'updated',
-      }).slice(0, 4),
-    [catalog]
-  );
+        sortBy,
+      });
+      // Prioritize uninstalled / non-default items, then take a generous top slice so each shelf keeps its character while rotating daily
+      const prioritized = [
+        ...base.filter((i) => getDiscoveryPriority(i) === 0).slice(0, 16),
+        ...base.filter((i) => getDiscoveryPriority(i) === 1).slice(0, 16),
+        ...base.filter((i) => getDiscoveryPriority(i) === 2).slice(0, 12),
+        ...base.filter((i) => getDiscoveryPriority(i) === 3).slice(0, 12),
+      ];
+      const rotated = rankAndRotateDaily(prioritized, (i) => i, dayKey, salt);
+      const picked: MarketplaceItem[] = [];
+      for (const item of rotated) {
+        if (picked.length >= count) break;
+        if (used.has(item.uid)) continue;
+        picked.push(item);
+        used.add(item.uid);
+      }
+      if (picked.length < count) {
+        for (const item of rotated) {
+          if (picked.length >= count) break;
+          if (picked.some((p) => p.uid === item.uid)) continue;
+          picked.push(item);
+        }
+      }
+      return picked;
+    };
+
+    return {
+      trendingItems: pickShelf('trending', 'trending'),
+      popularItems: pickShelf('popular', 'popular'),
+      newAndUpdated: pickShelf('updated', 'updated'),
+    };
+  }, [catalog, heroItems, dailyRecommendations, dayKey]);
 
   const categories = useMemo(() => {
     const map = new Map<string, { name: string; count: number; targetTab: CanonicalMarketplaceTab }>();
@@ -244,8 +344,8 @@ export function MarketplaceDiscoverView({
   const compareFull = compareIds.length >= 4;
 
   return (
-    <div className="space-y-10 pb-10">
-      {/* Hero Featured Smooth Auto-Scrolling Carousel */}
+    <div className="space-y-12 pb-12">
+      {/* Hero Featured Editorial Carousel */}
       {activeHero ? (
         <section
           aria-label="Featured Marketplace Showcase"
@@ -258,11 +358,10 @@ export function MarketplaceDiscoverView({
               setHeroHovered(false);
             }
           }}
-          className="relative border overflow-hidden"
+          className="relative yuzu-atelier-hero border overflow-hidden"
           style={{
             backgroundColor: 'var(--yuzu-surface)',
             borderColor: 'var(--yuzu-hairline)',
-            borderRadius: 'var(--yuzu-card-radius)',
           }}
         >
           {/* Sliding Horizontal Track */}
@@ -272,7 +371,7 @@ export function MarketplaceDiscoverView({
               transform: `translate3d(-${heroSlide * 100}%, 0, 0)`,
               transition:
                 heroTransitioning && !prefersReducedMotion
-                  ? 'transform 700ms cubic-bezier(0.22, 1, 0.36, 1)'
+                  ? 'transform 720ms cubic-bezier(0.22, 1, 0.36, 1)'
                   : 'none',
             }}
             onTransitionEnd={handleHeroTrackTransitionEnd}
@@ -281,42 +380,49 @@ export function MarketplaceDiscoverView({
               const isClone = hasMultipleHero && sIdx === heroItems.length;
               const isCurrent = sIdx === heroSlide;
               const isWidgetSlide = slide.targetKind === 'widget' || slide.targetKind === 'custom-widget';
+              const ambientAccent = slide.themeDef?.colors.accent || 'var(--yuzu-accent)';
               return (
                 <div
                   key={`${slide.uid}-${sIdx}`}
-                  className="w-full shrink-0 grid grid-cols-1 lg:grid-cols-12"
+                  className="w-full shrink-0 grid grid-cols-1 lg:grid-cols-12 items-stretch"
+                  style={{
+                    backgroundImage: `radial-gradient(ellipse 68% 85% at 82% 48%, color-mix(in srgb, ${ambientAccent} 9%, transparent) 0%, transparent 70%)`,
+                  }}
                   aria-hidden={isClone || !isCurrent}
                 >
-                  <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-6">
-                    <div className="space-y-3">
+                  <div className="lg:col-span-7 p-7 sm:p-10 flex flex-col justify-between gap-8">
+                    <div className="space-y-4">
                       <div className="flex items-center justify-between gap-3">
                         <span
-                          className="text-[11px] font-semibold uppercase tracking-wider inline-flex items-center gap-1.5"
+                          className="text-[11px] font-semibold tracking-wide inline-flex items-center gap-1.5"
                           style={{ color: 'var(--yuzu-accent)' }}
                         >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>Featured {formatKindLabel(slide.targetKind)}</span>
+                          <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Daily Pick · {formatKindLabel(slide.targetKind)}</span>
                         </span>
-                        <span className="text-xs tabular-nums" style={{ color: 'var(--yuzu-text-muted)' }}>
-                          {(isClone ? 0 : sIdx) + 1} / {heroItems.length}
+                        <span
+                          className="text-[11px] font-mono tabular-nums"
+                          style={{ color: 'var(--yuzu-text-subtle)' }}
+                        >
+                          {String((isClone ? 0 : sIdx) + 1).padStart(2, '0')} / {String(heroItems.length).padStart(2, '0')}
                         </span>
                       </div>
 
                       <h2
-                        className="text-2xl sm:text-3xl font-bold tracking-tight"
-                        style={{ color: 'var(--yuzu-text)' }}
+                        className="font-display text-2xl sm:text-[34px] font-bold tracking-[-0.025em] leading-[1.15] max-w-2xl"
+                        style={{ color: 'var(--yuzu-text)', textWrap: 'balance' }}
                       >
                         {slide.title}
                       </h2>
                       <p
-                        className="text-sm leading-relaxed max-w-2xl"
+                        className="text-[13.5px] leading-relaxed max-w-xl"
                         style={{ color: 'var(--yuzu-text-muted)' }}
                       >
                         {slide.description}
                       </p>
 
                       <div
-                        className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs pt-1 tabular-nums"
+                        className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs pt-1 tabular-nums"
                         style={{ color: 'var(--yuzu-text-muted)' }}
                       >
                         <AuthorInline
@@ -324,29 +430,38 @@ export function MarketplaceDiscoverView({
                           authorUid={slide.authorUid}
                           authorHandle={slide.authorHandle}
                           authorPhotoUrl={slide.authorPhotoUrl}
+                          isVerifiedAdmin={slide.trustTier === 'verified-admin'}
                           onOpenCreatorProfile={onOpenCreatorProfile}
                         />
+                        <span aria-hidden="true" style={{ color: 'var(--yuzu-border-strong)' }}>·</span>
                         <span>{formatTrustLabel(slide)}</span>
-                        <span>v{slide.version}</span>
+                        <span aria-hidden="true" style={{ color: 'var(--yuzu-border-strong)' }}>·</span>
+                        <span className="font-mono text-[11px]">v{slide.version}</span>
+                        <span aria-hidden="true" style={{ color: 'var(--yuzu-border-strong)' }}>·</span>
                         <StarRatingInline
                           averageRating={slide.averageRating}
                           reviewCount={slide.reviewCount}
                         />
-                        {slide.installCount > 0 && <span>{slide.installCount} installs</span>}
+                        {slide.installCount > 0 && (
+                          <>
+                            <span aria-hidden="true" style={{ color: 'var(--yuzu-border-strong)' }}>·</span>
+                            <span>{slide.installCount} installs</span>
+                          </>
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-3">
                       <button
                         type="button"
                         tabIndex={isCurrent ? 0 : -1}
                         onClick={() => onPrimaryAction(slide)}
                         disabled={busyIds.has(slide.uid) || slide.isActiveTheme}
-                        className="px-4 py-2 text-xs font-semibold border cursor-pointer disabled:opacity-60"
+                        className="px-5 py-2.5 text-xs font-semibold border cursor-pointer disabled:opacity-60 hover:opacity-90 transition-opacity whitespace-nowrap"
                         style={{
                           backgroundColor: 'var(--yuzu-accent)',
                           borderColor: 'var(--yuzu-accent)',
-                          color: '#111827',
+                          color: 'var(--yuzu-accent-text)',
                           borderRadius: 'var(--yuzu-control-radius)',
                         }}
                       >
@@ -364,102 +479,131 @@ export function MarketplaceDiscoverView({
                         type="button"
                         tabIndex={isCurrent ? 0 : -1}
                         onClick={() => onSelectItem(slide)}
-                        className="px-4 py-2 text-xs font-medium border cursor-pointer inline-flex items-center gap-1.5"
+                        className="px-5 py-2.5 text-xs font-medium border cursor-pointer inline-flex items-center gap-1.5 hover:bg-[var(--yuzu-hover-tint)] transition-colors whitespace-nowrap"
                         style={{
-                          backgroundColor: 'var(--yuzu-surface-alt)',
+                          backgroundColor: 'transparent',
                           borderColor: 'var(--yuzu-hairline)',
                           color: 'var(--yuzu-text)',
                           borderRadius: 'var(--yuzu-control-radius)',
                         }}
                       >
                         <span>Inspect Details</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
 
-                  {/* Editorial Preview Pane */}
+                  {/* Editorial Preview Stage */}
                   <div
-                    className="lg:col-span-5 p-6 border-t lg:border-t-0 lg:border-l flex items-center justify-center"
-                    style={{ backgroundColor: 'var(--yuzu-surface-alt)', borderColor: 'var(--yuzu-hairline)' }}
+                    className="lg:col-span-5 p-7 sm:p-9 border-t lg:border-t-0 lg:border-l flex items-center justify-center relative"
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, var(--yuzu-surface-alt) 55%, transparent)',
+                      borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 70%, transparent)',
+                    }}
                   >
-                    {slide.themeDef ? (
-                      <div className="w-full max-w-sm space-y-2.5">
-                        <MiniIdePreview colors={slide.themeDef.colors} height="h-40" />
-                        <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-                          <span>{slide.themeDef.tone} mode · 25 tokens</span>
-                          <button
-                            type="button"
-                            tabIndex={isCurrent ? 0 : -1}
-                            onClick={() => onPreviewTheme(slide.themeDef!)}
-                            className="underline cursor-pointer"
-                            style={{ color: 'var(--yuzu-accent)' }}
-                          >
-                            Live preview in IDE
-                          </button>
+                    <div
+                      className="w-full max-w-sm"
+                      style={{
+                        transform: isCurrent || prefersReducedMotion ? 'translate3d(0, 0, 0) scale(1)' : 'translate3d(10px, 0, 0) scale(0.985)',
+                        opacity: isCurrent ? 1 : 0.72,
+                        transition: prefersReducedMotion
+                          ? 'none'
+                          : 'transform 680ms cubic-bezier(0.22, 1, 0.36, 1) 70ms, opacity 520ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      }}
+                    >
+                      {slide.themeDef ? (
+                        <div className="space-y-3">
+                          <div className="yuzu-preview-stage">
+                            <MiniIdePreview colors={slide.themeDef.colors} height="h-44" />
+                          </div>
+                          <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                            <span className="capitalize">{slide.themeDef.tone} mode · 25 color tokens</span>
+                            <button
+                              type="button"
+                              tabIndex={isCurrent ? 0 : -1}
+                              onClick={() => onPreviewTheme(slide.themeDef!)}
+                              className="font-medium hover:underline cursor-pointer"
+                              style={{ color: 'var(--yuzu-accent)' }}
+                            >
+                              Live preview
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ) : isWidgetSlide ? (
-                      <div className="w-full max-w-sm">
-                        <MarketplaceWidgetIdePreview item={slide} height={164} />
-                      </div>
-                    ) : (
-                      <div
-                        className="w-full max-w-sm border p-5 space-y-3"
-                        style={{
-                          backgroundColor: 'var(--yuzu-surface)',
-                          borderColor: 'var(--yuzu-hairline)',
-                          borderRadius: 'var(--yuzu-control-radius)',
-                        }}
-                      >
-                        <div className="flex items-center gap-3">
-                          <div
-                            className="w-11 h-11 border flex items-center justify-center overflow-hidden"
+                      ) : isWidgetSlide ? (
+                        <div className="yuzu-preview-stage">
+                          <MarketplaceWidgetIdePreview item={slide} height={176} />
+                        </div>
+                      ) : (
+                        <div
+                          className="yuzu-preview-stage border p-5 space-y-4"
+                          style={{
+                            backgroundColor: 'var(--yuzu-surface)',
+                            borderColor: 'var(--yuzu-hairline)',
+                          }}
+                        >
+                          <div className="flex items-center gap-3.5">
+                            <div
+                              className="w-11 h-11 border flex items-center justify-center overflow-hidden shrink-0"
+                              style={{
+                                backgroundColor: 'var(--yuzu-accent-soft)',
+                                borderColor: 'color-mix(in srgb, var(--yuzu-accent) 30%, var(--yuzu-hairline))',
+                                color: 'var(--yuzu-accent)',
+                                borderRadius: 'var(--yuzu-control-radius)',
+                              }}
+                            >
+                              {slide.targetKind === 'theme' ? (
+                                <Palette className="w-5 h-5" />
+                              ) : (
+                                <ExtensionIcon name={slide.icon} iconUrl={slide.iconUrl} alt={slide.title} className="w-5 h-5" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-display text-sm font-semibold truncate" style={{ color: 'var(--yuzu-text)' }}>
+                                {slide.title}
+                              </div>
+                              <div className="text-[11px] font-mono" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                                {slide.category} · SDK v{slide.sdkVersion}
+                              </div>
+                            </div>
+                          </div>
+                          <ul
+                            className="space-y-2 pt-3 border-t text-xs"
                             style={{
-                              backgroundColor: 'var(--yuzu-accent-soft)',
-                              borderColor: 'var(--yuzu-hairline)',
-                              color: 'var(--yuzu-accent)',
-                              borderRadius: 'var(--yuzu-control-radius)',
+                              borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)',
+                              color: 'var(--yuzu-text-muted)',
                             }}
                           >
-                            {slide.targetKind === 'theme' ? (
-                              <Palette className="w-5 h-5" />
-                            ) : (
-                              <ExtensionIcon name={slide.icon} iconUrl={slide.iconUrl} alt={slide.title} className="w-5 h-5" />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold truncate" style={{ color: 'var(--yuzu-text)' }}>
-                              {slide.title}
-                            </div>
-                            <div className="text-[11px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
-                              {slide.category} · SDK v{slide.sdkVersion}
-                            </div>
-                          </div>
+                            {slide.capabilities.slice(0, 3).map((cap, idx) => (
+                              <li key={idx} className="flex items-center gap-2.5">
+                                <span
+                                  className="text-[10px] font-mono tabular-nums shrink-0"
+                                  style={{ color: 'var(--yuzu-text-subtle)' }}
+                                >
+                                  0{idx + 1}
+                                </span>
+                                <span className="truncate">{cap}</span>
+                              </li>
+                            ))}
+                          </ul>
                         </div>
-                        <ul className="space-y-1.5 text-xs" style={{ color: 'var(--yuzu-text-muted)' }}>
-                          {slide.capabilities.slice(0, 3).map((cap, idx) => (
-                            <li key={idx} className="flex items-center gap-2">
-                              <span className="w-1.5 h-1.5 shrink-0" style={{ backgroundColor: 'var(--yuzu-accent)' }} />
-                              <span className="truncate">{cap}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 </div>
               );
             })}
           </div>
 
-          {/* Carousel Controls Bar */}
+          {/* Quiet Carousel Controls Bar */}
           {hasMultipleHero && (
             <div
-              className="px-6 sm:px-8 py-2.5 border-t flex items-center justify-between gap-4"
-              style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+              className="px-7 sm:px-10 py-3 border-t flex items-center justify-between gap-4"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--yuzu-surface) 92%, transparent)',
+                borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 70%, transparent)',
+              }}
             >
-              <div className="flex items-center gap-1.5" role="tablist" aria-label="Featured slides">
+              <div className="flex items-center gap-2" role="tablist" aria-label="Featured slides">
                 {heroItems.map((it, idx) => {
                   const active = idx === logicalHeroIndex;
                   return (
@@ -470,11 +614,10 @@ export function MarketplaceDiscoverView({
                       aria-selected={active}
                       aria-label={`Show slide ${idx + 1}: ${it.title}`}
                       onClick={() => jumpToHero(idx)}
-                      className="h-1.5 transition-all duration-300 cursor-pointer overflow-hidden relative"
+                      className="h-1 transition-all duration-300 cursor-pointer overflow-hidden relative"
                       style={{
-                        width: active ? 32 : 12,
-                        backgroundColor: 'var(--yuzu-surface-alt)',
-                        border: '1px solid var(--yuzu-hairline)',
+                        width: active ? 36 : 14,
+                        backgroundColor: 'color-mix(in srgb, var(--yuzu-border-strong) 55%, transparent)',
                         borderRadius: 'var(--yuzu-control-radius)',
                       }}
                     >
@@ -498,15 +641,15 @@ export function MarketplaceDiscoverView({
                 })}
               </div>
 
-              <div className="flex items-center gap-1.5 text-xs">
+              <div className="flex items-center gap-1 text-xs">
                 <button
                   type="button"
                   onClick={() => setHeroPaused((p) => !p)}
-                  className="p-1 border cursor-pointer"
+                  className="p-1.5 border cursor-pointer hover:bg-[var(--yuzu-hover-tint)] transition-colors"
                   style={{
-                    backgroundColor: 'var(--yuzu-surface-alt)',
+                    backgroundColor: 'transparent',
                     borderColor: 'var(--yuzu-hairline)',
-                    color: 'var(--yuzu-text)',
+                    color: 'var(--yuzu-text-muted)',
                     borderRadius: 'var(--yuzu-control-radius)',
                   }}
                   aria-label={heroPaused ? 'Resume auto-scroll' : 'Pause auto-scroll'}
@@ -517,9 +660,9 @@ export function MarketplaceDiscoverView({
                 <button
                   type="button"
                   onClick={goPrevHero}
-                  className="p-1 border cursor-pointer"
+                  className="p-1.5 border cursor-pointer hover:bg-[var(--yuzu-hover-tint)] transition-colors"
                   style={{
-                    backgroundColor: 'var(--yuzu-surface-alt)',
+                    backgroundColor: 'transparent',
                     borderColor: 'var(--yuzu-hairline)',
                     color: 'var(--yuzu-text)',
                     borderRadius: 'var(--yuzu-control-radius)',
@@ -531,9 +674,9 @@ export function MarketplaceDiscoverView({
                 <button
                   type="button"
                   onClick={goNextHero}
-                  className="p-1 border cursor-pointer"
+                  className="p-1.5 border cursor-pointer hover:bg-[var(--yuzu-hover-tint)] transition-colors"
                   style={{
-                    backgroundColor: 'var(--yuzu-surface-alt)',
+                    backgroundColor: 'transparent',
                     borderColor: 'var(--yuzu-hairline)',
                     color: 'var(--yuzu-text)',
                     borderRadius: 'var(--yuzu-control-radius)',
@@ -546,35 +689,38 @@ export function MarketplaceDiscoverView({
             </div>
           )}
 
-          {/* Subtle global keyframes for smooth slide progress bar */}
+          {/* Subtle keyframes for smooth slide progress bar */}
           <style>{`@keyframes yuzuHeroProgress { from { transform: scaleX(0); } to { transform: scaleX(1); } }`}</style>
         </section>
       ) : null}
 
       {/* Shelf: Personalized Recommendations */}
-      {recommendations.length > 0 && (
-        <section className="space-y-3.5">
-          <div className="flex items-end justify-between gap-3">
+      {dailyRecommendations.length > 0 && (
+        <section className="space-y-5">
+          <div
+            className="flex items-end justify-between gap-4 pb-3 border-b"
+            style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)' }}
+          >
             <div>
-              <h2 className="text-base font-bold tracking-tight" style={{ color: 'var(--yuzu-text)' }}>
+              <h2 className="font-display text-lg font-semibold tracking-tight" style={{ color: 'var(--yuzu-text)' }}>
                 Recommended for You
               </h2>
-              <p className="text-xs mt-0.5" style={{ color: 'var(--yuzu-text-muted)' }}>
-                Tailored to your workspace theme, favorites, installed tools, and recent views.
+              <p className="text-xs mt-1" style={{ color: 'var(--yuzu-text-muted)' }}>
+                Refreshed daily with new picks not yet added to your workspace.
               </p>
             </div>
             <button
               type="button"
               onClick={() => onNavigateTab('search', { sortBy: 'recommended', query: '' })}
-              className="text-xs font-medium inline-flex items-center gap-1 hover:underline cursor-pointer shrink-0"
+              className="text-xs font-medium inline-flex items-center gap-1 hover:underline cursor-pointer shrink-0 whitespace-nowrap"
               style={{ color: 'var(--yuzu-accent)' }}
             >
               <span>Explore all</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {recommendations.slice(0, 4).map(({ item, reason }) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {dailyRecommendations.map(({ item, reason }) => (
               <UnifiedItemCard
                 key={item.uid}
                 item={item}
@@ -596,67 +742,78 @@ export function MarketplaceDiscoverView({
 
       {/* Shelf: Curated Collections */}
       {collections.length > 0 && (
-        <section className="space-y-3.5">
-          <div>
-            <h2 className="text-base font-bold tracking-tight" style={{ color: 'var(--yuzu-text)' }}>
+        <section className="space-y-5">
+          <div
+            className="pb-3 border-b"
+            style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)' }}
+          >
+            <h2 className="font-display text-lg font-semibold tracking-tight" style={{ color: 'var(--yuzu-text)' }}>
               Curated Collections
             </h2>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--yuzu-text-muted)' }}>
+            <p className="text-xs mt-1" style={{ color: 'var(--yuzu-text-muted)' }}>
               Purpose-built bundles of widgets, plugins, and themes for specific coding workflows.
             </p>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
-            {collections.map((col) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+            {collections.map((col, idx) => (
               <button
                 key={col.id}
                 type="button"
                 onClick={() => onOpenCollection(col)}
-                className="text-left border p-4 flex flex-col justify-between gap-4 hover:border-[var(--yuzu-accent)] transition-colors cursor-pointer"
+                className="group yuzu-atelier-card text-left border p-5 flex flex-col justify-between gap-6 cursor-pointer"
                 style={{
                   backgroundColor: 'var(--yuzu-surface)',
                   borderColor: 'var(--yuzu-hairline)',
-                  borderRadius: 'var(--yuzu-card-radius)',
                 }}
               >
-                <div className="space-y-1.5">
+                <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className="text-[10px] font-semibold uppercase tracking-wider"
+                      className="text-[11px] font-medium"
                       style={{ color: 'var(--yuzu-accent)' }}
                     >
-                      {col.tagline}
+                      {String(idx + 1).padStart(2, '0')}. {col.tagline}
                     </span>
-                    <span className="text-[11px] tabular-nums" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                    <span className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--yuzu-text-subtle)' }}>
                       {col.items.length} items
                     </span>
                   </div>
-                  <h3 className="text-sm font-semibold" style={{ color: 'var(--yuzu-text)' }}>
+                  <h3
+                    className="font-display text-[15px] font-semibold tracking-tight group-hover:text-[var(--yuzu-accent)] transition-colors"
+                    style={{ color: 'var(--yuzu-text)' }}
+                  >
                     {col.title}
                   </h3>
-                  <p className="text-xs line-clamp-2" style={{ color: 'var(--yuzu-text-muted)' }}>
+                  <p className="text-xs leading-relaxed line-clamp-2" style={{ color: 'var(--yuzu-text-muted)' }}>
                     {col.description}
                   </p>
                 </div>
-                <div className="flex items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: 'var(--yuzu-hairline)' }}>
-                  <div className="flex items-center gap-1.5 overflow-hidden">
+                <div
+                  className="flex items-center justify-between gap-2 pt-3 border-t"
+                  style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)' }}
+                >
+                  <div className="flex items-center -space-x-1 overflow-hidden">
                     {col.items.slice(0, 4).map((it) => (
                       <span
                         key={it.uid}
-                        className="w-6 h-6 border flex items-center justify-center shrink-0 overflow-hidden"
+                        className="w-7 h-7 border flex items-center justify-center shrink-0 overflow-hidden"
                         style={{
                           backgroundColor: 'var(--yuzu-surface-alt)',
-                          borderColor: 'var(--yuzu-hairline)',
+                          borderColor: 'var(--yuzu-surface)',
                           color: 'var(--yuzu-text)',
                           borderRadius: 'var(--yuzu-control-radius)',
                         }}
                         title={it.title}
                       >
-                        <ExtensionIcon name={it.icon} iconUrl={it.iconUrl} alt={it.title} className="w-3 h-3" />
+                        <ExtensionIcon name={it.icon} iconUrl={it.iconUrl} alt={it.title} className="w-3.5 h-3.5" />
                       </span>
                     ))}
                   </div>
-                  <span className="text-xs font-medium inline-flex items-center gap-1" style={{ color: 'var(--yuzu-text)' }}>
-                    Open <ArrowRight className="w-3 h-3" />
+                  <span
+                    className="text-xs font-medium inline-flex items-center gap-1 transition-transform duration-150 group-hover:translate-x-0.5"
+                    style={{ color: 'var(--yuzu-text)' }}
+                  >
+                    Open <ArrowRight className="w-3 h-3" aria-hidden="true" />
                   </span>
                 </div>
               </button>
@@ -666,27 +823,28 @@ export function MarketplaceDiscoverView({
       )}
 
       {/* Shelf: Trending */}
-      <section className="space-y-3.5">
-        <div className="flex items-end justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <TrendingUp className="w-4 h-4" style={{ color: 'var(--yuzu-accent)' }} />
-            <div>
-              <h2 className="text-base font-bold tracking-tight" style={{ color: 'var(--yuzu-text)' }}>
-                Trending Now
-              </h2>
-            </div>
+      <section className="space-y-5">
+        <div
+          className="flex items-end justify-between gap-4 pb-3 border-b"
+          style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)' }}
+        >
+          <div className="flex items-center gap-2.5">
+            <TrendingUp className="w-4 h-4" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
+            <h2 className="font-display text-lg font-semibold tracking-tight" style={{ color: 'var(--yuzu-text)' }}>
+              Trending Now
+            </h2>
           </div>
           <button
             type="button"
             onClick={() => onNavigateTab('search', { sortBy: 'trending', query: '' })}
-            className="text-xs font-medium inline-flex items-center gap-1 hover:underline cursor-pointer"
+            className="text-xs font-medium inline-flex items-center gap-1 hover:underline cursor-pointer whitespace-nowrap"
             style={{ color: 'var(--yuzu-accent)' }}
           >
             <span>View all</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {trendingItems.map((item) => (
             <UnifiedItemCard
               key={item.uid}
@@ -706,24 +864,25 @@ export function MarketplaceDiscoverView({
       </section>
 
       {/* Shelf: Popular */}
-      <section className="space-y-3.5">
-        <div className="flex items-end justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold tracking-tight" style={{ color: 'var(--yuzu-text)' }}>
-              Popular Across YuzuCode
-            </h2>
-          </div>
+      <section className="space-y-5">
+        <div
+          className="flex items-end justify-between gap-4 pb-3 border-b"
+          style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)' }}
+        >
+          <h2 className="font-display text-lg font-semibold tracking-tight" style={{ color: 'var(--yuzu-text)' }}>
+            Popular Across YuzuCode
+          </h2>
           <button
             type="button"
             onClick={() => onNavigateTab('search', { sortBy: 'popular', query: '' })}
-            className="text-xs font-medium inline-flex items-center gap-1 hover:underline cursor-pointer"
+            className="text-xs font-medium inline-flex items-center gap-1 hover:underline cursor-pointer whitespace-nowrap"
             style={{ color: 'var(--yuzu-accent)' }}
           >
             <span>View all</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {popularItems.map((item) => (
             <UnifiedItemCard
               key={item.uid}
@@ -743,24 +902,25 @@ export function MarketplaceDiscoverView({
       </section>
 
       {/* Shelf: Recently Updated */}
-      <section className="space-y-3.5">
-        <div className="flex items-end justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold tracking-tight" style={{ color: 'var(--yuzu-text)' }}>
-              New &amp; Recently Updated
-            </h2>
-          </div>
+      <section className="space-y-5">
+        <div
+          className="flex items-end justify-between gap-4 pb-3 border-b"
+          style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)' }}
+        >
+          <h2 className="font-display text-lg font-semibold tracking-tight" style={{ color: 'var(--yuzu-text)' }}>
+            New &amp; Recently Updated
+          </h2>
           <button
             type="button"
             onClick={() => onNavigateTab('search', { sortBy: 'updated', query: '' })}
-            className="text-xs font-medium inline-flex items-center gap-1 hover:underline cursor-pointer"
+            className="text-xs font-medium inline-flex items-center gap-1 hover:underline cursor-pointer whitespace-nowrap"
             style={{ color: 'var(--yuzu-accent)' }}
           >
             <span>View all</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {newAndUpdated.map((item) => (
             <UnifiedItemCard
               key={item.uid}
@@ -780,30 +940,35 @@ export function MarketplaceDiscoverView({
       </section>
 
       {/* Browse by Category */}
-      <section className="space-y-3">
-        <div className="flex items-center gap-2">
-          <Layers className="w-4 h-4" style={{ color: 'var(--yuzu-text-muted)' }} />
-          <h2 className="text-base font-bold tracking-tight" style={{ color: 'var(--yuzu-text)' }}>
+      <section className="space-y-4">
+        <div
+          className="flex items-center gap-2.5 pb-3 border-b"
+          style={{ borderColor: 'color-mix(in srgb, var(--yuzu-hairline) 75%, transparent)' }}
+        >
+          <Layers className="w-4 h-4" style={{ color: 'var(--yuzu-text-muted)' }} aria-hidden="true" />
+          <h2 className="font-display text-lg font-semibold tracking-tight" style={{ color: 'var(--yuzu-text)' }}>
             Browse Categories
           </h2>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {categories.map((cat) => (
             <button
               key={cat.name}
               type="button"
               onClick={() => onNavigateTab(cat.targetTab, { category: cat.name })}
-              className="border px-3.5 py-2.5 text-left flex items-center justify-between gap-2 hover:border-[var(--yuzu-accent)] transition-colors cursor-pointer"
+              className="group yuzu-atelier-card border px-4 py-3 text-left flex items-center justify-between gap-2 cursor-pointer"
               style={{
                 backgroundColor: 'var(--yuzu-surface)',
                 borderColor: 'var(--yuzu-hairline)',
-                borderRadius: 'var(--yuzu-control-radius)',
               }}
             >
-              <span className="text-xs font-medium truncate" style={{ color: 'var(--yuzu-text)' }}>
+              <span
+                className="text-xs font-medium truncate group-hover:text-[var(--yuzu-accent)] transition-colors"
+                style={{ color: 'var(--yuzu-text)' }}
+              >
                 {cat.name}
               </span>
-              <span className="text-[11px] tabular-nums" style={{ color: 'var(--yuzu-text-subtle)' }}>
+              <span className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--yuzu-text-subtle)' }}>
                 {cat.count}
               </span>
             </button>

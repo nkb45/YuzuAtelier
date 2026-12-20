@@ -411,3 +411,21 @@ export async function checkIsMarketplaceAdmin(user: User | null): Promise<boolea
     return false;
   }
 }
+
+export async function fetchVerifiedAdminUids(): Promise<Set<string>> {
+  try {
+    const res = await fetch('/api/marketplace/verified-admin-uids');
+    if (!res.ok) return new Set();
+    const data = (await res.json().catch(() => null)) as { adminUids?: unknown } | null;
+    if (!data || !Array.isArray(data.adminUids)) return new Set();
+    const out = new Set<string>();
+    for (const uid of data.adminUids) {
+      if (typeof uid === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(uid.trim())) {
+        out.add(uid.trim());
+      }
+    }
+    return out;
+  } catch {
+    return new Set();
+  }
+}

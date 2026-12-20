@@ -5,6 +5,7 @@ import type { BottomPanelTabId } from './components/BottomPanel';
 import type { PaletteCommand } from './components/CommandPalette';
 import { OfflineIndicator, PWAUpdateBanner } from './components/PWAInstallButton';
 import { ConfirmDialog } from './components/ui';
+import { AnimatedModal } from './components/ui/AnimatedOverlay';
 import type { IdeActionsContext, PendingAiSelectionInfo } from './components/WidgetsContent';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 
@@ -293,6 +294,35 @@ export default function App() {
     cloudProjectCount: number;
   } | null>(null);
   const accountSwitchDecisionRef = useRef<{ uid: string; action: 'merge' | 'discard' } | null>(null);
+
+  const openedModalsRef = useRef({
+    store: false,
+    sampleImport: false,
+    saveLayout: false,
+    commandPalette: false,
+    globalSettings: false,
+    profile: false,
+    aiAdmin: false,
+  });
+  if (showStore) openedModalsRef.current.store = true;
+  if (showSampleImport) openedModalsRef.current.sampleImport = true;
+  if (showSaveLayoutModal) openedModalsRef.current.saveLayout = true;
+  if (showCommandPalette) openedModalsRef.current.commandPalette = true;
+  if (showGlobalSettings) openedModalsRef.current.globalSettings = true;
+  if (profileModal.open) openedModalsRef.current.profile = true;
+  if (showAiAdminModal) openedModalsRef.current.aiAdmin = true;
+
+  const lastAccountSwitchRef = useRef<{
+    uid: string;
+    localProjectCount: number;
+    cloudProjectCount: number;
+  } | null>(null);
+  if (pendingAccountSwitch) lastAccountSwitchRef.current = pendingAccountSwitch;
+  const displayAccountSwitch = pendingAccountSwitch ?? lastAccountSwitchRef.current;
+
+  const lastImportBackupRef = useRef<BackupPayload | null>(null);
+  if (pendingImportBackup) lastImportBackupRef.current = pendingImportBackup;
+  const displayImportBackup = pendingImportBackup ?? lastImportBackupRef.current;
 
   // Connection System runtime state
   const [connectionNodeInputs, setConnectionNodeInputs] = useState<Record<string, Record<string, unknown>>>({});
@@ -4584,7 +4614,7 @@ export default function App() {
             }
           />
 
-          {showStore && (
+          {openedModalsRef.current.store && (
             <Suspense fallback={null}>
               <WidgetStoreModal
                 open={showStore}
@@ -4654,7 +4684,7 @@ export default function App() {
             onCancel={() => setPendingDeleteWidgetConfirm(null)}
           />
 
-          {showSampleImport && (
+          {openedModalsRef.current.sampleImport && (
             <Suspense fallback={null}>
               <SampleImportModal
                 open={showSampleImport}
@@ -4681,7 +4711,7 @@ export default function App() {
             </Suspense>
           )}
 
-          {showSaveLayoutModal && (
+          {openedModalsRef.current.saveLayout && (
             <Suspense fallback={null}>
               <SaveLayoutPresetModal
                 open={showSaveLayoutModal}
@@ -4708,7 +4738,7 @@ export default function App() {
       )}
 
       {/* Unified Command Palette */}
-      {showCommandPalette && (
+      {openedModalsRef.current.commandPalette && (
         <Suspense fallback={null}>
           <CommandPalette
             open={showCommandPalette}
@@ -4727,7 +4757,7 @@ export default function App() {
       )}
 
       {/* Right-Side Slide-In Settings Panel */}
-      {showGlobalSettings && (
+      {openedModalsRef.current.globalSettings && (
         <Suspense fallback={null}>
           <SettingsPanel
             open={showGlobalSettings}
@@ -4775,7 +4805,7 @@ export default function App() {
       )}
 
       {/* Public Creator Profiles & Creators Directory Modal */}
-      {profileModal.open && (
+      {openedModalsRef.current.profile && (
         <Suspense fallback={null}>
           <PublicProfileModal
             open={profileModal.open}
@@ -4783,6 +4813,7 @@ export default function App() {
             fallbackAuthor={profileModal.fallbackAuthor}
             initialMode={profileModal.initialMode}
             publishedThemes={publishedThemes}
+            publishedExtensions={publishedExtensions}
             activeThemeId={settings.theme}
             onClose={closeProfileModal}
             onApplyTheme={(t) => {
@@ -4811,12 +4842,13 @@ export default function App() {
               showNotice('ok', `Previewing "${t.name}". Open Marketplace Themes or apply to keep it.`);
             }}
             onOpenThemeStore={() => openMarketplaceView('themes')}
+            onOpenMarketplaceItem={(tab, itemId) => openMarketplaceView(tab, itemId)}
             onNotice={showNotice}
           />
         </Suspense>
       )}
 
-      {showAiAdminModal && (
+      {openedModalsRef.current.aiAdmin && (
         <Suspense fallback={null}>
           <AiAdminModal
             open={showAiAdminModal}
@@ -4828,110 +4860,103 @@ export default function App() {
       )}
 
       {/* Account Switch Local Data Confirmation Modal */}
-      {pendingAccountSwitch && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="account-switch-title"
-        >
-          <div
-            className="yuzu-modal w-full max-w-md border p-5 flex flex-col gap-3.5 text-xs"
-            style={{
-              backgroundColor: 'var(--yuzu-surface)',
-              borderColor: 'var(--yuzu-border)',
-              color: 'var(--yuzu-text)',
-            }}
+      <AnimatedModal
+        open={Boolean(pendingAccountSwitch)}
+        closeOnBackdropClick={false}
+        closeOnEscape={false}
+        ariaLabelledBy="account-switch-title"
+        backdropClassName="bg-black/50 backdrop-blur-[2px]"
+        panelClassName="yuzu-modal w-full max-w-md border p-5 flex flex-col gap-3.5 text-xs"
+        panelStyle={{
+          backgroundColor: 'var(--yuzu-surface)',
+          borderColor: 'var(--yuzu-border)',
+          color: 'var(--yuzu-text)',
+        }}
+      >
+        <h2 id="account-switch-title" className="font-display font-bold text-base">
+          Keep Local Projects Before Switching Accounts?
+        </h2>
+        <p style={{ color: 'var(--yuzu-text-muted)' }}>
+          You currently have <strong>{displayAccountSwitch?.localProjectCount ?? 0}</strong> local project(s) on this device, and your signed-in account has{' '}
+          <strong>{displayAccountSwitch?.cloudProjectCount ?? 0}</strong> cloud project(s). Choose whether to merge your local projects into this account or replace local data with the account&apos;s cloud workspace.
+        </p>
+        <div className="flex flex-wrap justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={handleExportBackup}
+            className="px-3 py-1.5 border cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors mr-auto"
+            style={{ borderColor: 'var(--yuzu-border)' }}
           >
-            <h2 id="account-switch-title" className="font-display font-bold text-base">
-              Keep Local Projects Before Switching Accounts?
-            </h2>
-            <p style={{ color: 'var(--yuzu-text-muted)' }}>
-              You currently have <strong>{pendingAccountSwitch.localProjectCount}</strong> local project(s) on this device, and your signed-in account has{' '}
-              <strong>{pendingAccountSwitch.cloudProjectCount}</strong> cloud project(s). Choose whether to merge your local projects into this account or replace local data with the account&apos;s cloud workspace.
-            </p>
-            <div className="flex flex-wrap justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={handleExportBackup}
-                className="px-3 py-1.5 border cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors mr-auto"
-                style={{ borderColor: 'var(--yuzu-border)' }}
-              >
-                Export Local Backup
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  accountSwitchDecisionRef.current = { uid: pendingAccountSwitch.uid, action: 'discard' };
-                  setPendingAccountSwitch(null);
-                  setCloudHydrateAttempt((n) => n + 1);
-                }}
-                className="px-3 py-1.5 border font-semibold cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-                style={{ borderColor: 'var(--yuzu-red)', color: 'var(--yuzu-red)' }}
-              >
-                Discard Local
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  accountSwitchDecisionRef.current = { uid: pendingAccountSwitch.uid, action: 'merge' };
-                  setPendingAccountSwitch(null);
-                  setCloudHydrateAttempt((n) => n + 1);
-                }}
-                className="px-3.5 py-1.5 font-semibold cursor-pointer transition-opacity hover:opacity-90"
-                style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
-              >
-                Merge into Account
-              </button>
-            </div>
-          </div>
+            Export Local Backup
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!pendingAccountSwitch) return;
+              accountSwitchDecisionRef.current = { uid: pendingAccountSwitch.uid, action: 'discard' };
+              setPendingAccountSwitch(null);
+              setCloudHydrateAttempt((n) => n + 1);
+            }}
+            className="px-3 py-1.5 border font-semibold cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            style={{ borderColor: 'var(--yuzu-red)', color: 'var(--yuzu-red)' }}
+          >
+            Discard Local
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!pendingAccountSwitch) return;
+              accountSwitchDecisionRef.current = { uid: pendingAccountSwitch.uid, action: 'merge' };
+              setPendingAccountSwitch(null);
+              setCloudHydrateAttempt((n) => n + 1);
+            }}
+            className="px-3.5 py-1.5 font-semibold cursor-pointer transition-opacity hover:opacity-90"
+            style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+          >
+            Merge into Account
+          </button>
         </div>
-      )}
+      </AnimatedModal>
 
       {/* Backup Import Overwrite Confirmation Modal */}
-      {pendingImportBackup && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="import-confirm-title"
-        >
-          <div
-            className="yuzu-modal w-full max-w-md border p-5 flex flex-col gap-3.5 text-xs"
-            style={{
-              backgroundColor: 'var(--yuzu-surface)',
-              borderColor: 'var(--yuzu-border)',
-              color: 'var(--yuzu-text)',
-            }}
+      <AnimatedModal
+        open={Boolean(pendingImportBackup)}
+        onClose={() => setPendingImportBackup(null)}
+        ariaLabelledBy="import-confirm-title"
+        backdropClassName="bg-black/50 backdrop-blur-[2px]"
+        panelClassName="yuzu-modal w-full max-w-md border p-5 flex flex-col gap-3.5 text-xs"
+        panelStyle={{
+          backgroundColor: 'var(--yuzu-surface)',
+          borderColor: 'var(--yuzu-border)',
+          color: 'var(--yuzu-text)',
+        }}
+      >
+        <h2 id="import-confirm-title" className="font-display font-bold text-base">
+          Overwrite Existing Data?
+        </h2>
+        <p style={{ color: 'var(--yuzu-text-muted)' }}>
+          Importing this backup ({displayImportBackup?.projects.length ?? 0} project(s)) will{' '}
+          <strong>overwrite all existing projects and settings</strong> currently stored in your browser.
+        </p>
+        <div className="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => setPendingImportBackup(null)}
+            className="px-3.5 py-1.5 border cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            style={{ borderColor: 'var(--yuzu-border)' }}
           >
-            <h2 id="import-confirm-title" className="font-display font-bold text-base">
-              Overwrite Existing Data?
-            </h2>
-            <p style={{ color: 'var(--yuzu-text-muted)' }}>
-              Importing this backup ({pendingImportBackup.projects.length} project(s)) will{' '}
-              <strong>overwrite all existing projects and settings</strong> currently stored in your browser.
-            </p>
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setPendingImportBackup(null)}
-                className="px-3.5 py-1.5 border cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-                style={{ borderColor: 'var(--yuzu-border)' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmImportBackup()}
-                className="px-3.5 py-1.5 font-semibold cursor-pointer transition-opacity hover:opacity-90"
-                style={{ backgroundColor: 'var(--yuzu-red)', color: '#fff' }}
-              >
-                Overwrite & Import
-              </button>
-            </div>
-          </div>
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => void confirmImportBackup()}
+            className="px-3.5 py-1.5 font-semibold cursor-pointer transition-opacity hover:opacity-90"
+            style={{ backgroundColor: 'var(--yuzu-red)', color: '#fff' }}
+          >
+            Overwrite & Import
+          </button>
         </div>
-      )}
+      </AnimatedModal>
 
       {/* Toast Notification */}
       {toast && (

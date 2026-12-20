@@ -9,6 +9,10 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { AnimatedDropdown, AnimatedModal } from './AnimatedOverlay';
+export { AnimatedDropdown, AnimatedModal } from './AnimatedOverlay';
+export type { AnimatedDropdownProps, AnimatedModalProps, AnimatedModalVariant } from './AnimatedOverlay';
+export { useAnimatedPresence, usePrefersReducedMotion } from '../../hooks/useAnimatedPresence';
 
 /* ------------------------------------------------------------------ */
 /* Button & IconButton                                                */
@@ -233,48 +237,47 @@ export function Dropdown({
   return (
     <div ref={rootRef} className="relative inline-flex">
       {trigger({ open, toggle: () => setOpen((v) => !v) })}
-      {open && (
-        <div
-          role="menu"
-          className={`yuzu-glass absolute top-full mt-1.5 z-50 border p-1 ${
-            align === 'right' ? 'right-0' : 'left-0'
-          } ${widthClass}`}
-          style={{
-            borderColor: 'var(--yuzu-border-strong)',
-            color: 'var(--yuzu-text)',
-            borderRadius: 'var(--yuzu-card-radius)',
-            boxShadow: 'var(--yuzu-shadow-elevated)',
-          }}
-        >
-          {items.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="menuitem"
-              disabled={item.disabled}
-              onClick={() => {
-                setOpen(false);
-                onSelect(item.id);
-              }}
-              className="w-full px-2.5 py-1.5 text-left text-xs flex items-start gap-2 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer disabled:opacity-40"
-              style={{
-                color: item.danger ? 'var(--yuzu-red)' : 'var(--yuzu-text)',
-                borderRadius: 'var(--yuzu-control-radius)',
-              }}
-            >
-              {item.icon && <span className="mt-0.5 shrink-0 opacity-80">{item.icon}</span>}
-              <div className="min-w-0 flex-1">
-                <div className="font-medium truncate">{item.label}</div>
-                {item.description && (
-                  <div className="text-[11px] truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
-                    {item.description}
-                  </div>
-                )}
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
+      <AnimatedDropdown
+        open={open}
+        role="menu"
+        className={`yuzu-glass absolute top-full mt-1.5 z-50 border p-1 ${
+          align === 'right' ? 'right-0' : 'left-0'
+        } ${widthClass}`}
+        style={{
+          borderColor: 'var(--yuzu-border-strong)',
+          color: 'var(--yuzu-text)',
+          borderRadius: 'var(--yuzu-card-radius)',
+          boxShadow: 'var(--yuzu-shadow-elevated)',
+        }}
+      >
+        {items.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="menuitem"
+            disabled={item.disabled}
+            onClick={() => {
+              setOpen(false);
+              onSelect(item.id);
+            }}
+            className="w-full px-2.5 py-1.5 text-left text-xs flex items-start gap-2 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer disabled:opacity-40"
+            style={{
+              color: item.danger ? 'var(--yuzu-red)' : 'var(--yuzu-text)',
+              borderRadius: 'var(--yuzu-control-radius)',
+            }}
+          >
+            {item.icon && <span className="mt-0.5 shrink-0 opacity-80">{item.icon}</span>}
+            <div className="min-w-0 flex-1">
+              <div className="font-medium truncate">{item.label}</div>
+              {item.description && (
+                <div className="text-[11px] truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
+                  {item.description}
+                </div>
+              )}
+            </div>
+          </button>
+        ))}
+      </AnimatedDropdown>
     </div>
   );
 }
@@ -694,53 +697,37 @@ export function Modal({
   maxWidthClass?: string;
   children: React.ReactNode;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={onClose}
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      ariaLabel={title}
+      backdropClassName="bg-black/40 backdrop-blur-sm"
+      panelClassName={`w-full ${maxWidthClass} border overflow-hidden flex flex-col max-h-[90vh] yuzu-modal`}
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-border)',
+        color: 'var(--yuzu-text)',
+      }}
     >
       <div
-        className={`w-full ${maxWidthClass} border overflow-hidden flex flex-col max-h-[90vh] yuzu-modal`}
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-border)',
-          color: 'var(--yuzu-text)',
-        }}
-        onClick={(e) => e.stopPropagation()}
+        className="px-5 py-3.5 border-b flex items-center justify-between gap-3 shrink-0"
+        style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
       >
-        <div
-          className="px-5 py-3.5 border-b flex items-center justify-between gap-3 shrink-0"
-          style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
-        >
-          <div className="min-w-0">
-            <h2 className="font-display font-semibold text-sm tracking-tight truncate">{title}</h2>
-            {subtitle && (
-              <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--yuzu-text-muted)' }}>
-                {subtitle}
-              </p>
-            )}
-          </div>
-          <IconButton label="Close modal" onClick={onClose}>
-            <X className="w-4 h-4" />
-          </IconButton>
+        <div className="min-w-0">
+          <h2 className="font-display font-semibold text-sm tracking-tight truncate">{title}</h2>
+          {subtitle && (
+            <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--yuzu-text-muted)' }}>
+              {subtitle}
+            </p>
+          )}
         </div>
-        <div className="overflow-y-auto p-5">{children}</div>
+        <IconButton label="Close modal" onClick={onClose}>
+          <X className="w-4 h-4" />
+        </IconButton>
       </div>
-    </div>
+      <div className="overflow-y-auto p-5">{children}</div>
+    </AnimatedModal>
   );
 }
 
@@ -823,7 +810,8 @@ export function ContextMenu({
   return (
     <div
       role="menu"
-      className="yuzu-glass fixed z-50 w-52 border p-1 text-xs"
+      data-state="open"
+      className="yuzu-glass yuzu-dropdown-panel fixed z-50 w-52 border p-1 text-xs"
       style={{
         left,
         top,

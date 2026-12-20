@@ -1,0 +1,105 @@
+// =============================================================================
+// YuzuCode Handle Uniqueness — Firestore Rules Proposal & Diff Summary
+// =============================================================================
+//
+// [変更前の課題]
+// 1. `publicProfiles/{userId}` に handle の一意性制約がなく、直接 API を叩くと
+//    同じ @handle を複数アカウントが保持できた。
+// 2. クライアント側は `isPublic == true` のプロフィールのみを検索していたため、
+//    非公開プロフィールとの衝突および同時保存レースを防げなかった。
+// 3. 予約語（nqb, yuzu, yuzucode, official, admin 等）の保護がなかった。
+//
+// [変更後の差分概要]
+// 1. ヘルパー関数を追加:
+//    - `isValidHandleId(handle)`: `^[a-z0-9][a-z0-9_\-]{1,31}$`（2〜32文字）を検証
+//    - `isReservedHandle(handle)`: `src/utils/publicProfileUtils.ts` の
+//      `RESERVED_PROFILE_HANDLES` と完全一致する予約語判定
+//    - `isValidHandleClaim(data, handle)`: `uid` と `createdAt` のみ（hasAll + hasOnly）
+//      かつ `uid == request.auth.uid` を強制
+// 2. `isValidPublicProfile(data, userId)` 内の handle 検証を `isValidHandleId(data.handle)`
+//    に統一（制約の強さは同一・緩和なし）
+// 3. 新規コレクション `match /handles/{handle}` を追加:
+//    - `get`: 認証済みユーザー（`isSignedIn()`）のみ許可。保存フィールドは `uid` と `createdAt` のみ。
+//    - `list`: 常に禁止（`false`）。
+//    - `create`: `isVerifiedUser()`、`!exists(...)`、フィールドは `uid` / `createdAt` のみ、
+//      `uid == request.auth.uid`、`createdAt == request.time`、予約語は `isAdmin()` のみ。
+//    - `update`: 常に禁止（`false`）。
+//    - `delete`: `isVerifiedUser()` かつ `resource.data.uid == request.auth.uid` のみ。
+// 4. `match /publicProfiles/{userId}` の `create` / `update` に以下を追加:
+//    - `getAfter(/databases/$(database)/documents/handles/$(incoming().handle)).data.uid == request.auth.uid`
+//    - 既存の `isValidPublicProfile`、`isOwner`、`createdAt`/`updatedAt`、`hasOnly` 制約は一切変更しない。
+//
+// =============================================================================
+
+    function isValidHandleId(handle) {
+      return handle is string
+        && handle.size() >= 2
+        && handle.size() <= 32
+        && handle.matches('^[a-z0-9][a-z0-9_\\-]{1,31}$');
+    }
+
+    function isReservedHandle(handle) {
+      return handle in [
+        'nqb', 'yuzu', 'yuzucode', 'yuzuatelier', 'official', 'admin',
+        'administrator', 'support', 'help', 'system', 'root', 'moderator',
+        'mod', 'staff', 'security', 'api', 'marketplace', 'developer', 'dev'
+      ];
+    }
+
+    function isValidHandleClaim(data, handle) {
+      return data.keys().hasAll(['uid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'createdAt'])
+        && isValidHandleId(handle)
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.createdAt is timestamp;
+    }
+
+    // isValidPublicProfile 内:
+    //   && isValidHandleId(data.handle)
+    // （従来の size >= 2 && size <= 32 && matches('^[a-z0-9][a-z0-9_\\-]{1,31}$') と等価）
+
+    match /handles/{handle} {
+      allow get: if isSignedIn() && isValidHandleId(handle);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidHandleId(handle)
+        && !exists(/databases/$(database)/documents/handles/$(handle))
+        && isValidHandleClaim(incoming(), handle)
+        && incoming().createdAt == request.time
+        && (!isReservedHandle(handle) || isAdmin());
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidHandleId(handle)
+        && resource != null
+        && existing().uid == request.auth.uid;
+    }
+
+    match /publicProfiles/{userId} {
+      allow get: if isValidId(userId) && (
+        isOwner(userId) ||
+        (resource != null && existing().isPublic == true)
+      );
+      allow list: if existing().isPublic == true;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/handles/$(incoming().handle)).data.uid == request.auth.uid;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'handle', 'displayName', 'bio', 'photoURL', 'bannerColor',
+          'favoriteStandard', 'atcoderHandle', 'codeforcesHandle', 'githubHandle',
+          'websiteUrl', 'isPublic', 'updatedAt'
+        ])
+        && getAfter(/databases/$(database)/documents/handles/$(incoming().handle)).data.uid == request.auth.uid;
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }

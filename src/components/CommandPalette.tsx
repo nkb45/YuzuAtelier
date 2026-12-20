@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Command, Search, X } from 'lucide-react';
 import { fuzzyMatchScore } from '../utils/cppUtils';
+import { AnimatedModal } from './ui/AnimatedOverlay';
 
 export interface PaletteCommand {
   id: string;
@@ -83,24 +84,19 @@ export function CommandPalette({
     onClose();
   };
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-start justify-center pt-[14vh] p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Command Palette"
-      onClick={onClose}
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      variant="top"
+      ariaLabel="Command Palette"
+      backdropClassName="bg-black/40 backdrop-blur-sm"
+      panelClassName="yuzu-modal yuzu-glass w-full max-w-xl border overflow-hidden flex flex-col"
+      panelStyle={{
+        borderColor: 'var(--yuzu-border)',
+        color: 'var(--yuzu-text)',
+      }}
     >
-      <div
-        className="yuzu-modal yuzu-glass w-full max-w-xl border overflow-hidden flex flex-col"
-        style={{
-          borderColor: 'var(--yuzu-border)',
-          color: 'var(--yuzu-text)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Input Bar */}
         <div
           className="px-4 py-3 border-b flex items-center gap-3"
@@ -264,7 +260,6 @@ export function CommandPalette({
             <span className="tabular-nums">{rankedCommands.length} commands</span>
           </div>
         )}
-      </div>
-    </div>
+    </AnimatedModal>
   );
 }

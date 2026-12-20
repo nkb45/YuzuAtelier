@@ -21,6 +21,7 @@ import { searchWidgetsByName } from '../utils/cppUtils';
 import { createId } from '../utils/storage';
 import { IconResolver, SELECTABLE_ICONS } from './IconResolver';
 import { CustomWidgetPanelReplica, WidgetPanelReplica } from './WidgetPanelPreview';
+import { AnimatedModal } from './ui/AnimatedOverlay';
 
 interface WidgetStoreModalProps {
   open: boolean;
@@ -186,8 +187,6 @@ export function WidgetStoreModal({
     [selectedWidgetType]
   );
 
-  if (!open) return null;
-
   const triggerAddBuiltIn = (type: WidgetTypeId) => {
     onAddWidget(type);
     setJustAddedKey(type);
@@ -241,52 +240,42 @@ export function WidgetStoreModal({
   };
 
   return (
-    <div
-      className={`fixed inset-0 z-40 flex justify-end md:p-3 ${
-        isDraggingWidget ? 'pointer-events-none' : ''
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      closeOnEscape={false}
+      closeOnBackdropClick={!isDraggingWidget}
+      variant="drawer-right"
+      panelAs="aside"
+      zIndexClass="z-40"
+      ariaLabelledBy="widget-store-title"
+      backdropClassName={isDraggingWidget ? 'hidden' : 'bg-black/30 backdrop-blur-sm'}
+      containerClassName={`flex justify-end md:p-3 ${isDraggingWidget ? 'pointer-events-none' : ''}`}
+      panelAriaHidden={isDraggingWidget}
+      panelClassName={`w-full md:w-[760px] lg:w-[860px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal ${
+        isDraggingWidget ? '!opacity-0 pointer-events-none' : ''
       }`}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="widget-store-title"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-border)',
+        color: 'var(--yuzu-text)',
+      }}
+      overlayExtras={
+        isDraggingWidget ? (
+          <div
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 border shadow-2xl text-xs font-semibold pointer-events-none"
+            style={{
+              backgroundColor: 'var(--yuzu-surface)',
+              borderColor: 'var(--yuzu-accent)',
+              color: 'var(--yuzu-text)',
+              borderRadius: 'var(--yuzu-card-radius)',
+            }}
+          >
+            Hover any panel edge (Left / Right / Top / Bottom) or center (Tab) to place
+          </div>
+        ) : null
+      }
     >
-      {/* Subtle scrim matching SettingsPanel — unmounted during drag so background has zero blur */}
-      {!isDraggingWidget && (
-        <div
-          className="fixed inset-0 bg-black/30 backdrop-blur-sm"
-          onClick={onClose}
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Placement guide shown while dragging a widget onto the workspace (solid surface, zero blur) */}
-      {isDraggingWidget && (
-        <div
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 border shadow-2xl text-xs font-semibold pointer-events-none"
-          style={{
-            backgroundColor: 'var(--yuzu-surface)',
-            borderColor: 'var(--yuzu-accent)',
-            color: 'var(--yuzu-text)',
-            borderRadius: 'var(--yuzu-card-radius)',
-          }}
-        >
-          Hover any panel edge (Left / Right / Top / Bottom) or center (Tab) to place
-        </div>
-      )}
-
-      {/* Right-Side Settings-Style Drawer */}
-      <aside
-        aria-hidden={isDraggingWidget}
-        className={`relative z-10 w-full md:w-[760px] lg:w-[860px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal ${
-          isDraggingWidget
-            ? 'opacity-0 pointer-events-none'
-            : 'opacity-100'
-        }`}
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-border)',
-          color: 'var(--yuzu-text)',
-        }}
-      >
         {/* Top Header */}
         <header
           className="px-5 py-3.5 border-b flex items-center justify-between gap-3 shrink-0"
@@ -1131,7 +1120,6 @@ export function WidgetStoreModal({
           </form>
         </main>
       )}
-      </aside>
-    </div>
+    </AnimatedModal>
   );
 }

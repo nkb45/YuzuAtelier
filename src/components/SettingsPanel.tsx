@@ -45,6 +45,7 @@ import {
   validateShortcutsJson,
 } from '../utils/themeUtils';
 import { PWAInstallButton } from './PWAInstallButton';
+import { AnimatedModal } from './ui/AnimatedOverlay';
 
 interface SettingsPanelProps {
   open: boolean;
@@ -156,20 +157,6 @@ export function SettingsPanel({
       JSON.stringify(appearanceSnapshot.appearance) !== JSON.stringify(settings.appearance)
     );
   }, [appearanceSnapshot, settings.theme, settings.appearance]);
-
-  // Close with Escape (unless currently capturing a keyboard shortcut)
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (recordingActionId) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, recordingActionId, onClose]);
 
   // Listen for next key combo while recording a shortcut
   useEffect(() => {
@@ -319,31 +306,28 @@ export function SettingsPanel({
     setConfirmReset(null);
   };
 
-  if (!open) return null;
-
   const activeProjectsCount = projects.filter((p) => p.trashedAt === null).length;
   const trashedCount = projects.filter((p) => p.trashedAt !== null).length;
   const totalFilesCount = projects.reduce((acc, p) => acc + p.files.length, 0);
   const totalExecCount = projects.reduce((acc, p) => acc + p.executionHistory.length, 0);
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end md:p-3" role="dialog" aria-modal="true" aria-labelledby="settings-drawer-title">
-      {/* Subtle scrim so background IDE remains clearly visible for live preview */}
-      <div
-        className="fixed inset-0 bg-black/30 backdrop-blur-sm"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Right-Side Floating Settings Sheet */}
-      <aside
-        className="relative z-10 w-full md:w-[700px] lg:w-[760px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal"
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-border)',
-          color: 'var(--yuzu-text)',
-        }}
-      >
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      closeOnEscape={!recordingActionId}
+      variant="drawer-right"
+      panelAs="aside"
+      zIndexClass="z-40"
+      backdropClassName="bg-black/30 backdrop-blur-sm"
+      ariaLabelledBy="settings-drawer-title"
+      panelClassName="w-full md:w-[700px] lg:w-[760px] h-full border shadow-2xl flex flex-col overflow-hidden yuzu-modal"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-border)',
+        color: 'var(--yuzu-text)',
+      }}
+    >
         {/* Top Header */}
         <div
           className="px-5 py-3.5 border-b flex items-center justify-between gap-3 shrink-0"
@@ -2039,7 +2023,6 @@ export function SettingsPanel({
             )}
           </div>
         </div>
-      </aside>
-    </div>
+    </AnimatedModal>
   );
 }

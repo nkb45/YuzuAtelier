@@ -30,6 +30,8 @@ import {
 import { isValidPermissionId } from '../extensions/permissions';
 import { validateExtensionProject } from '../extensions/validator';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { applyVerifiedPublisherHandle } from '../utils/publicProfileUtils';
+import { fetchPublicProfileByUid } from './publicProfileService';
 
 function sanitizeDocId(rawId?: string): string {
   const cleaned = (rawId || '')
@@ -227,7 +229,7 @@ export async function fetchPublishedExtensionVersions(
 export async function publishExtensionProjectToStore(
   project: ExtensionDevProject,
   user: User,
-  options?: { changelog?: string; authorName?: string; authorHandle?: string; iconUrl?: string }
+  options?: { changelog?: string; authorName?: string; iconUrl?: string }
 ): Promise<HydratedPublishedExtension> {
   if (!user.emailVerified) {
     throw new Error('Please verify your email address before publishing extensions.');
@@ -275,12 +277,17 @@ export async function publishExtensionProjectToStore(
     updatedAt: f.updatedAt,
   }));
 
-  const resolvedHandle = (options?.authorHandle || project.manifest.authorHandle || '')
-    .replace(/[^a-zA-Z0-9_-]/g, '')
-    .trim()
-    .slice(0, 32);
+  let publisherProfile: { handle?: string | null } | null = null;
+  try {
+    publisherProfile = await fetchPublicProfileByUid(user.uid, { forceRefresh: true });
+  } catch {
+    publisherProfile = null;
+  }
 
-  // Always credit the creator by their username (profile display name / handle / account display name)
+  const { manifest: manifestWithVerifiedHandle, authorHandle: resolvedHandle } =
+    applyVerifiedPublisherHandle(project.manifest, publisherProfile);
+
+  // Always credit the creator by their username (profile display name / verified handle / account display name)
   const authorName =
     (options?.authorName || user.displayName || resolvedHandle || user.email?.split('@')[0] || 'Creator')
       .replace(/[<>]/g, '')
@@ -293,10 +300,9 @@ export async function publishExtensionProjectToStore(
   const changelog = (options?.changelog || project.manifest.changelog || `Release v${project.manifest.version}`).slice(0, 1000);
 
   const sanitizedManifest: ExtensionManifest = stripUndefinedDeep({
-    ...project.manifest,
+    ...manifestWithVerifiedHandle,
     author: authorName,
     authorUid: user.uid,
-    authorHandle: resolvedHandle || undefined,
     iconUrl: safeIconUrl || undefined,
     changelog,
   });
@@ -355,6 +361,7 @@ export async function publishExtensionProjectToStore(
       batch.update(docRef, {
         ...payload,
         ...(!safeIconUrl ? { iconUrl: deleteField() } : {}),
+        ...(!resolvedHandle ? { authorHandle: deleteField() } : {}),
         updatedAt: serverTimestamp(),
       });
     } else {

@@ -295,6 +295,24 @@
       },
       "required": ["uid", "handle", "displayName", "bio", "isPublic", "createdAt", "updatedAt"]
     },
+    "ProfileHandle": {
+      "title": "ProfileHandle",
+      "description": "Unique @handle reservation record enforcing global uniqueness across both public and private profiles.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "createdAt"]
+    },
     "AiAccessConfig": {
       "title": "AiAccessConfig",
       "description": "Admin-managed global AI availability switch and daily request limits.",
@@ -595,6 +613,10 @@
     "/publicProfiles/{userId}": {
       "schema": { "$ref": "#/entities/PublicProfile" },
       "description": "Publicly browseable YuzuCode creator profiles keyed by Firebase Auth UID."
+    },
+    "/handles/{handle}": {
+      "schema": { "$ref": "#/entities/ProfileHandle" },
+      "description": "Unique normalized @handle reservation documents keyed by handle string; stores strictly uid and createdAt."
     },
     "/publishedThemes/{themeId}": {
       "schema": { "$ref": "#/entities/PublishedTheme" },

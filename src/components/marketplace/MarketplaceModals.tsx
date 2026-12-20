@@ -23,8 +23,10 @@ import { validateThemeDefinition } from '../../utils/themeUtils';
 import { ExtensionIcon } from '../IconResolver';
 import { inspectExtensionPreflight, MarketplaceItem } from './marketplaceModel';
 import { formatKindLabel, formatTrustLabel, MiniIdePreview, StarRatingInline } from './marketplaceShared';
+import { AnimatedModal } from '../ui/AnimatedOverlay';
 
 export function MarketplaceInstallModal({
+  open = true,
   item,
   installedExtensions,
   isInstalling,
@@ -32,6 +34,7 @@ export function MarketplaceInstallModal({
   onConfirmInstall,
   onClose,
 }: {
+  open?: boolean;
   item: MarketplaceItem;
   installedExtensions: InstalledExtensionRecord[];
   isInstalling: boolean;
@@ -58,23 +61,21 @@ export function MarketplaceInstallModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
-      onClick={() => !isInstalling && onClose()}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Install ${item.title}`}
+    <AnimatedModal
+      open={open}
+      onClose={() => !isInstalling && onClose()}
+      closeOnBackdropClick={!isInstalling}
+      closeOnEscape={!isInstalling}
+      ariaLabel={`Install ${item.title}`}
+      backdropClassName="backdrop-blur-xs"
+      backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
+      panelClassName="w-full max-w-lg border overflow-hidden flex flex-col max-h-[88vh]"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-hairline)',
+        borderRadius: 'var(--yuzu-card-radius)',
+      }}
     >
-      <div
-        className="w-full max-w-lg border overflow-hidden flex flex-col max-h-[88vh]"
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-hairline)',
-          borderRadius: 'var(--yuzu-card-radius)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         <div
           className="px-5 py-3.5 border-b flex items-center justify-between gap-3"
           style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
@@ -257,7 +258,7 @@ export function MarketplaceInstallModal({
             style={{
               backgroundColor: 'var(--yuzu-accent)',
               borderColor: 'var(--yuzu-accent)',
-              color: '#111827',
+              color: 'var(--yuzu-accent-text)',
               borderRadius: 'var(--yuzu-control-radius)',
             }}
           >
@@ -271,8 +272,7 @@ export function MarketplaceInstallModal({
             </span>
           </button>
         </div>
-      </div>
-    </div>
+    </AnimatedModal>
   );
 }
 
@@ -350,7 +350,7 @@ export function MarketplaceCompareTray({
           style={{
             backgroundColor: 'var(--yuzu-accent)',
             borderColor: 'var(--yuzu-accent)',
-            color: '#111827',
+            color: 'var(--yuzu-accent-text)',
             borderRadius: 'var(--yuzu-control-radius)',
           }}
         >
@@ -362,11 +362,13 @@ export function MarketplaceCompareTray({
 }
 
 export function MarketplaceCompareModal({
+  open = true,
   items,
   onClose,
   onSelectItem,
   onPrimaryAction,
 }: {
+  open?: boolean;
   items: MarketplaceItem[];
   onClose: () => void;
   onSelectItem: (item: MarketplaceItem) => void;
@@ -428,23 +430,19 @@ export function MarketplaceCompareModal({
   ];
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.68)' }}
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Compare Marketplace Items"
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      ariaLabel="Compare Marketplace Items"
+      backdropClassName="backdrop-blur-xs"
+      backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.68)' }}
+      panelClassName="w-full max-w-5xl border overflow-hidden flex flex-col max-h-[88vh]"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-hairline)',
+        borderRadius: 'var(--yuzu-card-radius)',
+      }}
     >
-      <div
-        className="w-full max-w-5xl border overflow-hidden flex flex-col max-h-[88vh]"
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-hairline)',
-          borderRadius: 'var(--yuzu-card-radius)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         <div
           className="px-5 py-3.5 border-b flex items-center justify-between"
           style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
@@ -495,7 +493,7 @@ export function MarketplaceCompareModal({
                         style={{
                           backgroundColor: 'var(--yuzu-accent)',
                           borderColor: 'var(--yuzu-accent)',
-                          color: '#111827',
+                          color: 'var(--yuzu-accent-text)',
                           borderRadius: 'var(--yuzu-control-radius)',
                         }}
                       >
@@ -541,17 +539,18 @@ export function MarketplaceCompareModal({
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
+    </AnimatedModal>
   );
 }
 
 export function MarketplaceReportModal({
+  open = true,
   target,
   currentUser,
   onClose,
   onNotice,
 }: {
+  open?: boolean;
   target: {
     targetKind: MarketplaceReportTargetKind;
     targetId: string;
@@ -593,24 +592,21 @@ export function MarketplaceReportModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Report Marketplace Listing"
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      ariaLabel="Report Marketplace Listing"
+      backdropClassName="backdrop-blur-xs"
+      backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
+      panelAs="form"
+      onSubmit={(e) => void handleSubmit(e as React.FormEvent)}
+      panelClassName="w-full max-w-md border overflow-hidden"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-hairline)',
+        borderRadius: 'var(--yuzu-card-radius)',
+      }}
     >
-      <form
-        onSubmit={(e) => void handleSubmit(e)}
-        className="w-full max-w-md border overflow-hidden"
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-hairline)',
-          borderRadius: 'var(--yuzu-card-radius)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         <div
           className="px-4 py-3 border-b flex items-center justify-between"
           style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
@@ -708,15 +704,16 @@ export function MarketplaceReportModal({
             {submitting ? 'Submitting...' : 'Submit Report'}
           </button>
         </div>
-      </form>
-    </div>
+    </AnimatedModal>
   );
 }
 
 export function MarketplaceThemeImportModal({
+  open = true,
   onImportTheme,
   onClose,
 }: {
+  open?: boolean;
   onImportTheme: (theme: ThemeDefinition) => void;
   onClose: () => void;
 }) {
@@ -735,23 +732,19 @@ export function MarketplaceThemeImportModal({
     : null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Import Theme JSON"
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      ariaLabel="Import Theme JSON"
+      backdropClassName="backdrop-blur-xs"
+      backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
+      panelClassName="w-full max-w-lg border overflow-hidden"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-hairline)',
+        borderRadius: 'var(--yuzu-card-radius)',
+      }}
     >
-      <div
-        className="w-full max-w-lg border overflow-hidden"
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-hairline)',
-          borderRadius: 'var(--yuzu-card-radius)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         <div
           className="px-4 py-3 border-b flex items-center justify-between"
           style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
@@ -840,23 +833,24 @@ export function MarketplaceThemeImportModal({
             style={{
               backgroundColor: 'var(--yuzu-accent)',
               borderColor: 'var(--yuzu-accent)',
-              color: '#111827',
+              color: 'var(--yuzu-accent-text)',
               borderRadius: 'var(--yuzu-control-radius)',
             }}
           >
             Import Theme
           </button>
         </div>
-      </div>
-    </div>
+    </AnimatedModal>
   );
 }
 
 export function MarketplaceQuickCustomWidgetModal({
+  open = true,
   onCreateCustomWidget,
   onOpenWidgetStudio,
   onClose,
 }: {
+  open?: boolean;
   onCreateCustomWidget: (
     def: Omit<CustomWidgetDefinition, 'id'>,
     alsoInstallAsExtension: boolean
@@ -904,24 +898,21 @@ export function MarketplaceQuickCustomWidgetModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Create Custom Widget"
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      ariaLabel="Create Custom Widget"
+      backdropClassName="backdrop-blur-xs"
+      backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
+      panelAs="form"
+      onSubmit={(e) => void handleSubmit(e as React.FormEvent)}
+      panelClassName="w-full max-w-lg border overflow-hidden"
+      panelStyle={{
+        backgroundColor: 'var(--yuzu-surface)',
+        borderColor: 'var(--yuzu-hairline)',
+        borderRadius: 'var(--yuzu-card-radius)',
+      }}
     >
-      <form
-        onSubmit={(e) => void handleSubmit(e)}
-        className="w-full max-w-lg border overflow-hidden"
-        style={{
-          backgroundColor: 'var(--yuzu-surface)',
-          borderColor: 'var(--yuzu-hairline)',
-          borderRadius: 'var(--yuzu-card-radius)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         <div
           className="px-4 py-3 border-b flex items-center justify-between"
           style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
@@ -1068,7 +1059,7 @@ export function MarketplaceQuickCustomWidgetModal({
               style={{
                 backgroundColor: 'var(--yuzu-accent)',
                 borderColor: 'var(--yuzu-accent)',
-                color: '#111827',
+                color: 'var(--yuzu-accent-text)',
                 borderRadius: 'var(--yuzu-control-radius)',
               }}
             >
@@ -1076,7 +1067,6 @@ export function MarketplaceQuickCustomWidgetModal({
             </button>
           </div>
         </div>
-      </form>
-    </div>
+    </AnimatedModal>
   );
 }
