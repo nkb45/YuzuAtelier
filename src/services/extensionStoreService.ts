@@ -2,6 +2,7 @@ import { User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -61,6 +62,14 @@ function timestampToIso(val: unknown): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+export function normalizeExtensionIconUrl(raw?: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500) return undefined;
+  if (!/^https:\/\/[^\s]+$/i.test(trimmed)) return undefined;
+  return trimmed;
+}
+
 export interface PublishedExtensionVersionSnapshot {
   id: string;
   version: string;
@@ -102,6 +111,7 @@ function mapDocToHydratedExtension(
     : [];
 
   const rawPhoto = typeof data.authorPhotoUrl === 'string' ? data.authorPhotoUrl.trim() : '';
+  const iconUrl = normalizeExtensionIconUrl(data.iconUrl) || normalizeExtensionIconUrl(manifest.iconUrl);
 
   return {
     id: docId,
@@ -116,6 +126,7 @@ function mapDocToHydratedExtension(
     authorHandle: typeof data.authorHandle === 'string' ? data.authorHandle : undefined,
     authorPhotoUrl: /^https:\/\/.+$/i.test(rawPhoto) ? rawPhoto : undefined,
     icon: String(data.icon || manifest.icon || 'Boxes'),
+    iconUrl,
     category: String(data.category || manifest.category || 'Utilities'),
     tags: Array.isArray(data.tags) ? data.tags.map((t) => String(t)) : [],
     version: String(data.version || manifest.version),
@@ -216,16 +227,38 @@ export async function fetchPublishedExtensionVersions(
 export async function publishExtensionProjectToStore(
   project: ExtensionDevProject,
   user: User,
-  options?: { changelog?: string; authorHandle?: string }
+  options?: { changelog?: string; authorName?: string; authorHandle?: string; iconUrl?: string }
 ): Promise<HydratedPublishedExtension> {
   if (!user.emailVerified) {
     throw new Error('Please verify your email address before publishing extensions.');
   }
 
-  const report = validateExtensionProject(project);
+  const rawIconUrlInput = options?.iconUrl !== undefined ? options.iconUrl.trim() : (project.manifest.iconUrl || '').trim();
+  if (rawIconUrlInput) {
+    const validatedIcon = normalizeExtensionIconUrl(rawIconUrlInput);
+    if (!validatedIcon) {
+      throw new Error('Icon URL must start with https:// and be 500 characters or fewer (no spaces).');
+    }
+  }
+  const safeIconUrl = rawIconUrlInput ? normalizeExtensionIconUrl(rawIconUrlInput) : undefined;
+
+  const projectForValidation: ExtensionDevProject = {
+    ...project,
+    manifest: {
+      ...project.manifest,
+      ...(safeIconUrl ? { iconUrl: safeIconUrl } : { iconUrl: undefined }),
+    },
+  };
+
+  const report = validateExtensionProject(projectForValidation);
   if (!report.canPublish) {
     const blocker = report.issues.find((i) => i.severity === 'critical' || i.severity === 'error');
-    throw new Error(blocker?.message || 'Extension failed validation checks before publishing.');
+    throw new Error(
+      blocker?.message ||
+        (!project.manifest.description?.trim()
+          ? 'Please add a short description before publishing.'
+          : 'Extension failed validation checks before publishing.')
+    );
   }
 
   const mintFreshId = () =>
@@ -242,8 +275,14 @@ export async function publishExtensionProjectToStore(
     updatedAt: f.updatedAt,
   }));
 
+  const resolvedHandle = (options?.authorHandle || project.manifest.authorHandle || '')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .trim()
+    .slice(0, 32);
+
+  // Always credit the creator by their username (profile display name / handle / account display name)
   const authorName =
-    (user.displayName || project.manifest.author || user.email?.split('@')[0] || 'Creator')
+    (options?.authorName || user.displayName || resolvedHandle || user.email?.split('@')[0] || 'Creator')
       .replace(/[<>]/g, '')
       .trim()
       .slice(0, 48) || 'Creator';
@@ -257,7 +296,8 @@ export async function publishExtensionProjectToStore(
     ...project.manifest,
     author: authorName,
     authorUid: user.uid,
-    authorHandle: options?.authorHandle || project.manifest.authorHandle,
+    authorHandle: resolvedHandle || undefined,
+    iconUrl: safeIconUrl || undefined,
     changelog,
   });
 
@@ -271,9 +311,10 @@ export async function publishExtensionProjectToStore(
     longDescription: String(readme).slice(0, 8000),
     author: authorName,
     authorUid: user.uid,
-    ...(sanitizedManifest.authorHandle ? { authorHandle: sanitizedManifest.authorHandle.slice(0, 32) } : {}),
+    ...(resolvedHandle ? { authorHandle: resolvedHandle } : {}),
     ...(authorPhotoUrl ? { authorPhotoUrl } : {}),
     icon: (sanitizedManifest.icon || 'Boxes').slice(0, 40),
+    ...(safeIconUrl ? { iconUrl: safeIconUrl } : {}),
     category: (sanitizedManifest.category || 'Utilities').slice(0, 48),
     tags: (sanitizedManifest.tags || []).slice(0, 8).map((t) => String(t).slice(0, 24)),
     version: sanitizedManifest.version.slice(0, 24),
@@ -313,6 +354,7 @@ export async function publishExtensionProjectToStore(
     if (isUpdate) {
       batch.update(docRef, {
         ...payload,
+        ...(!safeIconUrl ? { iconUrl: deleteField() } : {}),
         updatedAt: serverTimestamp(),
       });
     } else {

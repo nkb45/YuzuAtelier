@@ -123,6 +123,14 @@ export const YUZU_PROJECT_COLORS = [
   { label: 'Slate', value: '#475569' },
 ];
 
+export function normalizeSafeIconUrl(raw?: string | null): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500) return undefined;
+  if (!/^https:\/\/[^\s]+$/i.test(trimmed)) return undefined;
+  return trimmed;
+}
+
 export function IconResolver({
   name,
   className = 'w-4 h-4',
@@ -134,4 +142,38 @@ export function IconResolver({
 }) {
   const IconComp = ICON_MAP[name] || Code2;
   return <IconComp className={className} style={style} aria-hidden="true" />;
+}
+
+export function ExtensionIcon({
+  name,
+  iconUrl,
+  alt = '',
+  className = 'w-4 h-4',
+  imgClassName,
+  style,
+}: {
+  name: string;
+  iconUrl?: string | null;
+  alt?: string;
+  className?: string;
+  imgClassName?: string;
+  style?: React.CSSProperties;
+}) {
+  const safeUrl = normalizeSafeIconUrl(iconUrl);
+  const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
+
+  if (safeUrl && failedUrl !== safeUrl) {
+    return (
+      <img
+        src={safeUrl}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        loading="lazy"
+        onError={() => setFailedUrl(safeUrl)}
+        className={imgClassName || 'w-full h-full object-cover rounded-[inherit]'}
+      />
+    );
+  }
+
+  return <IconResolver name={name} className={className} style={style} />;
 }

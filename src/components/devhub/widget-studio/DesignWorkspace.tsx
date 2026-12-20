@@ -29,6 +29,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { ALL_EXTENSION_PERMISSION_IDS, getPermissionDescriptor } from '../../../extensions/permissions';
+import { ExtensionIcon, normalizeSafeIconUrl, SELECTABLE_ICONS } from '../../IconResolver';
 import type {
   BehaviorNode,
   DataBindingSpec,
@@ -1960,6 +1961,69 @@ export function DesignWorkspace({
                   style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
                 />
               </label>
+              <div className="space-y-1.5 pt-1 border-t" style={{ borderColor: 'var(--yuzu-hairline)' }}>
+                <div className="flex items-center gap-2">
+                  <div
+                    className="w-9 h-9 border flex items-center justify-center shrink-0 overflow-hidden rounded-[var(--yuzu-control-radius)]"
+                    style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                  >
+                    <ExtensionIcon
+                      name={project.manifest.icon || 'Boxes'}
+                      iconUrl={project.manifest.iconUrl}
+                      alt={project.manifest.displayName}
+                      className="w-4 h-4"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-[11px]">Extension Icon (HTTPS URL)</div>
+                    <div className="text-[10px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                      Optional custom image; falls back to icon below.
+                    </div>
+                  </div>
+                </div>
+                <input
+                  type="url"
+                  value={project.manifest.iconUrl || ''}
+                  placeholder="https://example.com/widget-icon.png"
+                  onChange={(e) => {
+                    const nextVal = e.target.value.trim();
+                    onUpdateManifest((m) => ({ ...m, iconUrl: nextVal || undefined }));
+                  }}
+                  className="w-full px-2 py-1 border font-mono text-[11px] rounded-[var(--yuzu-control-radius)]"
+                  style={{
+                    backgroundColor: 'var(--yuzu-surface)',
+                    borderColor:
+                      project.manifest.iconUrl && !normalizeSafeIconUrl(project.manifest.iconUrl)
+                        ? 'var(--yuzu-red)'
+                        : 'var(--yuzu-hairline)',
+                  }}
+                />
+                {project.manifest.iconUrl && !normalizeSafeIconUrl(project.manifest.iconUrl) && (
+                  <div className="text-[10px]" style={{ color: 'var(--yuzu-red)' }}>
+                    Icon URL must start with https:// (max 500 chars, no spaces).
+                  </div>
+                )}
+                <label className="block space-y-1">
+                  <span className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                    Fallback Icon
+                  </span>
+                  <select
+                    value={project.manifest.icon || 'Code2'}
+                    onChange={(e) => onUpdateManifest((m) => ({ ...m, icon: e.target.value }))}
+                    className="w-full px-2 py-1 border rounded-[var(--yuzu-control-radius)]"
+                    style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                  >
+                    {SELECTABLE_ICONS.map((iconName) => (
+                      <option key={iconName} value={iconName}>
+                        {iconName}
+                      </option>
+                    ))}
+                    {!SELECTABLE_ICONS.includes(project.manifest.icon || '') && project.manifest.icon && (
+                      <option value={project.manifest.icon}>{project.manifest.icon}</option>
+                    )}
+                  </select>
+                </label>
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <label className="block space-y-1">
                   <span className="font-medium">Cols (24-grid)</span>

@@ -149,7 +149,7 @@ export function PreviewWorkspace({
           style={{ backgroundColor: 'var(--yuzu-bg)' }}
         >
           <div
-            className="border shadow-sm overflow-hidden flex-1 min-h-[380px] flex flex-col rounded-[var(--yuzu-card-radius)]"
+            className="border shadow-sm overflow-hidden flex-1 min-h-[420px] h-full flex flex-col rounded-[var(--yuzu-card-radius)]"
             style={{
               ...frameStyle,
               backgroundColor: 'var(--yuzu-surface)',

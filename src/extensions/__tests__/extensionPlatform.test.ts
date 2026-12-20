@@ -40,7 +40,7 @@ import {
   YUZU_ATELIER_VERSION,
   YUZU_SDK_VERSION,
 } from '../types';
-import { validateExtensionProject } from '../validator';
+import { validateExtensionManifest, validateExtensionProject } from '../validator';
 import {
   buildExtensionZipPackage,
   encodeZipArchive,
@@ -359,4 +359,77 @@ test('Semver dependency solver, circular dependency detector, validation, and ex
   assert.equal(report.canInstall, false);
 
   await uninstallExtension(extId);
+});
+
+test('Manifest iconUrl enforces strict HTTPS validation and statistic statLabel interpolates templates', () => {
+  const baseProj = EXTENSION_STARTER_TEMPLATES[0].build('creator_name', 'creator');
+
+  const validIssues = validateExtensionManifest({
+    ...baseProj.manifest,
+    iconUrl: 'https://example.com/icons/yuzu-widget.png',
+  });
+  assert.equal(validIssues.some((i) => i.code === 'MANIFEST_INVALID_ICON_URL'), false);
+
+  for (const badUrl of [
+    'http://example.com/icon.png',
+    'javascript:alert(1)',
+    'https://example.com/has space.png',
+    `https://example.com/${'a'.repeat(500)}.png`,
+  ]) {
+    const badIssues = validateExtensionManifest({
+      ...baseProj.manifest,
+      iconUrl: badUrl,
+    });
+    assert.equal(
+      badIssues.some((i) => i.code === 'MANIFEST_INVALID_ICON_URL'),
+      true,
+      `Expected iconUrl to fail validation: ${badUrl}`
+    );
+  }
+
+  const statHtml = buildWidgetSandboxSrcdoc({
+    extensionId: baseProj.id,
+    instanceToken: 'tok_stat',
+    manifest: baseProj.manifest,
+    visualDoc: {
+      version: 2,
+      mode: 'visual',
+      rootLayout: 'stack',
+      initialState: { minutes: 25, runningLabel: 'Idle' },
+      nodes: [
+        {
+          id: 'stat_1',
+          type: 'statistic',
+          label: 'Focus Status',
+          props: {
+            statValue: '{{minutes}}m',
+            statLabel: '{{runningLabel}}',
+          },
+          style: {},
+          events: {},
+          children: [],
+        },
+      ],
+      states: [
+        { id: 's1', key: 'minutes', type: 'number', initialValue: 25, persisted: false },
+        { id: 's2', key: 'runningLabel', type: 'string', initialValue: 'Idle', persisted: false },
+      ],
+      codeOnlyBody: '',
+    },
+    entryJs: '',
+    theme: {
+      background: '#FFFDF7',
+      surface: '#FFFFFF',
+      surfaceAlt: '#F5F0E6',
+      border: '#E6DEC8',
+      text: '#1C1917',
+      textMuted: '#78716C',
+      accent: '#D97706',
+      accentText: '#FFFFFF',
+      green: '#16A34A',
+      red: '#DC2626',
+    },
+  });
+
+  assert.ok(statHtml.includes('renderInterp(p.statLabel || node.label)'));
 });

@@ -134,8 +134,31 @@ export function validateExtensionManifest(manifest: Partial<ExtensionManifest> |
       code: 'MANIFEST_MISSING_AUTHOR',
       severity: 'warning',
       file: 'manifest.json',
-      message: 'Author name should be provided before publishing.',
+      message: 'Author will be set automatically from your username when publishing.',
     });
+  }
+
+  if (manifest.iconUrl !== undefined && manifest.iconUrl !== '') {
+    if (typeof manifest.iconUrl !== 'string') {
+      issues.push({
+        id: 'manifest-icon-url-type',
+        code: 'MANIFEST_INVALID_ICON_URL',
+        severity: 'error',
+        file: 'manifest.json',
+        message: 'Icon URL must be a valid https:// URL string.',
+      });
+    } else {
+      const trimmedUrl = manifest.iconUrl.trim();
+      if (trimmedUrl.length > 500 || !/^https:\/\/[^\s]+$/i.test(trimmedUrl)) {
+        issues.push({
+          id: 'manifest-icon-url-format',
+          code: 'MANIFEST_INVALID_ICON_URL',
+          severity: 'error',
+          file: 'manifest.json',
+          message: 'Icon URL must start with https:// and be 500 characters or fewer (no spaces).',
+        });
+      }
+    }
   }
 
   if (!manifest.entry || typeof manifest.entry !== 'string' || manifest.entry.includes('..') || manifest.entry.startsWith('/')) {

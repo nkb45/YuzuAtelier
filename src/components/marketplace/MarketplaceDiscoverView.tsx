@@ -9,7 +9,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { ThemeDefinition } from '../../types';
-import { IconResolver } from '../IconResolver';
+import { ExtensionIcon } from '../IconResolver';
 import { WidgetPanelReplica } from '../WidgetPanelPreview';
 import {
   CanonicalMarketplaceTab,
@@ -335,7 +335,7 @@ export function MarketplaceDiscoverView({
                 >
                   <div className="flex items-center gap-3">
                     <div
-                      className="w-11 h-11 border flex items-center justify-center"
+                      className="w-11 h-11 border flex items-center justify-center overflow-hidden"
                       style={{
                         backgroundColor: 'var(--yuzu-accent-soft)',
                         borderColor: 'var(--yuzu-hairline)',
@@ -346,7 +346,7 @@ export function MarketplaceDiscoverView({
                       {activeHero.targetKind === 'theme' ? (
                         <Palette className="w-5 h-5" />
                       ) : (
-                        <IconResolver name={activeHero.icon} className="w-5 h-5" />
+                        <ExtensionIcon name={activeHero.icon} iconUrl={activeHero.iconUrl} alt={activeHero.title} className="w-5 h-5" />
                       )}
                     </div>
                     <div className="min-w-0">
@@ -464,7 +464,7 @@ export function MarketplaceDiscoverView({
                     {col.items.slice(0, 4).map((it) => (
                       <span
                         key={it.uid}
-                        className="w-6 h-6 border flex items-center justify-center shrink-0"
+                        className="w-6 h-6 border flex items-center justify-center shrink-0 overflow-hidden"
                         style={{
                           backgroundColor: 'var(--yuzu-surface-alt)',
                           borderColor: 'var(--yuzu-hairline)',
@@ -473,7 +473,7 @@ export function MarketplaceDiscoverView({
                         }}
                         title={it.title}
                       >
-                        <IconResolver name={it.icon} className="w-3 h-3" />
+                        <ExtensionIcon name={it.icon} iconUrl={it.iconUrl} alt={it.title} className="w-3 h-3" />
                       </span>
                     ))}
                   </div>

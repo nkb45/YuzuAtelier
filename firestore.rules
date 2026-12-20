@@ -588,7 +588,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'extensionId', 'kind', 'name', 'displayName', 'description', 'longDescription',
-          'author', 'authorUid', 'authorHandle', 'authorPhotoUrl', 'icon', 'category', 'tags',
+          'author', 'authorUid', 'authorHandle', 'authorPhotoUrl', 'icon', 'iconUrl', 'category', 'tags',
           'version', 'sdkVersion', 'yuzuVersion', 'permissions', 'dependencies', 'changelog',
           'status', 'manifest', 'files', 'visualWidget', 'pluginWorkflow', 'themeDoc',
           'likeCount', 'installCount', 'featured', 'createdAt', 'updatedAt'
@@ -609,6 +609,7 @@ service cloud.firestore {
         && (!('authorHandle' in data) || (data.authorHandle is string && data.authorHandle.size() <= 32))
         && (!('authorPhotoUrl' in data) || isValidHttpsUrl(data.authorPhotoUrl, 500))
         && data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 40
+        && (!('iconUrl' in data) || isValidHttpsUrl(data.iconUrl, 500))
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 48
         && data.tags is list && data.tags.size() <= 8
         && data.version is string && data.version.size() >= 1 && data.version.size() <= 24
@@ -770,7 +771,7 @@ service cloud.firestore {
             && incoming().updatedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'id', 'extensionId', 'kind', 'name', 'displayName', 'description', 'longDescription',
-              'author', 'authorUid', 'authorHandle', 'authorPhotoUrl', 'icon', 'category', 'tags',
+              'author', 'authorUid', 'authorHandle', 'authorPhotoUrl', 'icon', 'iconUrl', 'category', 'tags',
               'version', 'sdkVersion', 'yuzuVersion', 'permissions', 'dependencies', 'changelog',
               'status', 'manifest', 'files', 'visualWidget', 'pluginWorkflow', 'themeDoc', 'updatedAt'
             ])

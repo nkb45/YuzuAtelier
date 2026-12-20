@@ -298,7 +298,7 @@ export function ResponsiveWorkspace({
             <span>Effective Root: {resolvedRoot.layout}</span>
           </div>
           <div
-            className="border shadow-sm overflow-hidden flex-1 min-h-[340px] flex flex-col rounded-[var(--yuzu-card-radius)]"
+            className="border shadow-sm overflow-hidden flex-1 min-h-[400px] h-full flex flex-col rounded-[var(--yuzu-card-radius)]"
             style={{
               ...frameWidthStyle,
               backgroundColor: 'var(--yuzu-surface)',

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { ExtensionDevProject, InstalledExtensionRecord } from '../../extensions/types';
 import type { ThemeDefinition } from '../../types';
-import { IconResolver } from '../IconResolver';
+import { ExtensionIcon } from '../IconResolver';
 import {
   LibrarySubTab,
   MarketplaceItem,
@@ -261,14 +261,14 @@ export function MarketplaceLibraryView({
                     className="flex items-start gap-3 text-left min-w-0 flex-1 cursor-pointer"
                   >
                     <div
-                      className="w-9 h-9 border flex items-center justify-center shrink-0"
+                      className="w-9 h-9 border flex items-center justify-center shrink-0 overflow-hidden"
                       style={{
                         backgroundColor: 'var(--yuzu-surface-alt)',
                         borderColor: 'var(--yuzu-hairline)',
                         borderRadius: 'var(--yuzu-control-radius)',
                       }}
                     >
-                      <IconResolver name={item.icon} className="w-4 h-4" />
+                      <ExtensionIcon name={item.icon} iconUrl={item.iconUrl} alt={item.title} className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold truncate hover:underline" style={{ color: 'var(--yuzu-text)' }}>

@@ -43,7 +43,7 @@ import {
 } from '../../services/marketplaceService';
 import type { ThemeDefinition } from '../../types';
 import { serializeThemeExportJson } from '../../utils/themeUtils';
-import { IconResolver } from '../IconResolver';
+import { ExtensionIcon } from '../IconResolver';
 import { CustomWidgetPanelReplica, WidgetPanelReplica } from '../WidgetPanelPreview';
 import {
   buildCustomWidgetExtensionFromDef,
@@ -493,7 +493,7 @@ export function MarketplaceDetailView({
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
           <div className="flex items-start gap-4 min-w-0">
             <div
-              className="w-14 h-14 border flex items-center justify-center shrink-0"
+              className="w-14 h-14 border flex items-center justify-center shrink-0 overflow-hidden"
               style={{
                 backgroundColor:
                   item.isOfficial || item.featured
@@ -510,7 +510,7 @@ export function MarketplaceDetailView({
               {item.themeDef ? (
                 <Palette className="w-7 h-7" style={{ color: item.themeDef.colors.accent }} />
               ) : (
-                <IconResolver name={item.icon} className="w-7 h-7" />
+                <ExtensionIcon name={item.icon} iconUrl={item.iconUrl} alt={item.title} className="w-7 h-7" />
               )}
             </div>
 

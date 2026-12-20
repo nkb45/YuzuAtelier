@@ -20,7 +20,7 @@ import {
 } from '../../services/marketplaceService';
 import type { CustomWidgetDefinition, ThemeDefinition } from '../../types';
 import { validateThemeDefinition } from '../../utils/themeUtils';
-import { IconResolver } from '../IconResolver';
+import { ExtensionIcon } from '../IconResolver';
 import { inspectExtensionPreflight, MarketplaceItem } from './marketplaceModel';
 import { formatKindLabel, formatTrustLabel, MiniIdePreview, StarRatingInline } from './marketplaceShared';
 
@@ -80,7 +80,9 @@ export function MarketplaceInstallModal({
           style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <IconResolver name={item.icon} className="w-4 h-4 shrink-0" />
+            <div className="w-6 h-6 shrink-0 flex items-center justify-center overflow-hidden rounded-[var(--yuzu-control-radius)]">
+              <ExtensionIcon name={item.icon} iconUrl={item.iconUrl} alt={item.title} className="w-4 h-4 shrink-0" />
+            </div>
             <div className="min-w-0">
               <h2 className="text-sm font-bold truncate" style={{ color: 'var(--yuzu-text)' }}>
                 {item.hasUpdate ? `Update ${item.title}` : `Install ${item.title}`}

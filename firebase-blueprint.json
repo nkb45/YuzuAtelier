@@ -447,6 +447,7 @@
         "authorHandle": { "type": "string", "minLength": 0, "maxLength": 32 },
         "authorPhotoUrl": { "type": "string", "format": "uri", "maxLength": 500 },
         "icon": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "iconUrl": { "type": "string", "format": "uri", "maxLength": 500, "pattern": "^https://.*$" },
         "category": { "type": "string", "minLength": 1, "maxLength": 48 },
         "tags": { "type": "array", "items": { "type": "string" } },
         "version": { "type": "string", "minLength": 1, "maxLength": 24 },

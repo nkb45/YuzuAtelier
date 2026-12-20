@@ -70,15 +70,43 @@ export function ExtensionSandboxWidget({
     [extension.id, extension.manifest, extension.visualWidget, entryFile, cssFile, initialState, theme, instanceToken, forcedBreakpoint]
   );
 
+  const srcDocRef = useRef(srcDoc);
+  srcDocRef.current = srcDoc;
+  const bootstrappedKeyRef = useRef<string | null>(null);
+
+  const frameKey = useMemo(() => {
+    let hash = 0;
+    for (let i = 0; i < srcDoc.length; i += 1) {
+      hash = (hash * 31 + srcDoc.charCodeAt(i)) | 0;
+    }
+    return `${instanceToken}_${hash}`;
+  }, [instanceToken, srcDoc]);
+
   useEffect(() => {
     setRuntimeError(null);
-  }, [srcDoc]);
+  }, [frameKey]);
 
   useEffect(() => {
     const onMessage = async (event: MessageEvent) => {
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
       const msg = event.data as Record<string, unknown> | null;
-      if (!msg || msg.__yuzuExt !== true || msg.instanceToken !== instanceToken) return;
+      if (!msg) return;
+
+      if (msg.__yuzuSandboxHostReady === true) {
+        if (bootstrappedKeyRef.current !== frameKey) {
+          bootstrappedKeyRef.current = frameKey;
+          iframeRef.current.contentWindow?.postMessage(
+            {
+              __yuzuSandboxBootstrap: true,
+              html: srcDocRef.current,
+            },
+            '*'
+          );
+        }
+        return;
+      }
+
+      if (msg.__yuzuExt !== true || msg.instanceToken !== instanceToken) return;
 
       if (msg.type === 'state-telemetry') {
         onStateTelemetry?.({
@@ -202,10 +230,11 @@ export function ExtensionSandboxWidget({
         </div>
       )}
       <iframe
+        key={frameKey}
         ref={iframeRef}
         title={`${extension.manifest.displayName} sandbox`}
         sandbox="allow-scripts"
-        srcDoc={srcDoc}
+        src="/sandbox-host.html"
         className="flex-1 w-full h-full border-0 bg-transparent"
       />
     </div>

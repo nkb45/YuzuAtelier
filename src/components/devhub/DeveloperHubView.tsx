@@ -70,8 +70,10 @@ import {
   publishExtensionProjectToStore,
   setPublishedExtensionStatus,
 } from '../../services/extensionStoreService';
-import type { ThemeDefinition } from '../../types';
+import { fetchPublicProfileByUid } from '../../services/publicProfileService';
+import type { PublicProfile, ThemeDefinition } from '../../types';
 import { AccountMenu, CloudSyncState } from '../AccountMenu';
+import { ExtensionIcon, normalizeSafeIconUrl, SELECTABLE_ICONS } from '../IconResolver';
 import {
   DeveloperGuideTabId,
   DeveloperStudioHelpModal,
@@ -167,8 +169,10 @@ export function DeveloperHubView({
 
   // Publishing form state
   const [changelogDraft, setChangelogDraft] = useState('');
+  const [iconUrlDraft, setIconUrlDraft] = useState('');
   const [isPublishing, setIsPublishing] = useState(false);
   const [remoteVersions, setRemoteVersions] = useState<PublishedExtensionVersionSnapshot[]>([]);
+  const [myProfile, setMyProfile] = useState<PublicProfile | null>(null);
 
   // SDK interactive tester
   const [sdkTestResult, setSdkTestResult] = useState<string>('');
@@ -231,10 +235,54 @@ export function DeveloperHubView({
   }, [section]);
 
   useEffect(() => {
+    if (!user?.uid) {
+      setMyProfile(null);
+      return;
+    }
+    let active = true;
+    void fetchPublicProfileByUid(user.uid)
+      .then((profile) => {
+        if (active) setMyProfile(profile);
+      })
+      .catch(() => {
+        if (active) setMyProfile(null);
+      });
+    const onProfileUpdated = (event: Event) => {
+      const next = (event as CustomEvent<PublicProfile>).detail;
+      if (next && next.uid === user.uid) {
+        setMyProfile(next);
+      }
+    };
+    window.addEventListener('yuzu-public-profile-updated', onProfileUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('yuzu-public-profile-updated', onProfileUpdated);
+    };
+  }, [user?.uid]);
+
+  const creatorAuthorName = useMemo(() => {
+    return (
+      myProfile?.displayName?.trim() ||
+      myProfile?.handle?.trim() ||
+      user?.displayName?.trim() ||
+      user?.email?.split('@')[0]?.trim() ||
+      'Creator'
+    );
+  }, [myProfile, user]);
+
+  const creatorAuthorHandle = myProfile?.handle?.trim() || undefined;
+
+  useEffect(() => {
+    setIconUrlDraft(activeProject?.manifest.iconUrl || '');
+  }, [activeProject?.id, activeProject?.manifest.iconUrl]);
+
+  useEffect(() => {
     if (section === 'publishing' && activeProject?.publishedExtensionId) {
       void fetchPublishedExtensionVersions(activeProject.publishedExtensionId)
         .then(setRemoteVersions)
         .catch(() => setRemoteVersions([]));
+    } else if (section === 'publishing') {
+      setRemoteVersions([]);
     }
   }, [section, activeProject?.publishedExtensionId]);
 
@@ -242,8 +290,8 @@ export function DeveloperHubView({
     const tpl = EXTENSION_STARTER_TEMPLATES.find((t) => t.id === templateId);
     if (!tpl) return;
     const created = tpl.build(
-      user?.displayName || 'Yuzu Developer',
-      undefined,
+      creatorAuthorName,
+      creatorAuthorHandle,
       user?.uid
     );
     await saveDevProject(created);
@@ -375,6 +423,29 @@ export function DeveloperHubView({
     }
   };
 
+  const handleUpdateActiveManifest = (
+    updater: (m: ExtensionDevProject['manifest']) => ExtensionDevProject['manifest']
+  ) => {
+    if (!activeProject) return;
+    const nextManifest = updater(activeProject.manifest);
+    const nextProj: ExtensionDevProject = {
+      ...activeProject,
+      manifest: nextManifest,
+      files: {
+        ...activeProject.files,
+        'manifest.json': {
+          path: 'manifest.json',
+          content: JSON.stringify(nextManifest, null, 2),
+          language: 'json',
+          updatedAt: Date.now(),
+        },
+      },
+      updatedAt: Date.now(),
+    };
+    handleProjectLocalChange(nextProj);
+    void saveDevProject(nextProj);
+  };
+
   const handlePublish = async () => {
     if (!activeProject) return;
     if (!user) {
@@ -385,21 +456,52 @@ export function DeveloperHubView({
       openAuthModal('verify');
       return;
     }
+    const trimmedIconUrl = iconUrlDraft.trim();
+    if (trimmedIconUrl && !normalizeSafeIconUrl(trimmedIconUrl)) {
+      onNotice('err', 'Icon URL must start with https:// and be 500 characters or fewer (no spaces).');
+      return;
+    }
     setIsPublishing(true);
     try {
-      const published = await publishExtensionProjectToStore(activeProject, user, {
-        changelog: changelogDraft.trim() || `Release v${activeProject.manifest.version}`,
+      const preparedManifest = {
+        ...activeProject.manifest,
+        author: creatorAuthorName,
+        ...(creatorAuthorHandle ? { authorHandle: creatorAuthorHandle } : {}),
+        authorUid: user.uid,
+        iconUrl: trimmedIconUrl || undefined,
+      };
+      const preparedProj: ExtensionDevProject = {
+        ...activeProject,
+        manifest: preparedManifest,
+        files: {
+          ...activeProject.files,
+          'manifest.json': {
+            path: 'manifest.json',
+            content: JSON.stringify(preparedManifest, null, 2),
+            language: 'json',
+            updatedAt: Date.now(),
+          },
+        },
+      };
+      await saveDevProject(preparedProj);
+
+      const published = await publishExtensionProjectToStore(preparedProj, user, {
+        changelog: changelogDraft.trim() || `Release v${preparedProj.manifest.version}`,
+        authorName: creatorAuthorName,
+        authorHandle: creatorAuthorHandle,
+        iconUrl: trimmedIconUrl,
       });
       const updatedProj: ExtensionDevProject = {
-        ...activeProject,
+        ...preparedProj,
         publishStatus: 'published',
         publishedExtensionId: published.id,
         publishedVersion: published.version,
       };
       await saveDevProject(updatedProj);
+      setChangelogDraft('');
       onRefreshPublished();
       await reloadAll();
-      onNotice('ok', `Published "${published.displayName}" v${published.version} to Marketplace!`);
+      onNotice('ok', `Published "${published.displayName}" v${published.version} as ${published.author}!`);
     } catch (err) {
       onNotice('err', err instanceof Error ? err.message : 'Publishing failed.');
     } finally {
@@ -890,7 +992,10 @@ export function DeveloperHubView({
                 onSelectProject={setActiveProjectId}
                 onCreateFromTemplate={handleCreateFromTemplate}
                 onDeleteProject={handleDeleteProjectById}
-                onOpenPublishing={() => setSection('publishing')}
+                onOpenPublishing={() => {
+                  setActiveProjectId(wp.id);
+                  setSection('publishing');
+                }}
                 onOpenVisualGuide={() => openVisualGuideForSection('widget')}
                 onNotice={onNotice}
               />
@@ -923,6 +1028,10 @@ export function DeveloperHubView({
                 onChangeProject={handleProjectLocalChange}
                 onSaveProject={handleSaveProject}
                 onInstallLocal={handleInstallLocal}
+                onOpenPublishing={() => {
+                  setActiveProjectId(pp.id);
+                  setSection('publishing');
+                }}
                 onOpenVisualGuide={() => openVisualGuideForSection('plugin')}
                 onNotice={onNotice}
               />
@@ -1356,24 +1465,152 @@ export function DeveloperHubView({
           {/* 10. PUBLISHING DASHBOARD */}
           {section === 'publishing' && (
             <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-5 max-w-5xl">
-              <div>
-                <h1 className="font-display font-bold text-xl">Publishing &amp; Release Management</h1>
-                <p style={{ color: 'var(--yuzu-text-muted)' }}>
-                  Validate, bump semantic versions, write changelogs, and publish directly to the YuzuCode Community Marketplace.
-                </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h1 className="font-display font-bold text-xl">Publishing &amp; Release Management</h1>
+                  <p style={{ color: 'var(--yuzu-text-muted)' }}>
+                    Publish your widgets, plugins, and themes directly to the YuzuCode Marketplace under your username with a custom HTTPS icon URL.
+                  </p>
+                </div>
+                {projects.length > 0 && (
+                  <label className="space-y-1 min-w-[240px]">
+                    <span className="text-[10px] uppercase tracking-wider font-semibold block" style={{ color: 'var(--yuzu-text-muted)' }}>
+                      Project to Publish
+                    </span>
+                    <select
+                      aria-label="Project to publish"
+                      value={activeProject?.id || ''}
+                      onChange={(e) => setActiveProjectId(e.target.value || null)}
+                      className="w-full px-2.5 py-1.5 border rounded-[var(--yuzu-control-radius)]"
+                      style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                    >
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.manifest.displayName} ({p.kind} · v{p.manifest.version})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
 
+              {!user ? (
+                <div
+                  className="border p-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--yuzu-card-radius)]"
+                  style={{ backgroundColor: 'var(--yuzu-accent-soft)', borderColor: 'var(--yuzu-accent)' }}
+                >
+                  <div>
+                    <div className="font-semibold">Sign in required to publish</div>
+                    <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                      Extensions are published under your YuzuCode username and synced with your account.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('signin')}
+                    className="px-3.5 py-1.5 font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                    style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+                  >
+                    Sign in
+                  </button>
+                </div>
+              ) : !user.emailVerified ? (
+                <div
+                  className="border p-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--yuzu-card-radius)]"
+                  style={{ backgroundColor: 'var(--yuzu-accent-soft)', borderColor: 'var(--yuzu-accent)' }}
+                >
+                  <div>
+                    <div className="font-semibold">Verify your email to publish</div>
+                    <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                      Email verification is required before publishing to the community Marketplace.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('verify')}
+                    className="px-3.5 py-1.5 font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                    style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+                  >
+                    Verify Email
+                  </button>
+                </div>
+              ) : null}
+
               {!activeProject ? (
-                <div style={{ color: 'var(--yuzu-text-muted)' }}>Select an extension project from My Extensions to publish.</div>
+                <div
+                  className="border p-6 text-center space-y-3 rounded-[var(--yuzu-card-radius)]"
+                  style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                >
+                  <div className="font-semibold">No extension projects yet</div>
+                  <div style={{ color: 'var(--yuzu-text-muted)' }}>
+                    Create a widget, plugin, or theme first, then return here to publish it.
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCreateFromTemplate('widget-visual-counter')}
+                      className="px-3 py-1.5 font-semibold cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                      style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+                    >
+                      New Widget
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCreateFromTemplate('plugin-workflow-autorun')}
+                      className="px-3 py-1.5 border font-medium cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                      style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                    >
+                      New Plugin
+                    </button>
+                  </div>
+                </div>
               ) : (
-                <div className="border p-4 space-y-4 rounded-[var(--yuzu-card-radius)]" style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="font-display font-bold text-base">{activeProject.manifest.displayName}</div>
-                      <div className="font-mono text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-                        {activeProject.manifest.id} · current v{activeProject.manifest.version} · status: {activeProject.publishStatus}
+                <div className="border p-4 sm:p-5 space-y-4 rounded-[var(--yuzu-card-radius)]" style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}>
+                  {/* Header + Live Preview */}
+                  <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--yuzu-hairline)' }}>
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div
+                        className="w-12 h-12 border flex items-center justify-center shrink-0 overflow-hidden rounded-[var(--yuzu-control-radius)]"
+                        style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                      >
+                        <ExtensionIcon
+                          name={activeProject.manifest.icon || (activeProject.kind === 'plugin' ? 'Workflow' : 'Boxes')}
+                          iconUrl={iconUrlDraft}
+                          alt={activeProject.manifest.displayName}
+                          className="w-6 h-6"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-display font-bold text-base truncate">
+                          {activeProject.manifest.displayName}
+                        </div>
+                        <div className="font-mono text-[11px] truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
+                          {activeProject.manifest.id} · {activeProject.kind} · v{activeProject.manifest.version} · {activeProject.publishStatus}
+                        </div>
+                        <div className="text-[11px] mt-1 flex flex-wrap items-center gap-1.5">
+                          <span style={{ color: 'var(--yuzu-text-muted)' }}>Published as author:</span>
+                          <span className="font-semibold" style={{ color: 'var(--yuzu-text)' }}>
+                            {creatorAuthorName}
+                          </span>
+                          {creatorAuthorHandle && (
+                            <span className="font-mono" style={{ color: 'var(--yuzu-accent)' }}>
+                              @{creatorAuthorHandle}
+                            </span>
+                          )}
+                          {user && onOpenProfile && (
+                            <button
+                              type="button"
+                              onClick={onOpenProfile}
+                              className="underline cursor-pointer ml-1"
+                              style={{ color: 'var(--yuzu-accent)' }}
+                            >
+                              Edit username
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
+
                     <div className="flex items-center gap-1.5">
                       {(['patch', 'minor', 'major'] as const).map((part) => (
                         <button
@@ -1381,22 +1618,7 @@ export function DeveloperHubView({
                           type="button"
                           onClick={() => {
                             const nextVer = bumpSemver(activeProject.manifest.version, part);
-                            const nextManifest = { ...activeProject.manifest, version: nextVer };
-                            const nextProj = {
-                              ...activeProject,
-                              manifest: nextManifest,
-                              files: {
-                                ...activeProject.files,
-                                'manifest.json': {
-                                  path: 'manifest.json',
-                                  content: JSON.stringify(nextManifest, null, 2),
-                                  language: 'json' as const,
-                                  updatedAt: Date.now(),
-                                },
-                              },
-                            };
-                            handleProjectLocalChange(nextProj);
-                            void saveDevProject(nextProj);
+                            handleUpdateActiveManifest((m) => ({ ...m, version: nextVer }));
                           }}
                           className="px-2 py-1 border capitalize cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
                           style={{ borderColor: 'var(--yuzu-hairline)' }}
@@ -1405,6 +1627,92 @@ export function DeveloperHubView({
                         </button>
                       ))}
                     </div>
+                  </div>
+
+                  {/* Metadata & Icon URL */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <label className="block space-y-1">
+                      <span className="font-medium">Display Name</span>
+                      <input
+                        type="text"
+                        value={activeProject.manifest.displayName}
+                        onChange={(e) => handleUpdateActiveManifest((m) => ({ ...m, displayName: e.target.value }))}
+                        placeholder="My Awesome Extension"
+                        className="w-full px-2.5 py-1.5 border rounded-[var(--yuzu-control-radius)]"
+                        style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                      />
+                    </label>
+
+                    <label className="block space-y-1">
+                      <span className="font-medium">Icon URL (HTTPS)</span>
+                      <input
+                        type="url"
+                        value={iconUrlDraft}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setIconUrlDraft(nextVal);
+                          const trimmed = nextVal.trim();
+                          handleUpdateActiveManifest((m) => ({ ...m, iconUrl: trimmed || undefined }));
+                        }}
+                        placeholder="https://example.com/icon.png"
+                        className="w-full px-2.5 py-1.5 border font-mono text-[11px] rounded-[var(--yuzu-control-radius)]"
+                        style={{
+                          backgroundColor: 'var(--yuzu-bg)',
+                          borderColor:
+                            iconUrlDraft.trim() && !normalizeSafeIconUrl(iconUrlDraft)
+                              ? 'var(--yuzu-red)'
+                              : 'var(--yuzu-hairline)',
+                        }}
+                      />
+                      {iconUrlDraft.trim() && !normalizeSafeIconUrl(iconUrlDraft) && (
+                        <span className="text-[10px] block" style={{ color: 'var(--yuzu-red)' }}>
+                          Use an https:// image URL (max 500 characters, no spaces).
+                        </span>
+                      )}
+                    </label>
+
+                    <label className="block space-y-1 md:col-span-2">
+                      <span className="font-medium">Short Description (required to publish)</span>
+                      <input
+                        type="text"
+                        value={activeProject.manifest.description}
+                        onChange={(e) => handleUpdateActiveManifest((m) => ({ ...m, description: e.target.value }))}
+                        placeholder="Describe what your widget or plugin does..."
+                        className="w-full px-2.5 py-1.5 border rounded-[var(--yuzu-control-radius)]"
+                        style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                      />
+                    </label>
+
+                    <label className="block space-y-1">
+                      <span className="font-medium">Fallback Icon</span>
+                      <select
+                        value={activeProject.manifest.icon || 'Code2'}
+                        onChange={(e) => handleUpdateActiveManifest((m) => ({ ...m, icon: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 border rounded-[var(--yuzu-control-radius)]"
+                        style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                      >
+                        {SELECTABLE_ICONS.map((iconName) => (
+                          <option key={iconName} value={iconName}>
+                            {iconName}
+                          </option>
+                        ))}
+                        {!SELECTABLE_ICONS.includes(activeProject.manifest.icon || '') && activeProject.manifest.icon && (
+                          <option value={activeProject.manifest.icon}>{activeProject.manifest.icon}</option>
+                        )}
+                      </select>
+                    </label>
+
+                    <label className="block space-y-1">
+                      <span className="font-medium">Category</span>
+                      <input
+                        type="text"
+                        value={activeProject.manifest.category || ''}
+                        onChange={(e) => handleUpdateActiveManifest((m) => ({ ...m, category: e.target.value }))}
+                        placeholder="Utilities"
+                        className="w-full px-2.5 py-1.5 border rounded-[var(--yuzu-control-radius)]"
+                        style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                      />
+                    </label>
                   </div>
 
                   <label className="block space-y-1">
@@ -1419,10 +1727,32 @@ export function DeveloperHubView({
                     />
                   </label>
 
+                  {/* Validation Checklist */}
+                  {activeValidation && !activeValidation.canPublish && (
+                    <div
+                      className="border p-3 space-y-1.5 rounded-[var(--yuzu-control-radius)]"
+                      style={{ backgroundColor: 'var(--yuzu-red-soft)', borderColor: 'var(--yuzu-red)' }}
+                    >
+                      <div className="font-semibold text-[11px]" style={{ color: 'var(--yuzu-red)' }}>
+                        Resolve before publishing:
+                      </div>
+                      <ul className="list-disc pl-4 space-y-0.5 text-[11px]" style={{ color: 'var(--yuzu-red)' }}>
+                        {!activeProject.manifest.description?.trim() && (
+                          <li>Add a short description above.</li>
+                        )}
+                        {activeValidation.issues
+                          .filter((i) => i.severity === 'critical' || i.severity === 'error')
+                          .map((issue) => (
+                            <li key={issue.id}>{issue.message}</li>
+                          ))}
+                      </ul>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      disabled={isPublishing || !activeValidation?.canPublish}
+                      disabled={isPublishing || !activeValidation?.canPublish || (Boolean(iconUrlDraft.trim()) && !normalizeSafeIconUrl(iconUrlDraft))}
                       onClick={() => void handlePublish()}
                       className="px-4 py-1.5 font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 rounded-[var(--yuzu-control-radius)]"
                       style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
@@ -1441,12 +1771,6 @@ export function DeveloperHubView({
                       Export ZIP Package
                     </button>
                   </div>
-
-                  {!activeValidation?.canPublish && (
-                    <div className="text-[11px]" style={{ color: 'var(--yuzu-red)' }}>
-                      Resolve all Error/Critical issues in the Validator before publishing.
-                    </div>
-                  )}
 
                   {remoteVersions.length > 0 && (
                     <div className="pt-3 border-t space-y-2" style={{ borderColor: 'var(--yuzu-hairline)' }}>
@@ -1486,12 +1810,25 @@ export function DeveloperHubView({
                           className="p-2.5 border flex flex-wrap items-center justify-between gap-2 rounded-[var(--yuzu-control-radius)]"
                           style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
                         >
-                          <div>
-                            <div className="font-semibold">
-                              {item.displayName} (v{item.version})
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className="w-8 h-8 border flex items-center justify-center shrink-0 overflow-hidden rounded-[var(--yuzu-control-radius)]"
+                              style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                            >
+                              <ExtensionIcon
+                                name={item.icon || 'Boxes'}
+                                iconUrl={item.iconUrl}
+                                alt={item.displayName}
+                                className="w-4 h-4"
+                              />
                             </div>
-                            <div className="font-mono text-[10px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-                              {item.kind} · status: {item.status} · {item.likeCount} likes
+                            <div className="min-w-0">
+                              <div className="font-semibold truncate">
+                                {item.displayName} (v{item.version})
+                              </div>
+                              <div className="font-mono text-[10px] truncate" style={{ color: 'var(--yuzu-text-muted)' }}>
+                                by {item.author} · {item.kind} · status: {item.status} · {item.likeCount} likes
+                              </div>
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5">

@@ -21,7 +21,7 @@ import type {
 import type { ThemeColors, ThemeDefinition } from '../../types';
 import { isAdminHandle } from '../../utils/publicProfileUtils';
 import { ExtensionSandboxWidget } from '../ExtensionSandboxWidget';
-import { IconResolver } from '../IconResolver';
+import { ExtensionIcon } from '../IconResolver';
 import type { MarketplaceItem, MarketplaceItemKind } from './marketplaceModel';
 
 export function formatKindLabel(kind: MarketplaceItemKind): string {
@@ -425,7 +425,7 @@ export function SafeExtensionSandboxPreview({
       </div>
       <div className="p-3 flex justify-center">
         <div
-          className={`${containerWidthClass} h-[280px] border overflow-hidden transition-all`}
+          className={`${containerWidthClass} h-[360px] border overflow-hidden transition-all`}
           style={{
             backgroundColor: 'var(--yuzu-surface)',
             borderColor: 'var(--yuzu-hairline)',
@@ -530,7 +530,7 @@ export function UnifiedItemCard({
         <div className="flex items-start justify-between gap-2.5">
           <div className="flex items-start gap-2.5 min-w-0">
             <div
-              className="w-9 h-9 border flex items-center justify-center shrink-0"
+              className="w-9 h-9 border flex items-center justify-center shrink-0 overflow-hidden"
               style={{
                 backgroundColor:
                   item.isOfficial || item.featured
@@ -547,7 +547,7 @@ export function UnifiedItemCard({
               {isTheme && item.themeDef ? (
                 <Palette className="w-4 h-4" style={{ color: item.themeDef.colors.accent }} />
               ) : (
-                <IconResolver name={item.icon} className="w-4 h-4" />
+                <ExtensionIcon name={item.icon} iconUrl={item.iconUrl} alt={item.title} className="w-4 h-4" />
               )}
             </div>
             <div className="min-w-0">

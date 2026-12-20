@@ -130,6 +130,7 @@ export interface ExtensionManifest {
   authorHandle?: string;
   authorUid?: string;
   icon: string;
+  iconUrl?: string;
   category: string;
   tags: string[];
   license?: string;
@@ -751,6 +752,7 @@ export interface PublishedExtensionItem {
   authorHandle?: string;
   authorPhotoUrl?: string;
   icon: string;
+  iconUrl?: string;
   category: string;
   tags: string[];
   version: string;

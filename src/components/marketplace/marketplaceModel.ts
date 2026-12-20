@@ -105,6 +105,7 @@ export interface MarketplaceItem {
   authorHandle?: string;
   authorPhotoUrl?: string;
   icon: string;
+  iconUrl?: string;
   category: string;
   tags: string[];
   version: string;
@@ -434,6 +435,7 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       authorHandle: pub.authorHandle,
       authorPhotoUrl: pub.authorPhotoUrl,
       icon: pub.icon || (targetKind === 'plugin' ? 'Workflow' : 'Boxes'),
+      iconUrl: pub.iconUrl || pub.manifest.iconUrl,
       category: pub.category || 'Utilities',
       tags: pub.tags || [],
       version: pub.version,
@@ -492,6 +494,7 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       longDescription: off.manifest.longDescription || off.manifest.description,
       author: off.manifest.author,
       icon: off.manifest.icon || (off.kind === 'plugin' ? 'Workflow' : 'Boxes'),
+      iconUrl: off.manifest.iconUrl,
       category: off.manifest.category || 'Utilities',
       tags: off.manifest.tags || ['official'],
       version: off.manifest.version,
@@ -559,6 +562,7 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       authorUid: local.authorUid || local.manifest.authorUid,
       authorHandle: local.authorHandle || local.manifest.authorHandle,
       icon: local.manifest.icon || 'PackageCheck',
+      iconUrl: local.manifest.iconUrl,
       category: local.manifest.category || 'Utilities',
       tags: local.manifest.tags || ['local'],
       version: local.installedVersion,
@@ -727,6 +731,7 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       longDescription: proj.files['README.md']?.content || proj.manifest.longDescription || proj.manifest.description || '',
       author: proj.manifest.author || 'You (Studio)',
       icon: proj.manifest.icon || 'Wrench',
+      iconUrl: proj.manifest.iconUrl,
       category: proj.manifest.category || 'Custom Widgets',
       tags: Array.from(new Set(['custom-widget', 'studio-draft', ...(proj.manifest.tags || [])])),
       version: proj.manifest.version,

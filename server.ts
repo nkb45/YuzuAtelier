@@ -1545,6 +1545,42 @@ async function createServer() {
     }
   });
 
+  app.get('/sandbox-host.html', (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data: blob:; media-src https: data: blob:; font-src data:;"
+    );
+    res.send(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>YuzuCode Sandbox Host</title>
+</head>
+<body style="margin:0;padding:0;background:transparent;">
+<script>
+(function () {
+  var initialized = false;
+  window.addEventListener('message', function (event) {
+    if (initialized || event.source !== window.parent) return;
+    var msg = event.data;
+    if (!msg || msg.__yuzuSandboxBootstrap !== true || typeof msg.html !== 'string') return;
+    initialized = true;
+    document.open();
+    document.write(msg.html);
+    document.close();
+  });
+  try {
+    window.parent.postMessage({ __yuzuSandboxHostReady: true }, '*');
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>`);
+  });
+
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');

@@ -929,7 +929,7 @@ ${safeCss}
         const l = document.createElement('div');
         l.style.fontSize = '10px';
         l.style.color = 'var(--yuzu-text-muted)';
-        l.textContent = p.statLabel || node.label;
+        l.textContent = renderInterp(p.statLabel || node.label);
         const v = document.createElement('div');
         v.style.fontSize = '18px';
         v.style.fontWeight = '700';

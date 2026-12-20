@@ -6,12 +6,14 @@ import {
   HelpCircle,
   Play,
   Plus,
+  Rocket,
   Save,
   Shield,
   Sparkles,
   Trash2,
   Workflow,
 } from 'lucide-react';
+import { ExtensionIcon, normalizeSafeIconUrl, SELECTABLE_ICONS } from '../IconResolver';
 import { ALL_EXTENSION_PERMISSION_IDS, getPermissionDescriptor } from '../../extensions/permissions';
 import {
   ExtensionHostBridge,
@@ -38,6 +40,7 @@ interface PluginStudioProps {
   onChangeProject: (next: ExtensionDevProject) => void;
   onSaveProject: (next: ExtensionDevProject) => Promise<void>;
   onInstallLocal: (next: ExtensionDevProject) => Promise<void>;
+  onOpenPublishing?: () => void;
   onOpenVisualGuide?: () => void;
   onNotice: (kind: 'ok' | 'err', text: string) => void;
 }
@@ -94,6 +97,7 @@ export function PluginStudio({
   onChangeProject,
   onSaveProject,
   onInstallLocal,
+  onOpenPublishing,
   onOpenVisualGuide,
   onNotice,
 }: PluginStudioProps) {
@@ -215,8 +219,8 @@ export function PluginStudio({
     });
   };
 
-  const updateManifestPermissions = (perms: ExtensionPermissionId[]) => {
-    const nextManifest = { ...project.manifest, permissions: perms };
+  const updateManifest = (updater: (m: ExtensionDevProject['manifest']) => ExtensionDevProject['manifest']) => {
+    const nextManifest = updater(project.manifest);
     onChangeProject({
       ...project,
       manifest: nextManifest,
@@ -229,7 +233,12 @@ export function PluginStudio({
           updatedAt: Date.now(),
         },
       },
+      updatedAt: Date.now(),
     });
+  };
+
+  const updateManifestPermissions = (perms: ExtensionPermissionId[]) => {
+    updateManifest((m) => ({ ...m, permissions: perms }));
   };
 
   const handleCodeChange = (path: string, content: string) => {
@@ -322,6 +331,17 @@ export function PluginStudio({
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Install & Activate</span>
           </button>
+          {onOpenPublishing && (
+            <button
+              type="button"
+              onClick={onOpenPublishing}
+              className="px-2.5 py-1 border font-medium flex items-center gap-1 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] whitespace-nowrap shrink-0 rounded-[var(--yuzu-control-radius)]"
+              style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-surface)' }}
+            >
+              <Rocket className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Publish</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -664,7 +684,7 @@ export function PluginStudio({
               }}
             >
               <Shield className="w-3 h-3" aria-hidden="true" />
-              <span>Permissions</span>
+              <span>Meta &amp; Perms</span>
             </button>
           </div>
 
@@ -798,7 +818,87 @@ export function PluginStudio({
                 </>
               )
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-3">
+                <div className="space-y-2 pb-2.5 border-b" style={{ borderColor: 'var(--yuzu-hairline)' }}>
+                  <label className="block space-y-1">
+                    <span className="font-medium">Display Name</span>
+                    <input
+                      type="text"
+                      value={project.manifest.displayName}
+                      onChange={(e) => updateManifest((m) => ({ ...m, displayName: e.target.value }))}
+                      className="w-full px-2 py-1 border rounded-[var(--yuzu-control-radius)]"
+                      style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="font-medium">Description</span>
+                    <textarea
+                      rows={2}
+                      value={project.manifest.description}
+                      onChange={(e) => updateManifest((m) => ({ ...m, description: e.target.value }))}
+                      className="w-full px-2 py-1 border rounded-[var(--yuzu-control-radius)]"
+                      style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                    />
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <div
+                      className="w-8 h-8 border flex items-center justify-center shrink-0 overflow-hidden rounded-[var(--yuzu-control-radius)]"
+                      style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                    >
+                      <ExtensionIcon
+                        name={project.manifest.icon || 'Workflow'}
+                        iconUrl={project.manifest.iconUrl}
+                        alt={project.manifest.displayName}
+                        className="w-4 h-4"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium text-[11px]">Icon URL (HTTPS)</div>
+                      <div className="text-[10px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                        Optional custom icon image
+                      </div>
+                    </div>
+                  </div>
+                  <input
+                    type="url"
+                    value={project.manifest.iconUrl || ''}
+                    placeholder="https://example.com/plugin-icon.png"
+                    onChange={(e) => updateManifest((m) => ({ ...m, iconUrl: e.target.value.trim() || undefined }))}
+                    className="w-full px-2 py-1 border font-mono text-[11px] rounded-[var(--yuzu-control-radius)]"
+                    style={{
+                      backgroundColor: 'var(--yuzu-surface)',
+                      borderColor:
+                        project.manifest.iconUrl && !normalizeSafeIconUrl(project.manifest.iconUrl)
+                          ? 'var(--yuzu-red)'
+                          : 'var(--yuzu-hairline)',
+                    }}
+                  />
+                  {project.manifest.iconUrl && !normalizeSafeIconUrl(project.manifest.iconUrl) && (
+                    <div className="text-[10px]" style={{ color: 'var(--yuzu-red)' }}>
+                      Must start with https:// (max 500 chars, no spaces).
+                    </div>
+                  )}
+                  <label className="block space-y-1">
+                    <span className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                      Fallback Icon
+                    </span>
+                    <select
+                      value={project.manifest.icon || 'Workflow'}
+                      onChange={(e) => updateManifest((m) => ({ ...m, icon: e.target.value }))}
+                      className="w-full px-2 py-1 border rounded-[var(--yuzu-control-radius)]"
+                      style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                    >
+                      {SELECTABLE_ICONS.map((iconName) => (
+                        <option key={iconName} value={iconName}>
+                          {iconName}
+                        </option>
+                      ))}
+                      {!SELECTABLE_ICONS.includes(project.manifest.icon || '') && project.manifest.icon && (
+                        <option value={project.manifest.icon}>{project.manifest.icon}</option>
+                      )}
+                    </select>
+                  </label>
+                </div>
                 {validationReport.detectedPermissions.length > 0 && (
                   <button
                     type="button"
