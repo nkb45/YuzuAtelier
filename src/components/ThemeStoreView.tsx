@@ -1701,8 +1701,9 @@ export function ThemeStoreView({
                   }}
                   className="px-3 py-1.5 border font-semibold cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
                   style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-bg)' }}
+                  title="Saves locally to your browser only"
                 >
-                  Save
+                  Save Draft (Local)
                 </button>
 
                 <button
@@ -1718,9 +1719,10 @@ export function ThemeStoreView({
                     backgroundColor: 'var(--yuzu-bg)',
                     borderColor: 'var(--yuzu-hairline)',
                   }}
+                  title="Saves and applies only on your device"
                 >
                   <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                  Save & Apply
+                  Apply Locally
                 </button>
 
                 <button
@@ -1736,15 +1738,16 @@ export function ThemeStoreView({
                     backgroundColor: 'var(--yuzu-accent)',
                     color: 'var(--yuzu-accent-text)',
                   }}
+                  title="Publishes this theme publicly to the Marketplace for everyone"
                 >
                   <Globe className="w-3.5 h-3.5" aria-hidden="true" />
                   {isPublishing
                     ? 'Publishing...'
                     : !user
-                    ? 'Sign in & Publish'
+                    ? 'Sign in & Publish Publicly'
                     : draftTheme.publishedThemeId
-                    ? 'Save & Update Store'
-                    : 'Save & Publish'}
+                    ? 'Update Public Theme'
+                    : 'Publish Publicly'}
                 </button>
               </div>
             </div>

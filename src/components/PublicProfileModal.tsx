@@ -42,7 +42,7 @@ import {
   PublicProfileDraft,
   ThemeDefinition,
 } from '../types';
-import { checkIsMarketplaceAdmin, fetchVerifiedAdminUids } from '../services/marketplaceService';
+import { checkIsMarketplaceAdmin, ensurePublicAdminBadge, fetchVerifiedAdminUids } from '../services/marketplaceService';
 import {
   buildDefaultHandle,
   buildExternalProfileLinks,
@@ -211,6 +211,7 @@ export function PublicProfileModal({
       const merged = new Set<string>(uids);
       if (selfIsAdmin && user?.uid && user.emailVerified) {
         merged.add(user.uid);
+        void ensurePublicAdminBadge(user);
       }
       setVerifiedAdminUids(merged);
     });
@@ -1601,10 +1602,10 @@ export function PublicProfileModal({
                     />
                   </div>
 
-                  <div className="px-5 sm:px-8 -mt-11 relative z-10 space-y-6">
-                    {/* Identity Header */}
-                    <div className="flex flex-wrap items-end justify-between gap-4">
-                      <div className="flex items-end gap-4 min-w-0">
+                  <div className="px-5 sm:px-8 pb-2 space-y-4">
+                    {/* Row 1: Avatar overlapping banner bottom + action buttons strictly below banner */}
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="-mt-10 relative z-10 shrink-0">
                         {resolvedPhoto ? (
                           <img
                             src={resolvedPhoto}
@@ -1633,68 +1634,18 @@ export function PublicProfileModal({
                             {resolvedName.slice(0, 2).toUpperCase()}
                           </div>
                         )}
-
-                        <div className="min-w-0 pb-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-display font-bold text-xl sm:text-2xl tracking-[-0.02em] truncate">
-                              {resolvedName}
-                            </h3>
-                            {isVerifiedAdminAuthorUid(viewedProfile?.uid, verifiedAdminUids) && (
-                              <span
-                                className="inline-flex items-center gap-1 text-[11px] font-medium"
-                                style={{ color: 'var(--yuzu-accent)' }}
-                                title="Verified Admin Creator"
-                              >
-                                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Admin</span>
-                              </span>
-                            )}
-                            {viewedProfile && !viewedProfile.isPublic && (
-                              <span
-                                className="text-[11px] font-medium"
-                                style={{ color: 'var(--yuzu-warning)' }}
-                              >
-                                · Hidden
-                              </span>
-                            )}
-                          </div>
-                          <div
-                            className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs font-mono"
-                            style={{ color: 'var(--yuzu-text-muted)' }}
-                          >
-                            {viewedProfile && (
-                              <span style={{ color: 'var(--yuzu-accent)' }}>@{viewedProfile.handle}</span>
-                            )}
-                            {viewedProfile?.favoriteStandard && (
-                              <>
-                                <span aria-hidden="true" style={{ color: 'var(--yuzu-border-strong)' }}>·</span>
-                                <span className="inline-flex items-center gap-1">
-                                  <Code2 className="w-3 h-3" aria-hidden="true" />
-                                  {viewedProfile.favoriteStandard.toUpperCase()}
-                                </span>
-                              </>
-                            )}
-                            {viewedProfile?.updatedAt && (
-                              <>
-                                <span aria-hidden="true" style={{ color: 'var(--yuzu-border-strong)' }}>·</span>
-                                <span className="font-sans text-[11px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
-                                  Updated {viewedProfile.updatedAt}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0 pb-1">
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-3 shrink-0">
                         {viewedProfile && viewedProfile.isPublic && (
                           <button
                             type="button"
                             onClick={() => void handleCopyShareLink(viewedProfile)}
                             className="px-3.5 py-2 border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] transition-colors rounded-[var(--yuzu-control-radius)] whitespace-nowrap"
                             style={{
-                              backgroundColor: 'transparent',
+                              backgroundColor: 'var(--yuzu-surface)',
                               borderColor: 'var(--yuzu-hairline)',
+                              color: 'var(--yuzu-text)',
                             }}
                           >
                             {copiedLink ? (
@@ -1727,6 +1678,61 @@ export function PublicProfileModal({
                             <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{viewedProfile ? 'Edit Profile' : 'Create Public Profile'}</span>
                           </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Row 2: Identity text cleanly on surface background */}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3
+                          className="font-display font-bold text-xl sm:text-2xl tracking-[-0.02em] truncate"
+                          style={{ color: 'var(--yuzu-text)' }}
+                        >
+                          {resolvedName}
+                        </h3>
+                        {isVerifiedAdminAuthorUid(viewedProfile?.uid, verifiedAdminUids) && (
+                          <span
+                            className="inline-flex items-center gap-1 text-[11px] font-medium"
+                            style={{ color: 'var(--yuzu-accent)' }}
+                            title="Verified Admin Creator"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Admin</span>
+                          </span>
+                        )}
+                        {viewedProfile && !viewedProfile.isPublic && (
+                          <span
+                            className="text-[11px] font-medium"
+                            style={{ color: 'var(--yuzu-warning)' }}
+                          >
+                            · Hidden
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs font-mono"
+                        style={{ color: 'var(--yuzu-text-muted)' }}
+                      >
+                        {viewedProfile && (
+                          <span style={{ color: 'var(--yuzu-accent)' }}>@{viewedProfile.handle}</span>
+                        )}
+                        {viewedProfile?.favoriteStandard && (
+                          <>
+                            <span aria-hidden="true" style={{ color: 'var(--yuzu-border-strong)' }}>·</span>
+                            <span className="inline-flex items-center gap-1">
+                              <Code2 className="w-3 h-3" aria-hidden="true" />
+                              {viewedProfile.favoriteStandard.toUpperCase()}
+                            </span>
+                          </>
+                        )}
+                        {viewedProfile?.updatedAt && (
+                          <>
+                            <span aria-hidden="true" style={{ color: 'var(--yuzu-border-strong)' }}>·</span>
+                            <span className="font-sans text-[11px]" style={{ color: 'var(--yuzu-text-subtle)' }}>
+                              Updated {viewedProfile.updatedAt}
+                            </span>
+                          </>
                         )}
                       </div>
                     </div>

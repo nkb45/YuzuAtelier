@@ -646,7 +646,23 @@ export function SettingsPanel({
                         <button
                           key={t.id}
                           type="button"
-                          onClick={() => onUpdateSettings((s) => ({ ...s, theme: t.id }))}
+                          onClick={() =>
+                            onUpdateSettings((s) => ({
+                              ...s,
+                              theme: t.id,
+                              appearance: {
+                                ...s.appearance,
+                                accentColor: '',
+                                backgroundColor: '',
+                                surfaceColor: '',
+                                borderColor: '',
+                                textColor: '',
+                                sidebarBgColor: '',
+                                editorBgColor: '',
+                                terminalBgColor: '',
+                              },
+                            }))
+                          }
                           className="p-2.5 border text-left flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
                           style={{
                             backgroundColor: active ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',

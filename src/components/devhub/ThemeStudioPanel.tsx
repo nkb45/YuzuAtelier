@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, HelpCircle, Palette, Play, Save, Sparkles } from 'lucide-react';
+import { Check, Globe, HelpCircle, Palette, Play, Save, Sparkles } from 'lucide-react';
 import { deriveAccentTokens } from '../../data/themes';
 import { createThemeStudioDocFromBase } from '../../extensions/templates';
 import type {
@@ -15,6 +15,7 @@ interface ThemeStudioPanelProps {
   onSaveProject: (next: ExtensionDevProject) => Promise<void>;
   onInstallLocal: (next: ExtensionDevProject) => Promise<void>;
   onApplyThemeNow: (theme: ThemeDefinition) => void;
+  onOpenPublishing?: () => void;
   onOpenVisualGuide?: () => void;
   onNotice: (kind: 'ok' | 'err', text: string) => void;
 }
@@ -61,6 +62,7 @@ export function ThemeStudioPanel({
   onSaveProject,
   onInstallLocal,
   onApplyThemeNow,
+  onOpenPublishing,
   onOpenVisualGuide,
   onNotice,
 }: ThemeStudioPanelProps) {
@@ -72,6 +74,33 @@ export function ThemeStudioPanel({
   const [mode, setMode] = useState<'visual' | 'code'>('visual');
   const [selectedToken, setSelectedToken] = useState<HighlightTarget>('accent');
   const [jsonDraft, setJsonDraft] = useState(() => JSON.stringify(themeDoc, null, 2));
+
+  const updateThemeMeta = (patch: { displayName?: string; description?: string }) => {
+    const nextDisplayName =
+      patch.displayName !== undefined ? patch.displayName : project.manifest.displayName;
+    const nextDescription =
+      patch.description !== undefined ? patch.description : project.manifest.description;
+    const nextManifest = {
+      ...project.manifest,
+      displayName: nextDisplayName,
+      name: nextDisplayName || project.manifest.name,
+      description: nextDescription,
+    };
+    onChangeProject({
+      ...project,
+      manifest: nextManifest,
+      files: {
+        ...project.files,
+        'manifest.json': {
+          path: 'manifest.json',
+          content: JSON.stringify(nextManifest, null, 2),
+          language: 'json',
+          updatedAt: Date.now(),
+        },
+      },
+      updatedAt: Date.now(),
+    });
+  };
 
   const commitThemeDoc = (nextDoc: ThemeStudioDocument) => {
     const nextManifest = {
@@ -145,10 +174,22 @@ export function ThemeStudioPanel({
         className="px-3 py-2 border-b flex flex-wrap items-center justify-between gap-2 shrink-0"
         style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1 max-w-xs">
           <Palette className="w-4 h-4 shrink-0" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-          <span className="font-display font-semibold text-sm truncate">{project.manifest.displayName}</span>
-          <span className="font-mono text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+          <input
+            type="text"
+            aria-label="Theme Name"
+            value={project.manifest.displayName}
+            onChange={(e) => updateThemeMeta({ displayName: e.target.value })}
+            placeholder="Theme name..."
+            className="font-display font-semibold text-sm min-w-0 flex-1 px-2 py-0.5 border outline-none focus:border-[var(--yuzu-accent)] rounded-[var(--yuzu-control-radius)]"
+            style={{
+              backgroundColor: 'var(--yuzu-surface)',
+              borderColor: 'var(--yuzu-hairline)',
+              color: 'var(--yuzu-text)',
+            }}
+          />
+          <span className="font-mono text-[11px] shrink-0" style={{ color: 'var(--yuzu-text-muted)' }}>
             {themeDoc.baseTone}
           </span>
         </div>
@@ -191,32 +232,61 @@ export function ThemeStudioPanel({
           )}
           <button
             type="button"
-            onClick={handleApplyLive}
-            className="px-2.5 py-1 border font-medium flex items-center gap-1 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
-            style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-surface)' }}
-          >
-            <Check className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-green)' }} aria-hidden="true" />
-            <span>Apply Live</span>
-          </button>
-          <button
-            type="button"
             onClick={() => void onSaveProject(project)}
             className="px-2.5 py-1 border font-medium flex items-center gap-1 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
             style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-surface)' }}
+            title="Save local draft only (private to your browser)"
           >
             <Save className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Save</span>
+            <span>Save Draft</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleApplyLive}
+            className="px-2.5 py-1 border font-medium flex items-center gap-1 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+            style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-surface)' }}
+            title="Apply this theme only to your own workspace"
+          >
+            <Check className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-green)' }} aria-hidden="true" />
+            <span>Apply (Local)</span>
           </button>
           <button
             type="button"
             onClick={() => void onInstallLocal(project)}
-            className="px-3 py-1 font-semibold flex items-center gap-1 cursor-pointer rounded-[var(--yuzu-control-radius)]"
-            style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+            className="px-2.5 py-1 border font-medium flex items-center gap-1 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+            style={{ borderColor: 'var(--yuzu-hairline)', backgroundColor: 'var(--yuzu-surface)' }}
+            title="Install locally as an extension for yourself only (not public)"
           >
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Install Theme</span>
+            <span>Install Locally</span>
           </button>
+          {onOpenPublishing && (
+            <button
+              type="button"
+              onClick={onOpenPublishing}
+              className="px-3 py-1 font-semibold flex items-center gap-1 cursor-pointer rounded-[var(--yuzu-control-radius)]"
+              style={{ backgroundColor: 'var(--yuzu-accent)', color: 'var(--yuzu-accent-text)' }}
+              title="Open Publishing screen to share this theme publicly on Marketplace"
+            >
+              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Publish</span>
+            </button>
+          )}
         </div>
+      </div>
+
+      {/* Clear Local vs Public hint */}
+      <div
+        className="px-3 py-1.5 border-b text-[11px] flex flex-wrap items-center justify-between gap-2 shrink-0"
+        style={{
+          backgroundColor: 'var(--yuzu-surface-alt)',
+          borderColor: 'var(--yuzu-hairline)',
+          color: 'var(--yuzu-text-muted)',
+        }}
+      >
+        <span>
+          Save Draft / Apply (Local) / Install Locally only affect your browser. Use <strong style={{ color: 'var(--yuzu-text)' }}>Publish</strong> to share publicly in Marketplace.
+        </span>
       </div>
 
       {/* Main Split */}
@@ -226,6 +296,32 @@ export function ThemeStudioPanel({
           className="w-full lg:w-80 border-b lg:border-b-0 lg:border-r overflow-y-auto p-3.5 space-y-4 shrink-0 max-h-72 lg:max-h-none"
           style={{ backgroundColor: 'var(--yuzu-sidebar-bg)', borderColor: 'var(--yuzu-hairline)' }}
         >
+          <div className="space-y-2 pb-2 border-b" style={{ borderColor: 'var(--yuzu-hairline)' }}>
+            <div className="font-semibold text-[11px] uppercase tracking-wider" style={{ color: 'var(--yuzu-text-muted)' }}>
+              Theme Name & Description
+            </div>
+            <label className="block space-y-1">
+              <span className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>Display Name</span>
+              <input
+                type="text"
+                value={project.manifest.displayName}
+                onChange={(e) => updateThemeMeta({ displayName: e.target.value })}
+                className="w-full px-2 py-1 border outline-none focus:border-[var(--yuzu-accent)] rounded-[var(--yuzu-control-radius)]"
+                style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>Short Description</span>
+              <textarea
+                rows={2}
+                value={project.manifest.description}
+                onChange={(e) => updateThemeMeta({ description: e.target.value })}
+                className="w-full px-2 py-1 border outline-none focus:border-[var(--yuzu-accent)] rounded-[var(--yuzu-control-radius)]"
+                style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+              />
+            </label>
+          </div>
+
           <div className="space-y-2">
             <div className="font-semibold text-[11px] uppercase tracking-wider" style={{ color: 'var(--yuzu-text-muted)' }}>
               Theme Tone & Preset Base
@@ -356,8 +452,8 @@ export function ThemeStudioPanel({
               }}
             />
           ) : (
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-              <div className="flex items-center justify-between gap-2">
+            <div className="flex-1 min-h-0 flex flex-col overflow-y-auto p-4 sm:p-5 gap-3">
+              <div className="flex items-center justify-between gap-2 shrink-0">
                 <div>
                   <div className="font-display font-semibold text-sm">Interactive Live Preview</div>
                   <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
@@ -366,15 +462,15 @@ export function ThemeStudioPanel({
                 </div>
               </div>
 
-              {/* Simulated Full IDE Canvas */}
+              {/* Simulated Full IDE Canvas (square outer frame, full vertical height) */}
               <div
                 onClick={() => setSelectedToken('background')}
-                className="border overflow-hidden shadow-md cursor-pointer"
+                className="flex-1 flex flex-col min-h-[540px] border overflow-hidden cursor-pointer rounded-none"
                 style={{
                   backgroundColor: c.background,
                   borderColor: c.border,
                   color: c.text,
-                  borderRadius: `${themeDoc.borders.radius}px`,
+                  borderRadius: 0,
                 }}
               >
                 {/* Header */}
@@ -383,7 +479,7 @@ export function ThemeStudioPanel({
                     e.stopPropagation();
                     setSelectedToken('headerBg');
                   }}
-                  className="px-3 py-2 border-b flex items-center justify-between gap-2"
+                  className="px-3 py-2 border-b flex items-center justify-between gap-2 shrink-0"
                   style={{
                     backgroundColor: c.headerBg,
                     borderColor: selectedToken === 'headerBg' ? c.accent : c.border,
@@ -425,7 +521,7 @@ export function ThemeStudioPanel({
                 </div>
 
                 {/* IDE Body */}
-                <div className="grid grid-cols-12 min-h-[270px]">
+                <div className="flex-1 grid grid-cols-12 min-h-[480px]">
                   {/* Sidebar */}
                   <div
                     onClick={(e) => {

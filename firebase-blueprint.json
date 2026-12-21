@@ -595,6 +595,17 @@
         "id", "targetKind", "targetId", "targetTitle", "reason",
         "details", "reporterUid", "status", "createdAt", "updatedAt"
       ]
+    },
+    "PublicAdminBadge": {
+      "title": "PublicAdminBadge",
+      "description": "Publicly readable non-PII verification flag indicating a verified admin creator UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "verified": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "verified", "updatedAt"]
     }
   },
   "firestore": {
@@ -665,6 +676,10 @@
     "/aiAccessRequests/{userId}": {
       "schema": { "$ref": "#/entities/AiAccessRequest" },
       "description": "Per-user AI access requests queued for admin approval."
+    },
+    "/publicAdminBadges/{userId}": {
+      "schema": { "$ref": "#/entities/PublicAdminBadge" },
+      "description": "Publicly readable verified admin badge markers containing no PII, writable exclusively by verified admins."
     }
   }
 }

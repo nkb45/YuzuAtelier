@@ -33,6 +33,7 @@ interface MarketplaceLibraryViewProps {
   onSelectItem: (item: MarketplaceItem) => void;
   onPrimaryAction: (item: MarketplaceItem) => void;
   onToggleFavorite: (item: MarketplaceItem) => void;
+  onToggleLikeStoreItem?: (item: MarketplaceItem) => void;
   onToggleCompare: (item: MarketplaceItem) => void;
   onToggleEnableExtension: (ext: InstalledExtensionRecord, nextEnabled: boolean) => void;
   onUninstallItem: (item: MarketplaceItem) => void;
@@ -58,6 +59,7 @@ export function MarketplaceLibraryView({
   onSelectItem,
   onPrimaryAction,
   onToggleFavorite,
+  onToggleLikeStoreItem,
   onToggleCompare,
   onToggleEnableExtension,
   onUninstallItem,
@@ -450,6 +452,7 @@ export function MarketplaceLibraryView({
                 onSelect={onSelectItem}
                 onPrimaryAction={onPrimaryAction}
                 onToggleFavorite={onToggleFavorite}
+                onToggleLikeStoreItem={onToggleLikeStoreItem}
                 onToggleCompare={onToggleCompare}
                 onPreviewTheme={onPreviewTheme}
                 onOpenCreatorProfile={onOpenCreatorProfile}
@@ -512,6 +515,7 @@ export function MarketplaceLibraryView({
                   onSelect={onSelectItem}
                   onPrimaryAction={onPrimaryAction}
                   onToggleFavorite={onToggleFavorite}
+                  onToggleLikeStoreItem={onToggleLikeStoreItem}
                   onToggleCompare={onToggleCompare}
                   onPreviewTheme={onPreviewTheme}
                   onOpenCreatorProfile={onOpenCreatorProfile}
@@ -566,6 +570,7 @@ export function MarketplaceLibraryView({
                   onSelect={onSelectItem}
                   onPrimaryAction={onPrimaryAction}
                   onToggleFavorite={onToggleFavorite}
+                  onToggleLikeStoreItem={onToggleLikeStoreItem}
                   onToggleCompare={onToggleCompare}
                   onPreviewTheme={onPreviewTheme}
                   onOpenCreatorProfile={onOpenCreatorProfile}

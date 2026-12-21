@@ -11,6 +11,7 @@ import {
   Smartphone,
   Star,
   Tablet,
+  ThumbsUp,
 } from 'lucide-react';
 import type { ExtensionHostBridge } from '../../extensions/runtimeHost';
 import type {
@@ -525,6 +526,7 @@ export interface UnifiedItemCardProps {
   onPrimaryAction: (item: MarketplaceItem) => void;
   onToggleFavorite: (item: MarketplaceItem) => void;
   onToggleCompare: (item: MarketplaceItem) => void;
+  onToggleLikeStoreItem?: (item: MarketplaceItem) => void;
   onPreviewTheme?: (theme: ThemeDefinition) => void;
   onOpenCreatorProfile?: (uidOrHandle: string, fallbackName?: string) => void;
 }
@@ -539,9 +541,13 @@ export function UnifiedItemCard({
   onPrimaryAction,
   onToggleFavorite,
   onToggleCompare,
+  onToggleLikeStoreItem,
   onPreviewTheme,
   onOpenCreatorProfile,
 }: UnifiedItemCardProps) {
+  const isLikeable = Boolean(
+    item.publishedExtension || (item.themeDef?.origin === 'community' && item.themeDef.authorUid)
+  );
   const isTheme = item.targetKind === 'theme' && item.themeDef;
   const isWidget = item.targetKind === 'widget' || item.targetKind === 'custom-widget';
   const primaryLabel = (() => {
@@ -754,8 +760,28 @@ export function UnifiedItemCard({
           />
           <div className="flex items-center gap-1.5 truncate">
             {item.installCount > 0 && <span>{item.installCount} installs</span>}
-            {item.installCount > 0 && item.likeCount > 0 && <span aria-hidden="true">·</span>}
-            {item.likeCount > 0 && <span>{item.likeCount} likes</span>}
+            {item.installCount > 0 && (item.likeCount > 0 || (isLikeable && onToggleLikeStoreItem)) && <span aria-hidden="true">·</span>}
+            {isLikeable && onToggleLikeStoreItem ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleLikeStoreItem(item);
+                }}
+                title="Like this item (public counter)"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 border cursor-pointer hover:bg-[var(--yuzu-hover-tint)] transition-colors rounded-[var(--yuzu-control-radius)]"
+                style={{
+                  borderColor: 'var(--yuzu-hairline)',
+                  color: 'var(--yuzu-text-muted)',
+                  backgroundColor: 'var(--yuzu-bg)',
+                }}
+              >
+                <ThumbsUp className="w-3 h-3" aria-hidden="true" />
+                <span>{item.likeCount}</span>
+              </button>
+            ) : (
+              item.likeCount > 0 && <span>{item.likeCount} likes</span>
+            )}
             {!item.compatibility.compatible && (
               <span className="font-medium" style={{ color: 'var(--yuzu-red)' }}>
                 Incompatible

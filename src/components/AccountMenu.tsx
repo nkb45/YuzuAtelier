@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ChevronDown, ChevronRight, Cloud, CloudOff, Download, Globe, LogIn, LogOut, Package, RefreshCw, ShieldCheck, Users, WifiOff } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchPublicProfileByUid } from '../services/publicProfileService';
+import { ensurePublicAdminBadge } from '../services/marketplaceService';
 import type { PublicProfile } from '../types';
 import { AnimatedDropdown } from './ui/AnimatedOverlay';
 
@@ -89,8 +90,12 @@ export function AccountMenu({
         }
         if (!cancelled) {
           const nextIsAiAdminEmail = Boolean(data?.isAiAdminEmail);
-          setIsAiAdmin(Boolean(data?.isAdmin));
+          const nextIsAdmin = Boolean(data?.isAdmin);
+          setIsAiAdmin(nextIsAdmin);
           setIsAiAdminEmail(nextIsAiAdminEmail);
+          if (nextIsAdmin) {
+            void ensurePublicAdminBadge(user);
+          }
           if (!nextIsAiAdminEmail) {
             setPackagesOpen(false);
             setOfficialPackages([]);
@@ -153,7 +158,7 @@ export function AccountMenu({
   const handleToggleOfficialPackages = () => {
     setPackagesOpen((prev) => {
       const next = !prev;
-      if (next && officialPackages.length === 0 && !packagesLoading) {
+      if (next && (officialPackages.length === 0 || Boolean(packagesError)) && !packagesLoading) {
         void loadOfficialPackages();
       }
       return next;
@@ -163,6 +168,7 @@ export function AccountMenu({
   const handleDownloadOfficialPackage = async (fileName: string, displayName: string) => {
     if (!user?.uid || !user.emailVerified || !isAiAdminEmail) return;
     setDownloadingFile(fileName);
+    setPackagesError(null);
     try {
       const token = await user.getIdToken();
       const res = await fetch(`/api/ai/admin/official-packages/${encodeURIComponent(fileName)}`, {
@@ -170,20 +176,30 @@ export function AccountMenu({
       });
       if (!res.ok) {
         const errData = (await res.json().catch(() => null)) as { message?: string } | null;
-        throw new Error(errData?.message || 'ダウンロードに失敗しました。');
+        throw new Error(errData?.message || `ダウンロードに失敗しました (${res.status})。`);
       }
-      const blob = await res.blob();
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength === 0) {
+        throw new Error('ダウンロードしたファイルが空でした。');
+      }
+      const blob = new Blob([buf], { type: 'application/zip' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = fileName;
+      a.rel = 'noopener';
+      a.style.display = 'none';
       document.body.appendChild(a);
       a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(url);
+      }, 15000);
       onNotice?.('ok', `${displayName} をダウンロードしました。`);
     } catch (err) {
-      onNotice?.('err', err instanceof Error ? err.message : 'ダウンロードに失敗しました。');
+      const msg = err instanceof Error ? err.message : 'ダウンロードに失敗しました。';
+      setPackagesError(msg);
+      onNotice?.('err', msg);
     } finally {
       setDownloadingFile(null);
     }
@@ -560,6 +576,24 @@ export function AccountMenu({
                 </button>
                 {packagesOpen && (
                   <div className="mt-1 px-1 pb-1 flex flex-col gap-0.5">
+                    {packagesError && (
+                      <div
+                        className="px-2 py-1.5 text-[11px] flex items-center justify-between gap-2 rounded-[var(--yuzu-control-radius)]"
+                        style={{
+                          color: 'var(--yuzu-red)',
+                          backgroundColor: 'var(--yuzu-red-soft)',
+                        }}
+                      >
+                        <span className="min-w-0 break-words">{packagesError}</span>
+                        <button
+                          type="button"
+                          onClick={() => void loadOfficialPackages()}
+                          className="shrink-0 underline cursor-pointer text-[10px]"
+                        >
+                          再取得
+                        </button>
+                      </div>
+                    )}
                     {packagesLoading ? (
                       <div
                         className="px-2 py-1.5 text-[11px] flex items-center gap-1.5"
@@ -568,20 +602,15 @@ export function AccountMenu({
                         <RefreshCw className="w-3 h-3 animate-spin" aria-hidden="true" />
                         <span>読み込み中...</span>
                       </div>
-                    ) : packagesError ? (
-                      <div
-                        className="px-2 py-1.5 text-[11px]"
-                        style={{ color: 'var(--yuzu-red)' }}
-                      >
-                        {packagesError}
-                      </div>
                     ) : officialPackages.length === 0 ? (
-                      <div
-                        className="px-2 py-1.5 text-[11px]"
-                        style={{ color: 'var(--yuzu-text-muted)' }}
-                      >
-                        ダウンロード可能なパッケージがありません
-                      </div>
+                      !packagesError && (
+                        <div
+                          className="px-2 py-1.5 text-[11px]"
+                          style={{ color: 'var(--yuzu-text-muted)' }}
+                        >
+                          ダウンロード可能なパッケージがありません
+                        </div>
+                      )
                     ) : (
                       officialPackages.map((pkg) => {
                         const isBusy = downloadingFile === pkg.fileName;

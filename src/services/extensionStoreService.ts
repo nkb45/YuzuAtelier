@@ -26,6 +26,8 @@ import {
   PublishStatus,
   ThemeStudioDocument,
   VisualBuilderDocument,
+  YUZU_ATELIER_VERSION,
+  YUZU_SDK_VERSION,
 } from '../extensions/types';
 import { isValidPermissionId } from '../extensions/permissions';
 import { validateExtensionProject } from '../extensions/validator';
@@ -68,7 +70,7 @@ export function normalizeExtensionIconUrl(raw?: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 500) return undefined;
-  if (!/^https:\/\/[^\s]+$/i.test(trimmed)) return undefined;
+  if (!/^https:\/\/[^\s]+$/.test(trimmed)) return undefined;
   return trimmed;
 }
 
@@ -270,12 +272,25 @@ export async function publishExtensionProjectToStore(
     ? sanitizeDocId(project.publishedExtensionId)
     : mintFreshId();
 
-  const filesList = Object.values(project.files).slice(0, 40).map((f) => ({
-    path: f.path.slice(0, 120),
-    content: f.content,
-    language: f.language,
-    updatedAt: f.updatedAt,
-  }));
+  const rawFilesList = Object.values(project.files)
+    .slice(0, 40)
+    .map((f) => ({
+      path: String(f.path || 'README.md').slice(0, 120) || 'README.md',
+      content: typeof f.content === 'string' ? f.content : '',
+      language: String(f.language || 'plaintext').slice(0, 32) || 'plaintext',
+      updatedAt: Number.isFinite(f.updatedAt) ? f.updatedAt : Date.now(),
+    }));
+  const filesList =
+    rawFilesList.length > 0
+      ? rawFilesList
+      : [
+          {
+            path: 'README.md',
+            content: String(project.manifest.longDescription || project.manifest.description || project.manifest.displayName || 'YuzuCode Extension'),
+            language: 'markdown',
+            updatedAt: Date.now(),
+          },
+        ];
 
   let publisherProfile: { handle?: string | null } | null = null;
   try {
@@ -295,12 +310,45 @@ export async function publishExtensionProjectToStore(
       .slice(0, 48) || 'Creator';
 
   const rawPhoto = user.photoURL ? user.photoURL.trim().slice(0, 500) : '';
-  const authorPhotoUrl = /^https:\/\/.+$/i.test(rawPhoto) ? rawPhoto : '';
-  const readme = project.files['README.md']?.content || project.manifest.longDescription || project.manifest.description;
-  const changelog = (options?.changelog || project.manifest.changelog || `Release v${project.manifest.version}`).slice(0, 1000);
+  const authorPhotoUrl = /^https:\/\/[^\s]+$/.test(rawPhoto) ? rawPhoto : '';
+  const readme =
+    project.files['README.md']?.content ||
+    project.manifest.longDescription ||
+    project.manifest.description ||
+    project.manifest.displayName;
+  const changelog = (options?.changelog || project.manifest.changelog || `Release v${project.manifest.version || '1.0.0'}`)
+    .trim()
+    .slice(0, 1000) || 'Initial release';
+
+  const safeExtId = (manifestWithVerifiedHandle.id || project.id || targetId).trim().slice(0, 64);
+  const normalizedExtId = safeExtId.length >= 3 ? safeExtId : targetId;
+  const safeName = (manifestWithVerifiedHandle.name || manifestWithVerifiedHandle.displayName || normalizedExtId)
+    .trim()
+    .slice(0, 64) || 'yuzu-extension';
+  const safeDisplayName = (manifestWithVerifiedHandle.displayName || safeName).trim().slice(0, 64) || safeName;
+  const safeDescription = (manifestWithVerifiedHandle.description || safeDisplayName).trim().slice(0, 240) || safeDisplayName;
+  const safeVersion = (manifestWithVerifiedHandle.version || '1.0.0').trim().slice(0, 24) || '1.0.0';
+  const safeSdkVersion = (manifestWithVerifiedHandle.sdkVersion || YUZU_SDK_VERSION).trim().slice(0, 24) || YUZU_SDK_VERSION;
+  const safeYuzuVersion =
+    (manifestWithVerifiedHandle.yuzuVersion || `^${YUZU_ATELIER_VERSION}`).trim().slice(0, 24) || `^${YUZU_ATELIER_VERSION}`;
+  const safeIcon = (manifestWithVerifiedHandle.icon || 'Boxes').trim().slice(0, 40) || 'Boxes';
+  const safeCategory = (manifestWithVerifiedHandle.category || 'Utilities').trim().slice(0, 48) || 'Utilities';
+  const safeDependencies = Object.fromEntries(
+    Object.entries(manifestWithVerifiedHandle.dependencies || {}).slice(0, 25)
+  );
 
   const sanitizedManifest: ExtensionManifest = stripUndefinedDeep({
     ...manifestWithVerifiedHandle,
+    id: normalizedExtId,
+    name: safeName,
+    displayName: safeDisplayName,
+    description: safeDescription,
+    version: safeVersion,
+    sdkVersion: safeSdkVersion,
+    yuzuVersion: safeYuzuVersion,
+    icon: safeIcon,
+    category: safeCategory,
+    dependencies: safeDependencies,
     author: authorName,
     authorUid: user.uid,
     iconUrl: safeIconUrl || undefined,
@@ -309,25 +357,25 @@ export async function publishExtensionProjectToStore(
 
   const payload = stripUndefinedDeep({
     id: targetId,
-    extensionId: sanitizedManifest.id.slice(0, 64),
+    extensionId: normalizedExtId,
     kind: project.kind,
-    name: sanitizedManifest.name.slice(0, 64),
-    displayName: sanitizedManifest.displayName.slice(0, 64),
-    description: sanitizedManifest.description.slice(0, 240),
+    name: safeName,
+    displayName: safeDisplayName,
+    description: safeDescription,
     longDescription: String(readme).slice(0, 8000),
     author: authorName,
     authorUid: user.uid,
     ...(resolvedHandle ? { authorHandle: resolvedHandle } : {}),
     ...(authorPhotoUrl ? { authorPhotoUrl } : {}),
-    icon: (sanitizedManifest.icon || 'Boxes').slice(0, 40),
+    icon: safeIcon,
     ...(safeIconUrl ? { iconUrl: safeIconUrl } : {}),
-    category: (sanitizedManifest.category || 'Utilities').slice(0, 48),
-    tags: (sanitizedManifest.tags || []).slice(0, 8).map((t) => String(t).slice(0, 24)),
-    version: sanitizedManifest.version.slice(0, 24),
-    sdkVersion: sanitizedManifest.sdkVersion.slice(0, 24),
-    yuzuVersion: sanitizedManifest.yuzuVersion.slice(0, 24),
+    category: safeCategory,
+    tags: (sanitizedManifest.tags || []).slice(0, 8).map((t) => String(t).slice(0, 24)).filter(Boolean),
+    version: safeVersion,
+    sdkVersion: safeSdkVersion,
+    yuzuVersion: safeYuzuVersion,
     permissions: (sanitizedManifest.permissions || []).slice(0, 13),
-    dependencies: sanitizedManifest.dependencies || {},
+    dependencies: safeDependencies,
     changelog,
     status: 'published' as PublishStatus,
     manifest: sanitizedManifest,
@@ -341,14 +389,23 @@ export async function publishExtensionProjectToStore(
   try {
     let isUpdate = false;
     if (project.publishedExtensionId) {
-      const existingSnap = await getDoc(doc(db, 'publishedExtensions', targetId));
-      if (existingSnap.exists()) {
-        if ((existingSnap.data() as { authorUid?: string }).authorUid === user.uid) {
-          isUpdate = true;
-        } else {
-          targetId = mintFreshId();
-          payload.id = targetId;
+      try {
+        const existingSnap = await getDoc(doc(db, 'publishedExtensions', targetId));
+        if (existingSnap.exists()) {
+          if ((existingSnap.data() as { authorUid?: string }).authorUid === user.uid) {
+            isUpdate = true;
+          } else {
+            targetId = mintFreshId();
+            payload.id = targetId;
+          }
         }
+      } catch (lookupErr) {
+        const code = (lookupErr as { code?: string })?.code;
+        if (code !== 'permission-denied' && code !== 'not-found') {
+          throw lookupErr;
+        }
+        targetId = mintFreshId();
+        payload.id = targetId;
       }
     }
 
@@ -429,6 +486,18 @@ export async function deletePublishedExtension(publishedDocId: string): Promise<
     await deleteDoc(doc(db, 'publishedExtensions', safeId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function hasUserLikedPublishedExtension(
+  publishedDocId: string,
+  uid: string
+): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'publishedExtensions', publishedDocId, 'likes', uid));
+    return snap.exists();
+  } catch {
+    return false;
   }
 }
 

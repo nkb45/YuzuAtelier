@@ -455,7 +455,9 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       isOfficial: false,
       isInstalled: Boolean(local),
       isEnabled: local ? local.enabled : false,
-      isActiveTheme: pub.kind === 'theme' && Boolean(pub.themeDoc && settings.theme === `ext-theme-${pub.extensionId}`),
+      isActiveTheme:
+        pub.kind === 'theme' &&
+        (settings.theme === pub.extensionId || settings.theme === `ext-theme-${pub.extensionId}`),
       isFavorited: favExtSet.has(pub.extensionId) || favExtSet.has(uid),
       hasUpdate,
       installedVersion: local?.installedVersion,
@@ -586,7 +588,9 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       isOfficial: false,
       isInstalled: true,
       isEnabled: local.enabled,
-      isActiveTheme: local.kind === 'theme' && settings.theme === `ext-theme-${local.id}`,
+      isActiveTheme:
+        local.kind === 'theme' &&
+        (settings.theme === local.id || settings.theme === `ext-theme-${local.id}`),
       isFavorited: favExtSet.has(local.id) || favExtSet.has(uid),
       hasUpdate: false,
       installedVersion: local.installedVersion,
@@ -612,6 +616,9 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
   const allThemes = getAllAvailableThemes(settings, publishedThemes, extensionThemes);
   for (const theme of allThemes) {
     // Avoid duplicating extension themes already indexed via extension store
+    if (seenExtensionIds.has(theme.id)) {
+      continue;
+    }
     if (theme.id.startsWith('ext-theme-') && seenExtensionIds.has(theme.id.slice('ext-theme-'.length))) {
       continue;
     }

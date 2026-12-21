@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
+  ThumbsUp,
   Trash2,
   Wrench,
   X,
@@ -34,7 +35,11 @@ import type {
   ExtensionVersionRecord,
   InstalledExtensionRecord,
 } from '../../extensions/types';
-import type { PublishedExtensionVersionSnapshot } from '../../services/extensionStoreService';
+import {
+  hasUserLikedPublishedExtension,
+  type PublishedExtensionVersionSnapshot,
+} from '../../services/extensionStoreService';
+import { hasUserLikedPublishedTheme } from '../../services/themeStoreService';
 import {
   deleteMarketplaceReview,
   fetchReviewsForTarget,
@@ -161,10 +166,34 @@ export function MarketplaceDetailView({
   if (lightboxImage) lastLightboxImageRef.current = lightboxImage;
   const displayLightboxImage = lightboxImage ?? lastLightboxImageRef.current;
   const [customPreviewMode, setCustomPreviewMode] = useState<'replica' | 'sandbox'>('replica');
+  const [hasLiked, setHasLiked] = useState(false);
+
+  const isLikeable = Boolean(
+    item.publishedExtension || (item.themeDef?.origin === 'community' && item.themeDef.authorUid)
+  );
 
   useEffect(() => {
     setSection('overview');
   }, [item.uid]);
+
+  useEffect(() => {
+    let active = true;
+    if (!currentUser || !isLikeable) {
+      setHasLiked(false);
+      return;
+    }
+    const checkPromise = item.publishedExtension
+      ? hasUserLikedPublishedExtension(item.publishedExtension.id, currentUser.uid)
+      : item.themeDef
+      ? hasUserLikedPublishedTheme(item.themeDef.id, currentUser.uid).catch(() => false)
+      : Promise.resolve(false);
+    void checkPromise.then((liked) => {
+      if (active) setHasLiked(liked);
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUser, isLikeable, item.publishedExtension?.id, item.themeDef?.id]);
 
   useEffect(() => {
     let active = true;
@@ -604,19 +633,31 @@ export function MarketplaceDetailView({
                 </button>
               )}
 
-              {(item.publishedExtension || (item.themeDef?.origin === 'community' && item.themeDef.authorUid)) && (
+              {isLikeable && (
                 <button
                   type="button"
-                  onClick={() => onToggleLikeStoreItem(item)}
-                  className="px-3 py-2 text-xs font-medium border cursor-pointer inline-flex items-center gap-1.5 tabular-nums"
+                  onClick={() => {
+                    onToggleLikeStoreItem(item);
+                    if (currentUser && currentUser.emailVerified) {
+                      setHasLiked((prev) => !prev);
+                    }
+                  }}
+                  title={hasLiked ? 'Remove public like' : 'Like this item (public counter)'}
+                  aria-pressed={hasLiked}
+                  className="px-3.5 py-2 text-xs font-semibold border cursor-pointer inline-flex items-center gap-1.5 tabular-nums transition-colors"
                   style={{
-                    backgroundColor: 'var(--yuzu-surface-alt)',
-                    borderColor: 'var(--yuzu-hairline)',
-                    color: 'var(--yuzu-text)',
+                    backgroundColor: hasLiked ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface-alt)',
+                    borderColor: hasLiked ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                    color: hasLiked ? 'var(--yuzu-accent)' : 'var(--yuzu-text)',
                     borderRadius: 'var(--yuzu-control-radius)',
                   }}
                 >
-                  <span>Like ({item.likeCount})</span>
+                  <ThumbsUp
+                    className="w-3.5 h-3.5"
+                    style={hasLiked ? { fill: 'var(--yuzu-accent)' } : undefined}
+                    aria-hidden="true"
+                  />
+                  <span>{hasLiked ? 'Liked' : 'Like'} ({item.likeCount})</span>
                 </button>
               )}
             </div>
@@ -1592,6 +1633,7 @@ export function MarketplaceDetailView({
                 onSelect={onSelectItem}
                 onPrimaryAction={onPrimaryAction}
                 onToggleFavorite={onToggleFavorite}
+                onToggleLikeStoreItem={onToggleLikeStoreItem}
                 onToggleCompare={onToggleCompare}
                 onPreviewTheme={onPreviewTheme}
                 onOpenCreatorProfile={onOpenCreatorProfile}

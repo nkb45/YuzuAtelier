@@ -88,6 +88,7 @@ import {
 } from './data/layouts';
 import { applyThemeToDocument, deriveAccentTokens, resolveEffectiveTheme } from './data/themes';
 import {
+  AppearanceOverrides,
   BackupPayload,
   ConnectionErrorRecord,
   ConnectionEventType,
@@ -111,6 +112,20 @@ import {
   WidgetTypeId,
   WorkspaceLayout,
 } from './types';
+
+function clearManualThemeColorOverrides(appearance: AppearanceOverrides): AppearanceOverrides {
+  return {
+    ...appearance,
+    accentColor: '',
+    backgroundColor: '',
+    surfaceColor: '',
+    borderColor: '',
+    textColor: '',
+    sidebarBgColor: '',
+    editorBgColor: '',
+    terminalBgColor: '',
+  };
+}
 import {
   applyConnectionTemplate,
   countConnectionsForWidget,
@@ -4091,16 +4106,24 @@ export default function App() {
               setPreviewTheme(null);
               updateGlobalSettings((s) => {
                 let nextCommunity = s.communityThemes;
+                let nextCustom = s.customThemes;
                 if (t.origin === 'community' && t.authorUid) {
                   const exists = s.communityThemes.some((c) => c.id === t.id);
                   nextCommunity = exists
                     ? s.communityThemes.map((c) => (c.id === t.id ? t : c))
                     : [t, ...s.communityThemes];
+                } else if (t.origin === 'custom') {
+                  const exists = s.customThemes.some((c) => c.id === t.id);
+                  nextCustom = exists
+                    ? s.customThemes.map((c) => (c.id === t.id ? t : c))
+                    : [t, ...s.customThemes];
                 }
                 return {
                   ...s,
                   theme: t.id,
+                  appearance: clearManualThemeColorOverrides(s.appearance),
                   communityThemes: nextCommunity,
+                  customThemes: nextCustom,
                   installedThemeIds: s.installedThemeIds.includes(t.id)
                     ? s.installedThemeIds
                     : [...s.installedThemeIds, t.id],
@@ -4147,20 +4170,26 @@ export default function App() {
                 const nextCustom = exists
                   ? s.customThemes.map((t) => (t.id === cleaned.id ? cleaned : t))
                   : [cleaned, ...s.customThemes];
+                const nextInstalled = applyImmediately
+                  ? s.installedThemeIds.includes(cleaned.id)
+                    ? s.installedThemeIds
+                    : [...s.installedThemeIds, cleaned.id]
+                  : s.installedThemeIds;
                 return {
                   ...s,
                   customThemes: nextCustom,
-                  installedThemeIds: s.installedThemeIds.includes(cleaned.id)
-                    ? s.installedThemeIds
-                    : [...s.installedThemeIds, cleaned.id],
+                  installedThemeIds: nextInstalled,
                   theme: applyImmediately ? cleaned.id : s.theme,
+                  appearance: applyImmediately
+                    ? clearManualThemeColorOverrides(s.appearance)
+                    : s.appearance,
                 };
               });
               showNotice(
                 'ok',
                 applyImmediately
                   ? `Saved & applied "${cleaned.name}".`
-                  : `Saved custom theme "${cleaned.name}".`
+                  : `Saved draft theme "${cleaned.name}" locally.`
               );
             }}
             onDeleteCustomTheme={(themeId) => {
@@ -4357,6 +4386,7 @@ export default function App() {
                   ? s.installedThemeIds
                   : [...s.installedThemeIds, themeDef.id],
                 theme: themeDef.id,
+                appearance: clearManualThemeColorOverrides(s.appearance),
               }));
               showNotice('ok', `Applied theme "${themeDef.name}" immediately.`);
             }}
@@ -4820,16 +4850,24 @@ export default function App() {
               setPreviewTheme(null);
               updateGlobalSettings((s) => {
                 let nextCommunity = s.communityThemes;
+                let nextCustom = s.customThemes;
                 if (t.origin === 'community' && t.authorUid) {
                   const exists = s.communityThemes.some((c) => c.id === t.id);
                   nextCommunity = exists
                     ? s.communityThemes.map((c) => (c.id === t.id ? t : c))
                     : [t, ...s.communityThemes];
+                } else if (t.origin === 'custom') {
+                  const exists = s.customThemes.some((c) => c.id === t.id);
+                  nextCustom = exists
+                    ? s.customThemes.map((c) => (c.id === t.id ? t : c))
+                    : [t, ...s.customThemes];
                 }
                 return {
                   ...s,
                   theme: t.id,
+                  appearance: clearManualThemeColorOverrides(s.appearance),
                   communityThemes: nextCommunity,
+                  customThemes: nextCustom,
                   installedThemeIds: s.installedThemeIds.includes(t.id)
                     ? s.installedThemeIds
                     : [...s.installedThemeIds, t.id],

@@ -181,28 +181,55 @@ function clearAiAccessCaches(): void {
   cachedFirestoreAdminUsers.clear();
 }
 
+const VERIFIED_ADMIN_UIDS_FILE = path.resolve(process.cwd(), 'server-assets', '.verified-admin-uids.json');
+const seenVerifiedAdminUids = new Set<string>();
+try {
+  const raw = fs.readFileSync(VERIFIED_ADMIN_UIDS_FILE, 'utf8');
+  const parsed = JSON.parse(raw) as unknown;
+  if (Array.isArray(parsed)) {
+    for (const item of parsed) {
+      if (typeof item === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(item.trim())) {
+        seenVerifiedAdminUids.add(item.trim());
+      }
+    }
+  }
+} catch {
+  // File does not exist yet on first run
+}
+
+function recordVerifiedAdminUid(uid: string): void {
+  const clean = uid.trim();
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(clean) || seenVerifiedAdminUids.has(clean)) return;
+  seenVerifiedAdminUids.add(clean);
+  try {
+    fs.mkdirSync(path.dirname(VERIFIED_ADMIN_UIDS_FILE), { recursive: true });
+    fs.writeFileSync(VERIFIED_ADMIN_UIDS_FILE, JSON.stringify(Array.from(seenVerifiedAdminUids), null, 2), 'utf8');
+  } catch {
+    // Non-fatal if filesystem is read-only
+  }
+}
+
 async function resolveConfiguredAdminUids(): Promise<string[]> {
   if (cachedConfiguredAdminUids && Date.now() - cachedConfiguredAdminUids.fetchedAt < ADMIN_UIDS_CACHE_TTL_MS) {
-    return cachedConfiguredAdminUids.uids;
+    return Array.from(new Set([...cachedConfiguredAdminUids.uids, ...seenVerifiedAdminUids]));
   }
   const { adminEmails } = getConfiguredAiAllowlist();
-  if (!firebaseAdminAuth || adminEmails.size === 0) {
-    cachedConfiguredAdminUids = { fetchedAt: Date.now(), uids: [] };
-    return [];
-  }
-  const resolved = new Set<string>();
-  await Promise.all(
-    Array.from(adminEmails).map(async (email) => {
-      try {
-        const userRecord = await firebaseAdminAuth.getUserByEmail(email);
-        if (userRecord.uid && /^[A-Za-z0-9_-]{1,128}$/.test(userRecord.uid)) {
-          resolved.add(userRecord.uid);
+  const resolved = new Set<string>(seenVerifiedAdminUids);
+  if (firebaseAdminAuth && adminEmails.size > 0) {
+    await Promise.all(
+      Array.from(adminEmails).map(async (email) => {
+        try {
+          const userRecord = await firebaseAdminAuth.getUserByEmail(email);
+          if (userRecord.uid && /^[A-Za-z0-9_-]{1,128}$/.test(userRecord.uid)) {
+            resolved.add(userRecord.uid);
+            recordVerifiedAdminUid(userRecord.uid);
+          }
+        } catch {
+          // Non-fatal if user does not exist or service account lacks Auth read permission
         }
-      } catch {
-        // Non-fatal if user does not exist or service account lacks Auth read permission
-      }
-    })
-  );
+      })
+    );
+  }
   const uids = Array.from(resolved);
   cachedConfiguredAdminUids = { fetchedAt: Date.now(), uids };
   return uids;
@@ -1683,15 +1710,32 @@ async function createServer() {
     const allowlist = getConfiguredAiAllowlist();
     const isAiAdminEmail = isBootstrappedAdminEmail(authUser.email, allowlist.adminEmails);
     const isAdmin = isAiAdminEmail || (await checkFirestoreAdminEntry(authUser.uid, authUser.token));
+    if (isAdmin) {
+      recordVerifiedAdminUid(authUser.uid);
+    }
     const claimsUpdated = isAdmin
       ? await syncBootstrappedAdminClaim(authUser.uid, authUser.email, Boolean(authUser.yuzuAdminClaim))
       : false;
     res.json({ uid: authUser.uid, isAdmin, isAiAdminEmail, claimsUpdated });
   });
 
-  const OFFICIAL_PACKAGES_DIR = path.resolve(
-    (process.env.OFFICIAL_PACKAGES_DIR || '/mnt/user-data/outputs/official-packages').trim()
-  );
+  const OFFICIAL_PACKAGES_DIR = (() => {
+    const candidates = [
+      (process.env.OFFICIAL_PACKAGES_DIR || '').trim(),
+      path.resolve(__dirname, 'server-assets', 'official-packages'),
+      path.resolve(process.cwd(), 'server-assets', 'official-packages'),
+      '/mnt/user-data/outputs/official-packages',
+    ].filter(Boolean);
+    for (const dir of candidates) {
+      const resolved = path.resolve(dir);
+      try {
+        if (fs.statSync(resolved).isDirectory()) return resolved;
+      } catch {
+        // try next candidate
+      }
+    }
+    return path.resolve(__dirname, 'server-assets', 'official-packages');
+  })();
   interface OfficialPackageEntry {
     id: string;
     fileName: string;
@@ -2678,6 +2722,28 @@ async function createServer() {
       errorType: 'server_error',
       message: 'An unexpected server error occurred.',
     });
+  });
+
+  // Block direct static access to private server-only assets in both dev and production
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const rawPath = req.path || '';
+    let decodedPath = rawPath;
+    try {
+      decodedPath = decodeURIComponent(rawPath);
+    } catch {
+      res.status(400).end();
+      return;
+    }
+    const normalized = decodedPath.replace(/\\/g, '/').toLowerCase();
+    if (
+      normalized === '/server-assets' ||
+      normalized.startsWith('/server-assets/') ||
+      normalized.includes('/server-assets/')
+    ) {
+      res.status(404).end();
+      return;
+    }
+    next();
   });
 
   if (process.env.NODE_ENV !== 'production') {

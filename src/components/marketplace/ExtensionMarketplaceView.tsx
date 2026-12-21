@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import { OFFICIAL_THEMES } from '../../data/themes';
+import { deriveAccentTokens, OFFICIAL_THEMES } from '../../data/themes';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   installExtensionPackage,
@@ -49,6 +49,7 @@ import {
 import {
   checkIsMarketplaceAdmin,
   computeReviewSummaryMap,
+  ensurePublicAdminBadge,
   fetchAllVisibleReviews,
   fetchPublishedCollections,
   fetchVerifiedAdminUids,
@@ -346,7 +347,17 @@ export function ExtensionMarketplaceView({
   useEffect(() => {
     let active = true;
     void checkIsMarketplaceAdmin(user).then((res) => {
-      if (active) setIsAdmin(res);
+      if (!active) return;
+      setIsAdmin(res);
+      if (res && user?.uid && user.emailVerified) {
+        void ensurePublicAdminBadge(user);
+        setServerAdminUids((prev) => {
+          if (prev.has(user.uid)) return prev;
+          const next = new Set(prev);
+          next.add(user.uid);
+          return next;
+        });
+      }
     });
     return () => {
       active = false;
@@ -563,10 +574,48 @@ export function ExtensionMarketplaceView({
     async (item: MarketplaceItem) => {
       if (busyIds.has(item.uid)) return;
 
-      // 1. Themes -> apply directly
-      if (item.targetKind === 'theme' && item.themeDef) {
-        onApplyTheme(item.themeDef);
-        return;
+      // 1. Themes -> apply directly (including theme extensions without themeDef)
+      if (item.targetKind === 'theme') {
+        if (item.themeDef) {
+          onApplyTheme(item.themeDef);
+          return;
+        }
+        const localThemeExt = item.installedExtension;
+        const pubThemeExt = item.publishedExtension;
+        const tdColors =
+          localThemeExt?.themeDoc?.colors ||
+          localThemeExt?.manifest.theme?.colors ||
+          pubThemeExt?.themeDoc?.colors ||
+          pubThemeExt?.manifest.theme?.colors;
+        if (tdColors) {
+          const tdTone =
+            localThemeExt?.themeDoc?.baseTone ||
+            localThemeExt?.manifest.theme?.tone ||
+            pubThemeExt?.themeDoc?.baseTone ||
+            pubThemeExt?.manifest.theme?.tone ||
+            'dark';
+          const extId = localThemeExt?.id || pubThemeExt?.extensionId || item.targetId;
+          const derived = deriveAccentTokens(tdColors.accent);
+          onApplyTheme({
+            id: extId,
+            name: item.title,
+            author: item.author,
+            authorUid: pubThemeExt?.authorUid || localThemeExt?.authorUid || item.authorUid,
+            description: item.description,
+            tone: tdTone,
+            origin: localThemeExt?.source === 'local-dev' ? 'custom' : 'community',
+            version: item.version,
+            updatedAt: item.updatedAt,
+            tags: item.tags,
+            colors: {
+              ...tdColors,
+              accentHover: tdColors.accentHover || tdColors.accent,
+              accentSoft: tdColors.accentSoft || derived?.accentSoft || 'rgba(217, 119, 6, 0.14)',
+              accentText: tdColors.accentText || derived?.accentText || '#ffffff',
+            },
+          });
+          return;
+        }
       }
 
       // 2. Built-in official widgets -> add to active IDE workspace
@@ -680,6 +729,44 @@ export function ExtensionMarketplaceView({
       }
     },
     [onToggleFavoriteTheme, onToggleFavoriteBuiltinWidget, onToggleFavoriteExtension, emitNotice]
+  );
+
+  const handleToggleLikeStoreItem = useCallback(
+    (it: MarketplaceItem) => {
+      if (!user) {
+        emitNotice('warn', 'Sign in first to like community items.');
+        return;
+      }
+      if (!user.emailVerified) {
+        emitNotice('warn', 'Please verify your email address before liking items.');
+        return;
+      }
+      if (it.publishedExtension) {
+        void toggleLikePublishedExtension(it.publishedExtension.id, user.uid)
+          .then((res) => {
+            onRefreshAll();
+            emitNotice('ok', res.liked ? 'Added like!' : 'Removed like.');
+          })
+          .catch((err) =>
+            emitNotice('err', err instanceof Error ? err.message : 'Could not update like.')
+          );
+      } else if (
+        it.targetKind === 'theme' &&
+        !it.isOfficial &&
+        (it.themeDef?.origin === 'community' || it.authorUid)
+      ) {
+        const themeId = it.themeDef?.id || it.targetId;
+        void onToggleLikePublishedTheme(themeId, user.uid)
+          .then((liked) => {
+            onRefreshAll();
+            emitNotice('ok', liked ? 'Added like!' : 'Removed like.');
+          })
+          .catch((err) =>
+            emitNotice('err', err instanceof Error ? err.message : 'Could not update like.')
+          );
+      }
+    },
+    [user, emitNotice, onRefreshAll, onToggleLikePublishedTheme]
   );
 
   const handleToggleCompare = useCallback((item: MarketplaceItem) => {
@@ -1386,24 +1473,7 @@ export function ExtensionMarketplaceView({
             onForkToDeveloperHub={(it) => void handleForkToDeveloperHub(it)}
             onToggleFavorite={handleToggleFavorite}
             onToggleCompare={handleToggleCompare}
-            onToggleLikeStoreItem={(it) => {
-              if (!user) {
-                emitNotice('warn', 'Sign in first to like community items.');
-                return;
-              }
-              if (it.publishedExtension) {
-                void toggleLikePublishedExtension(it.publishedExtension.id, user.uid)
-                  .then(() => {
-                    onRefreshAll();
-                    emitNotice('ok', 'Updated like.');
-                  })
-                  .catch((err) =>
-                    emitNotice('err', err instanceof Error ? err.message : 'Could not update like.')
-                  );
-              } else if (it.themeDef && it.themeDef.origin === 'community') {
-                void onToggleLikePublishedTheme(it.themeDef.id, user.uid);
-              }
-            }}
+            onToggleLikeStoreItem={handleToggleLikeStoreItem}
             onPreviewTheme={onStartPreviewTheme}
             onPublishCustomTheme={
               user
@@ -1439,6 +1509,7 @@ export function ExtensionMarketplaceView({
             onSelectItem={handleSelectItem}
             onPrimaryAction={(it) => void handlePrimaryAction(it)}
             onToggleFavorite={handleToggleFavorite}
+            onToggleLikeStoreItem={handleToggleLikeStoreItem}
             onToggleCompare={handleToggleCompare}
             onPreviewTheme={onStartPreviewTheme}
             onOpenCreatorProfile={(uidOrHandle, name) => onOpenCreatorProfile?.(uidOrHandle, name)}
@@ -1460,6 +1531,7 @@ export function ExtensionMarketplaceView({
             onSelectItem={handleSelectItem}
             onPrimaryAction={(it) => void handlePrimaryAction(it)}
             onToggleFavorite={handleToggleFavorite}
+            onToggleLikeStoreItem={handleToggleLikeStoreItem}
             onToggleCompare={handleToggleCompare}
             onToggleEnableExtension={(ext, next) => void handleToggleEnableExtension(ext, next)}
             onUninstallItem={(it) => void handleUninstallItem(it)}
@@ -1490,6 +1562,7 @@ export function ExtensionMarketplaceView({
             onSelectItem={handleSelectItem}
             onPrimaryAction={(it) => void handlePrimaryAction(it)}
             onToggleFavorite={handleToggleFavorite}
+            onToggleLikeStoreItem={handleToggleLikeStoreItem}
             onToggleCompare={handleToggleCompare}
             onPreviewTheme={onStartPreviewTheme}
             onOpenCreatorProfile={(uidOrHandle, name) => onOpenCreatorProfile?.(uidOrHandle, name)}

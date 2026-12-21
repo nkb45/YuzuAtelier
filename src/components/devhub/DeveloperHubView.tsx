@@ -1063,6 +1063,10 @@ export function DeveloperHubView({
                 onSaveProject={handleSaveProject}
                 onInstallLocal={handleInstallLocal}
                 onApplyThemeNow={onApplyThemeNow}
+                onOpenPublishing={() => {
+                  setActiveProjectId(tp.id);
+                  setSection('publishing');
+                }}
                 onOpenVisualGuide={() => openVisualGuideForSection('theme')}
                 onNotice={onNotice}
               />

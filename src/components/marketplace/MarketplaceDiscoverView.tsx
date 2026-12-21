@@ -39,6 +39,7 @@ interface MarketplaceDiscoverViewProps {
   onSelectItem: (item: MarketplaceItem) => void;
   onPrimaryAction: (item: MarketplaceItem) => void;
   onToggleFavorite: (item: MarketplaceItem) => void;
+  onToggleLikeStoreItem?: (item: MarketplaceItem) => void;
   onToggleCompare: (item: MarketplaceItem) => void;
   onPreviewTheme: (theme: ThemeDefinition) => void;
   onOpenCreatorProfile: (uidOrHandle: string, fallbackName?: string) => void;
@@ -143,6 +144,7 @@ export function MarketplaceDiscoverView({
   onSelectItem,
   onPrimaryAction,
   onToggleFavorite,
+  onToggleLikeStoreItem,
   onToggleCompare,
   onPreviewTheme,
   onOpenCreatorProfile,
@@ -731,6 +733,7 @@ export function MarketplaceDiscoverView({
                 onSelect={onSelectItem}
                 onPrimaryAction={onPrimaryAction}
                 onToggleFavorite={onToggleFavorite}
+                onToggleLikeStoreItem={onToggleLikeStoreItem}
                 onToggleCompare={onToggleCompare}
                 onPreviewTheme={onPreviewTheme}
                 onOpenCreatorProfile={onOpenCreatorProfile}
@@ -855,6 +858,7 @@ export function MarketplaceDiscoverView({
               onSelect={onSelectItem}
               onPrimaryAction={onPrimaryAction}
               onToggleFavorite={onToggleFavorite}
+              onToggleLikeStoreItem={onToggleLikeStoreItem}
               onToggleCompare={onToggleCompare}
               onPreviewTheme={onPreviewTheme}
               onOpenCreatorProfile={onOpenCreatorProfile}
@@ -893,6 +897,7 @@ export function MarketplaceDiscoverView({
               onSelect={onSelectItem}
               onPrimaryAction={onPrimaryAction}
               onToggleFavorite={onToggleFavorite}
+              onToggleLikeStoreItem={onToggleLikeStoreItem}
               onToggleCompare={onToggleCompare}
               onPreviewTheme={onPreviewTheme}
               onOpenCreatorProfile={onOpenCreatorProfile}
@@ -931,6 +936,7 @@ export function MarketplaceDiscoverView({
               onSelect={onSelectItem}
               onPrimaryAction={onPrimaryAction}
               onToggleFavorite={onToggleFavorite}
+              onToggleLikeStoreItem={onToggleLikeStoreItem}
               onToggleCompare={onToggleCompare}
               onPreviewTheme={onPreviewTheme}
               onOpenCreatorProfile={onOpenCreatorProfile}

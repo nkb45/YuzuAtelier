@@ -45,10 +45,13 @@ export function ExtensionSandboxWidget({
 }: ExtensionSandboxWidgetProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [frameTimedOut, setFrameTimedOut] = useState(false);
+  const [manualRetry, setManualRetry] = useState(0);
+  const receivedFrameSignalRef = useRef(false);
 
   const instanceToken = useMemo(
-    () => `inst_${extension.id}_${widgetInstanceId || 'preview'}_${reloadKey}_${Math.random().toString(36).slice(2, 8)}`,
-    [extension.id, widgetInstanceId, reloadKey]
+    () => `inst_${extension.id}_${widgetInstanceId || 'preview'}_${reloadKey}_${manualRetry}_${Math.random().toString(36).slice(2, 8)}`,
+    [extension.id, widgetInstanceId, reloadKey, manualRetry]
   );
 
   const entryFile = extension.files[extension.manifest.entry]?.content || '';
@@ -91,10 +94,6 @@ export function ExtensionSandboxWidget({
     [extension.id, extension.manifest, extension.visualWidget, entryFile, cssFile, initialState, resolvedTheme, instanceToken, forcedBreakpoint]
   );
 
-  const srcDocRef = useRef(srcDoc);
-  srcDocRef.current = srcDoc;
-  const bootstrappedKeyRef = useRef<string | null>(null);
-
   const frameKey = useMemo(() => {
     let hash = 0;
     for (let i = 0; i < srcDoc.length; i += 1) {
@@ -105,6 +104,14 @@ export function ExtensionSandboxWidget({
 
   useEffect(() => {
     setRuntimeError(null);
+    setFrameTimedOut(false);
+    receivedFrameSignalRef.current = false;
+    const timer = window.setTimeout(() => {
+      if (!receivedFrameSignalRef.current) {
+        setFrameTimedOut(true);
+      }
+    }, 3500);
+    return () => window.clearTimeout(timer);
   }, [frameKey]);
 
   useEffect(() => {
@@ -113,21 +120,9 @@ export function ExtensionSandboxWidget({
       const msg = event.data as Record<string, unknown> | null;
       if (!msg) return;
 
-      if (msg.__yuzuSandboxHostReady === true) {
-        if (bootstrappedKeyRef.current !== frameKey) {
-          bootstrappedKeyRef.current = frameKey;
-          iframeRef.current.contentWindow?.postMessage(
-            {
-              __yuzuSandboxBootstrap: true,
-              html: srcDocRef.current,
-            },
-            '*'
-          );
-        }
-        return;
-      }
-
       if (msg.__yuzuExt !== true || msg.instanceToken !== instanceToken) return;
+      receivedFrameSignalRef.current = true;
+      setFrameTimedOut(false);
 
       if (msg.type === 'state-telemetry') {
         onStateTelemetry?.({
@@ -195,7 +190,7 @@ export function ExtensionSandboxWidget({
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [extension.id, instanceToken, widgetInstanceId, grantedPermissions, bridge, onLog, onStateTelemetry]);
+  }, [extension.id, instanceToken, frameKey, widgetInstanceId, grantedPermissions, bridge, onLog, onStateTelemetry]);
 
   useEffect(() => {
     const onIdeEvent = (e: Event) => {
@@ -250,12 +245,37 @@ export function ExtensionSandboxWidget({
           </button>
         </div>
       )}
+      {frameTimedOut && (
+        <div
+          className="px-2.5 py-1.5 border-b text-[11px] flex items-center justify-between gap-2 shrink-0"
+          style={{
+            backgroundColor: 'var(--yuzu-accent-soft)',
+            borderColor: 'var(--yuzu-accent)',
+            color: 'var(--yuzu-text)',
+          }}
+        >
+          <span className="truncate">
+            Preview has not responded yet. If blocked by a browser extension or privacy shield, allow sandboxed previews for this site.
+          </span>
+          <button
+            type="button"
+            onClick={() => setManualRetry((n) => n + 1)}
+            className="text-[10px] font-semibold underline shrink-0 cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       <iframe
         key={frameKey}
         ref={iframeRef}
         title={`${extension.manifest.displayName} sandbox`}
         sandbox="allow-scripts"
-        src="/sandbox-host.html"
+        srcDoc={srcDoc}
+        onLoad={() => {
+          receivedFrameSignalRef.current = true;
+          setFrameTimedOut(false);
+        }}
         className="flex-1 w-full h-full border-0 bg-transparent"
       />
     </div>

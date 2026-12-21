@@ -222,8 +222,18 @@ export async function submitMarketplaceReview(
   const authorPhotoUrl = /^https:\/\/.+$/i.test(rawPhoto) ? rawPhoto : undefined;
 
   try {
-    const existing = await getDoc(ref);
-    if (existing.exists()) {
+    let existingExists = false;
+    try {
+      const existing = await getDoc(ref);
+      existingExists = existing.exists();
+    } catch (lookupErr) {
+      const code = (lookupErr as { code?: string })?.code;
+      if (code !== 'permission-denied' && code !== 'not-found') {
+        throw lookupErr;
+      }
+      existingExists = false;
+    }
+    if (existingExists) {
       await updateDoc(ref, {
         authorName,
         ...(input.authorHandle ? { authorHandle: input.authorHandle.slice(0, 32) } : {}),
@@ -412,20 +422,51 @@ export async function checkIsMarketplaceAdmin(user: User | null): Promise<boolea
   }
 }
 
-export async function fetchVerifiedAdminUids(): Promise<Set<string>> {
+export async function ensurePublicAdminBadge(user: User | null): Promise<void> {
+  if (!user || !user.emailVerified) return;
   try {
-    const res = await fetch('/api/marketplace/verified-admin-uids');
-    if (!res.ok) return new Set();
-    const data = (await res.json().catch(() => null)) as { adminUids?: unknown } | null;
-    if (!data || !Array.isArray(data.adminUids)) return new Set();
-    const out = new Set<string>();
-    for (const uid of data.adminUids) {
+    const ref = doc(db, 'publicAdminBadges', user.uid);
+    const snap = await getDoc(ref);
+    if (snap.exists() && (snap.data() as { verified?: boolean }).verified === true) {
+      return;
+    }
+    await setDoc(ref, {
+      uid: user.uid,
+      verified: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal: succeeds strictly for verified admins allowed by Firestore rules
+  }
+}
+
+export async function fetchVerifiedAdminUids(): Promise<Set<string>> {
+  const out = new Set<string>();
+  const [serverRes, firestoreRes] = await Promise.allSettled([
+    fetch('/api/marketplace/verified-admin-uids').then(async (res) => {
+      if (!res.ok) return [] as string[];
+      const data = (await res.json().catch(() => null)) as { adminUids?: unknown } | null;
+      return data && Array.isArray(data.adminUids) ? data.adminUids : [];
+    }),
+    getDocs(
+      query(collection(db, 'publicAdminBadges'), where('verified', '==', true), limit(50))
+    ),
+  ]);
+  if (serverRes.status === 'fulfilled') {
+    for (const uid of serverRes.value) {
       if (typeof uid === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(uid.trim())) {
         out.add(uid.trim());
       }
     }
-    return out;
-  } catch {
-    return new Set();
   }
+  if (firestoreRes.status === 'fulfilled') {
+    firestoreRes.value.forEach((docSnap) => {
+      const data = docSnap.data() as { uid?: unknown; verified?: unknown };
+      const candidate = typeof data.uid === 'string' ? data.uid.trim() : docSnap.id;
+      if (data.verified === true && /^[A-Za-z0-9_-]{1,128}$/.test(candidate)) {
+        out.add(candidate);
+      }
+    });
+  }
+  return out;
 }

@@ -540,9 +540,12 @@ service cloud.firestore {
     }
 
     match /publishedThemes/{themeId} {
-      allow get: if isValidId(themeId) && resource != null && (
-        existing().status == 'published' ||
-        (isVerifiedUser() && existing().authorUid == request.auth.uid)
+      allow get: if isValidId(themeId) && (
+        (isVerifiedUser() && resource == null) ||
+        (resource != null && (
+          existing().status == 'published' ||
+          (isVerifiedUser() && existing().authorUid == request.auth.uid)
+        ))
       );
       allow list: if existing().status == 'published';
       allow create: if isVerifiedUser()
@@ -778,10 +781,13 @@ service cloud.firestore {
     }
 
     match /publishedExtensions/{extensionDocId} {
-      allow get: if isValidId(extensionDocId) && resource != null && (
-        existing().status == 'published' ||
-        (isVerifiedUser() && existing().authorUid == request.auth.uid) ||
-        isAdmin()
+      allow get: if isValidId(extensionDocId) && (
+        (isVerifiedUser() && resource == null) ||
+        (resource != null && (
+          existing().status == 'published' ||
+          (isVerifiedUser() && existing().authorUid == request.auth.uid) ||
+          isAdmin()
+        ))
       );
       allow list: if existing().status == 'published' || (isVerifiedUser() && existing().authorUid == request.auth.uid) || isAdmin();
       allow create: if isVerifiedUser()
@@ -923,10 +929,13 @@ service cloud.firestore {
     }
 
     match /marketplaceReviews/{reviewId} {
-      allow get: if isValidId(reviewId) && resource != null && (
-        existing().status == 'visible' ||
-        (isVerifiedUser() && existing().authorUid == request.auth.uid) ||
-        isAdmin()
+      allow get: if isValidId(reviewId) && (
+        (isVerifiedUser() && resource == null) ||
+        (resource != null && (
+          existing().status == 'visible' ||
+          (isVerifiedUser() && existing().authorUid == request.auth.uid) ||
+          isAdmin()
+        ))
       );
       allow list: if existing().status == 'visible' || (isVerifiedUser() && existing().authorUid == request.auth.uid) || isAdmin();
       allow create: if isVerifiedUser()
@@ -1009,6 +1018,25 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    function isValidPublicAdminBadge(data, userId) {
+      return data.keys().hasAll(['uid', 'verified', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'verified', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.verified is bool
+        && data.updatedAt is timestamp;
+    }
+
+    match /publicAdminBadges/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if resource.data.verified == true;
+      allow create, update: if isAdmin()
+        && isValidId(userId)
+        && isValidPublicAdminBadge(incoming(), userId)
+        && incoming().verified == true
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
     }
   }
 }
