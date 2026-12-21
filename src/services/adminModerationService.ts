@@ -1,3 +1,4 @@
+import { User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -17,6 +18,27 @@ import {
   deletePublishedExtension,
   setPublishedExtensionStatus,
 } from './extensionStoreService';
+
+export const BOOTSTRAPPED_ADMIN_EMAIL = 'nkbwindow@outlook.jp';
+
+export async function checkClientAdminAccess(user: User | null | undefined): Promise<boolean> {
+  if (!user || !user.emailVerified) return false;
+  const email = (user.email || '').trim().toLowerCase();
+  if (email === BOOTSTRAPPED_ADMIN_EMAIL) return true;
+  try {
+    const tokenResult = await user.getIdTokenResult();
+    if (tokenResult?.claims?.yuzuAdmin === true) return true;
+  } catch {
+    // continue to Firestore check
+  }
+  if (!VALID_ID_RE.test(user.uid)) return false;
+  try {
+    const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+    return adminSnap.exists();
+  } catch {
+    return false;
+  }
+}
 
 export type ModerationContentKind = 'widget' | 'plugin' | 'theme' | 'legacy-theme';
 

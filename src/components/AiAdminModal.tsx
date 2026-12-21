@@ -29,6 +29,7 @@ import {
   AccountDeleteOptions,
   AdminAccountRecord,
   AdminContentItem,
+  checkClientAdminAccess,
   deleteAccountDataAdmin,
   deleteContentAdmin,
   listAllAccountsAdmin,
@@ -153,36 +154,41 @@ export function AiAdminModal({ open, onClose, onNotice, onUpdated }: AiAdminModa
     setDeniedMsg('');
     setFirestoreHintMsg('');
     try {
-      const token = await user.getIdToken();
-      const meRes = await fetch('/api/ai/me', {
-        headers: { Authorization: `Bearer ${token}` },
-      }).catch(() => null);
-      if (meRes?.ok) {
-        const meData = (await meRes.json().catch(() => null)) as {
-          isAdmin?: boolean;
-          claimsUpdated?: boolean;
-        } | null;
-        if (meData?.claimsUpdated) {
-          await user.getIdToken(true).catch(() => undefined);
+      const clientAdmin = await checkClientAdminAccess(user).catch(() => false);
+      let serverAdmin = false;
+
+      try {
+        const token = await user.getIdToken();
+        const meRes = await fetch('/api/ai/me', {
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => null);
+        if (meRes?.ok) {
+          const meData = (await meRes.json().catch(() => null)) as {
+            isAdmin?: boolean;
+            claimsUpdated?: boolean;
+          } | null;
+          if (meData?.claimsUpdated) {
+            await user.getIdToken(true).catch(() => undefined);
+          }
+          serverAdmin = Boolean(meData?.isAdmin);
         }
-        if (meData && !meData.isAdmin) {
-          setDeniedMsg('この管理画面は管理者アカウント専用です。');
-          return;
-        }
+      } catch {
+        // server check optional when Firestore admin rules authorize the user
       }
 
-      const srv = await fetchServerAiOverview();
-      if (!srv) {
-        setDeniedMsg('管理者権限を確認できませんでした。');
+      if (!clientAdmin && !serverAdmin) {
+        setDeniedMsg('この管理画面は管理者アカウント専用です。');
         return;
       }
+
+      const srv = await fetchServerAiOverview().catch(() => null);
       setOverview(srv);
 
       try {
         const [cfg, usersList, reqList, itemsList] = await Promise.all([
           fetchAiAccessConfig({
-            flashliteDailyLimit: srv.limits.flashliteDailyLimit,
-            gemmaDailyLimit: srv.limits.gemmaDailyLimit,
+            flashliteDailyLimit: srv?.limits.flashliteDailyLimit ?? 100,
+            gemmaDailyLimit: srv?.limits.gemmaDailyLimit ?? 500,
           }),
           listAiAllowedUsers(),
           listAiAccessRequests(),
@@ -203,7 +209,7 @@ export function AiAdminModal({ open, onClose, onNotice, onUpdated }: AiAdminModa
         const fsMsg = formatErr(fsErr, 'Firestore 管理データの読み込みに失敗しました。');
         if (/permission|insufficient/i.test(fsMsg)) {
           setFirestoreHintMsg(
-            `サーバー統計は取得できましたが、Firestore の管理権限を確認できませんでした。Firebase Console の /admins/${user.uid} にドキュメントを追加するか、ページを再読み込みしてください。`
+            `Firestore の管理権限を確認できませんでした。管理者メールでサインインし、ページを再読み込みしてください（UID: ${user.uid}）。`
           );
         } else {
           setErrorMsg(fsMsg);

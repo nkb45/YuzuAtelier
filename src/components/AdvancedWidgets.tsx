@@ -25,6 +25,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { AI_MODEL_OPTIONS, VALID_WIDGET_TYPE_IDS, WIDGET_CATALOG } from '../data/catalog';
 import { buildWorkspaceFromSavedLayout } from '../data/layouts';
+import { checkClientAdminAccess } from '../services/adminModerationService';
 import {
   AiAccessRequestDoc,
   fetchMyAiAccessRequest,
@@ -186,6 +187,10 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
       setMyRequest(null);
       return;
     }
+    const clientAdmin = await checkClientAdminAccess(user).catch(() => false);
+    if (clientAdmin) {
+      setIsAiAdmin(true);
+    }
     try {
       const idToken = await user.getIdToken();
       const res = await fetch(forceRefresh ? '/api/ai/quota?refresh=1' : '/api/ai/quota', {
@@ -201,7 +206,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
       } | null;
       if (res.status === 403 && data?.errorType === 'ai_not_allowlisted') {
         setQuota(null);
-        setIsAiAdmin(false);
+        setIsAiAdmin(clientAdmin);
         setAccessState(data.reason === 'allowlist_empty' ? 'allowlist_empty' : 'not_in_allowlist');
         setAccessMessage(
           typeof data.message === 'string'
@@ -216,7 +221,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
       if (!res.ok) return;
       setAccessState('allowed');
       setAccessMessage('');
-      setIsAiAdmin(Boolean(data?.isAdmin));
+      setIsAiAdmin(clientAdmin || Boolean(data?.isAdmin));
       setAiEnabled(data?.aiEnabled !== false);
       if (data?.quota) {
         setQuota(data.quota);

@@ -647,6 +647,31 @@ async function verifyFirebaseIdToken(token: string, checkRevoked = true): Promis
     const code =
       err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
     const msg = err instanceof Error ? err.message : '';
+    if (checkRevoked && (code === 'auth/insufficient-permission' || /PERMISSION_DENIED/i.test(msg))) {
+      try {
+        const decoded = await firebaseAdminAuth.verifyIdToken(token, false);
+        return { ok: true, decoded };
+      } catch (fallbackErr: unknown) {
+        const fCode =
+          fallbackErr && typeof fallbackErr === 'object' && 'code' in fallbackErr
+            ? String((fallbackErr as { code?: unknown }).code || '')
+            : '';
+        if (fCode === 'auth/id-token-revoked') {
+          return {
+            ok: false,
+            status: 401,
+            errorType: 'token_revoked',
+            message: 'Your sign-in session has been revoked. Please sign in again.',
+          };
+        }
+        return {
+          ok: false,
+          status: 401,
+          errorType: 'invalid_auth_token',
+          message: 'Your sign-in session expired or is invalid. Please sign in again.',
+        };
+      }
+    }
     if (code === 'auth/id-token-revoked') {
       return {
         ok: false,

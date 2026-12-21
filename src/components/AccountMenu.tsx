@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ChevronDown, ChevronRight, Cloud, CloudOff, Download, Globe, LogIn, LogOut, Package, RefreshCw, ShieldCheck, Users, WifiOff } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { checkClientAdminAccess } from '../services/adminModerationService';
 import { fetchPublicProfileByUid } from '../services/publicProfileService';
 import { ensurePublicAdminBadge } from '../services/marketplaceService';
 import type { PublicProfile } from '../types';
@@ -68,6 +69,12 @@ export function AccountMenu({
     }
     let cancelled = false;
     const checkAdminStatus = async () => {
+      const clientAdmin = await checkClientAdminAccess(user).catch(() => false);
+      if (cancelled) return;
+      if (clientAdmin) {
+        setIsAiAdmin(true);
+        void ensurePublicAdminBadge(user);
+      }
       try {
         const token = await user.getIdToken();
         const res = await fetch('/api/ai/me', {
@@ -75,7 +82,7 @@ export function AccountMenu({
         });
         if (!res.ok) {
           if (!cancelled) {
-            setIsAiAdmin(false);
+            setIsAiAdmin(clientAdmin);
             setIsAiAdminEmail(false);
           }
           return;
@@ -90,7 +97,7 @@ export function AccountMenu({
         }
         if (!cancelled) {
           const nextIsAiAdminEmail = Boolean(data?.isAiAdminEmail);
-          const nextIsAdmin = Boolean(data?.isAdmin);
+          const nextIsAdmin = clientAdmin || Boolean(data?.isAdmin);
           setIsAiAdmin(nextIsAdmin);
           setIsAiAdminEmail(nextIsAiAdminEmail);
           if (nextIsAdmin) {
@@ -104,7 +111,7 @@ export function AccountMenu({
         }
       } catch {
         if (!cancelled) {
-          setIsAiAdmin(false);
+          setIsAiAdmin(clientAdmin);
           setIsAiAdminEmail(false);
           setPackagesOpen(false);
           setOfficialPackages([]);
