@@ -12,6 +12,7 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
+import { fetchMyAccountSuspension } from '../services/adminModerationService';
 
 export type AuthModalMode = 'signin' | 'signup' | 'reset' | 'verify';
 
@@ -117,16 +118,52 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signin');
 
   useEffect(() => {
+    let active = true;
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-      if (nextUser) {
+      if (!nextUser) {
+        if (active) {
+          setUser(null);
+          setAuthReady(true);
+        }
+        return;
+      }
+      if (!nextUser.emailVerified) {
+        if (active) {
+          setUser(nextUser);
+          setAuthReady(true);
+        }
+        return;
+      }
+
+      void (async () => {
+        const suspension = await fetchMyAccountSuspension(nextUser.uid).catch(() => null);
+        if (!active) return;
+        if (suspension) {
+          const reasonSuffix = suspension.reason ? ` (${suspension.reason})` : '';
+          const msg =
+            suspension.status === 'deleted'
+              ? `This account has been removed by an administrator${reasonSuffix}.`
+              : `This account has been suspended by an administrator${reasonSuffix}.`;
+          setAuthError(msg);
+          setAuthModalMode('signin');
+          setAuthModalOpen(true);
+          setUser(null);
+          setAuthReady(true);
+          await firebaseSignOut(auth).catch(() => undefined);
+          return;
+        }
+
+        setUser(nextUser);
+        setAuthReady(true);
         void syncUserProfile(nextUser).catch((err) => {
           console.warn('User profile sync skipped/failed:', err);
         });
-      }
+      })();
     });
-    return unsubscribe;
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const openAuthModal = useCallback((mode: AuthModalMode = 'signin') => {

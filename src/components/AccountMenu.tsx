@@ -549,7 +549,7 @@ export function AccountMenu({
                 className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
               >
                 <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-                <span>AI Access Admin</span>
+                <span>Admin settings</span>
               </button>
             )}
 

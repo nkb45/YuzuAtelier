@@ -473,11 +473,11 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
             <Button
               size="xs"
               variant="secondary"
-              title="Open AI Access Admin Manager"
+              title="Open Admin settings"
               onClick={() => window.dispatchEvent(new Event('yuzu-open-ai-admin'))}
             >
               <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-              <span>Admin</span>
+              <span>Admin settings</span>
             </Button>
           )}
           <select
@@ -765,7 +765,7 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
                   onClick={() => window.dispatchEvent(new Event('yuzu-open-ai-admin'))}
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  Open AI Access Admin
+                  Open Admin settings
                 </Button>
               )}
               <Button variant="secondary" size="sm" onClick={() => void refreshQuota(true)}>

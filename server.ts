@@ -813,6 +813,15 @@ async function requireVerifiedAiUser(req: AuthenticatedAiRequest, res: Response,
     const liveConfig = await getLiveAiConfig(token, bypassCache);
 
     if (!isAdmin) {
+      const suspendedRes = await fetchFirestoreDocWithUserToken('suspendedAccounts', decoded.uid, token);
+      if (suspendedRes.ok && suspendedRes.exists) {
+        res.status(403).json({
+          errorType: 'account_suspended',
+          message: 'Your account has been suspended or removed by an administrator.',
+        });
+        return;
+      }
+
       const envCheck = evaluateAiAllowlistAccess({
         uid: decoded.uid,
         email: userEmail,
@@ -2887,8 +2896,13 @@ async function createServer() {
       return;
     }
     const segments = normalized.split('/').filter(Boolean);
+    const isViteDevDep =
+      process.env.NODE_ENV !== 'production' &&
+      normalized.startsWith('/node_modules/.vite/') &&
+      segments.every((seg) => seg === '.vite' || !seg.startsWith('.')) &&
+      !segments.includes('..');
     const hasHiddenSegment = segments.some((seg) => seg.startsWith('.') && seg !== '.well-known');
-    if (hasHiddenSegment && !normalized.startsWith('/@')) {
+    if (hasHiddenSegment && !normalized.startsWith('/@') && !isViteDevDep) {
       res.status(404).end();
       return;
     }

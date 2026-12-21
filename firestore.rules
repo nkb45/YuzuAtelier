@@ -37,6 +37,10 @@ service cloud.firestore {
       );
     }
 
+    function isNotSuspended() {
+      return !exists(/databases/$(database)/documents/suspendedAccounts/$(request.auth.uid));
+    }
+
     function isValidColorToken(val) {
       return val is string
         && val.size() >= 4
@@ -422,7 +426,8 @@ service cloud.firestore {
         && incoming().email == request.auth.token.email.lower()
         && incoming().status == 'pending'
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && isNotSuspended();
       allow update: if isValidId(userId)
         && isValidAiAccessRequest(incoming(), userId)
         && incoming().uid == existing().uid
@@ -431,27 +436,29 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
-          (isOwner(userId) && existing().status != 'approved' && incoming().status == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'note', 'status', 'updatedAt']))
+          (isOwner(userId) && isNotSuspended() && existing().status != 'approved' && incoming().status == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'note', 'status', 'updatedAt']))
         );
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && isNotSuspended();
       allow update: if isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
-      allow delete: if isValidId(userId) && isOwner(userId);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt'])
+        && isNotSuspended();
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
 
       match /sync/{docId} {
         allow get: if isValidId(userId) && docId == 'settings' && isOwner(userId);
@@ -500,43 +507,57 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isVerifiedUser()
         && isValidHandleId(handle)
-        && !exists(/databases/$(database)/documents/handles/$(handle))
         && isValidHandleClaim(incoming(), handle)
         && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/handles/$(handle))
+        && isNotSuspended()
         && (!isReservedHandle(handle) || isAdmin());
       allow update: if false;
       allow delete: if isVerifiedUser()
         && isValidHandleId(handle)
         && resource != null
-        && existing().uid == request.auth.uid;
+        && (existing().uid == request.auth.uid || isAdmin());
     }
 
     match /publicProfiles/{userId} {
       allow get: if isValidId(userId) && (
         isOwner(userId) ||
+        isAdmin() ||
         (resource != null && existing().isPublic == true)
       );
-      allow list: if existing().isPublic == true;
+      allow list: if existing().isPublic == true || isAdmin();
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidPublicProfile(incoming(), userId)
         && incoming().uid == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
+        && isNotSuspended()
         && getAfter(/databases/$(database)/documents/handles/$(incoming().handle)).data.uid == request.auth.uid;
-      allow update: if isValidId(userId)
-        && isOwner(userId)
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
         && isValidPublicProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'handle', 'displayName', 'bio', 'photoURL', 'bannerColor',
-          'favoriteStandard', 'atcoderHandle', 'codeforcesHandle', 'githubHandle',
-          'websiteUrl', 'isPublic', 'updatedAt'
-        ])
-        && getAfter(/databases/$(database)/documents/handles/$(incoming().handle)).data.uid == request.auth.uid;
-      allow delete: if isValidId(userId) && isOwner(userId);
+        && (
+          (
+            isOwner(userId)
+            && isNotSuspended()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'handle', 'displayName', 'bio', 'photoURL', 'bannerColor',
+              'favoriteStandard', 'atcoderHandle', 'codeforcesHandle', 'githubHandle',
+              'websiteUrl', 'isPublic', 'updatedAt'
+            ])
+            && getAfter(/databases/$(database)/documents/handles/$(incoming().handle)).data.uid == request.auth.uid
+          )
+          ||
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isPublic', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
     match /publishedThemes/{themeId} {
@@ -544,10 +565,11 @@ service cloud.firestore {
         (isVerifiedUser() && resource == null) ||
         (resource != null && (
           existing().status == 'published' ||
-          (isVerifiedUser() && existing().authorUid == request.auth.uid)
+          (isVerifiedUser() && existing().authorUid == request.auth.uid) ||
+          isAdmin()
         ))
       );
-      allow list: if existing().status == 'published';
+      allow list: if existing().status == 'published' || isAdmin();
       allow create: if isVerifiedUser()
         && isValidId(themeId)
         && isValidPublishedTheme(incoming(), themeId)
@@ -555,7 +577,8 @@ service cloud.firestore {
         && incoming().authorUid == request.auth.uid
         && incoming().likeCount == 0
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && isNotSuspended();
       allow update: if isVerifiedUser()
         && isValidId(themeId)
         && isValidPublishedTheme(incoming(), themeId)
@@ -565,12 +588,20 @@ service cloud.firestore {
         && (
           (
             existing().authorUid == request.auth.uid
+            && isNotSuspended()
             && incoming().likeCount == existing().likeCount
             && incoming().updatedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'description', 'author', 'authorPhotoUrl',
               'tone', 'version', 'tags', 'colors', 'status', 'updatedAt'
             ])
+          )
+          ||
+          (
+            isAdmin()
+            && incoming().likeCount == existing().likeCount
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           )
           ||
           (
@@ -597,7 +628,7 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidId(themeId)
         && resource != null
-        && existing().authorUid == request.auth.uid;
+        && (existing().authorUid == request.auth.uid || isAdmin());
 
       match /likes/{userId} {
         allow get: if isValidId(themeId) && isValidId(userId) && isOwner(userId);
@@ -799,7 +830,8 @@ service cloud.firestore {
         && incoming().installCount == 0
         && incoming().featured == false
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && isNotSuspended();
       allow update: if isVerifiedUser()
         && isValidId(extensionDocId)
         && isValidPublishedExtension(incoming(), extensionDocId)
@@ -811,6 +843,7 @@ service cloud.firestore {
         && (
           (
             existing().authorUid == request.auth.uid
+            && isNotSuspended()
             && incoming().likeCount == existing().likeCount
             && incoming().installCount == existing().installCount
             && incoming().featured == existing().featured
@@ -945,7 +978,8 @@ service cloud.firestore {
         && incoming().authorUid == request.auth.uid
         && incoming().status == 'visible'
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && isNotSuspended();
       allow update: if isVerifiedUser()
         && isValidId(reviewId)
         && isValidMarketplaceReview(incoming(), reviewId)
@@ -958,6 +992,7 @@ service cloud.firestore {
         && (
           (
             existing().authorUid == request.auth.uid
+            && isNotSuspended()
             && incoming().status == existing().status
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'authorName', 'authorHandle', 'authorPhotoUrl', 'rating',
@@ -1007,7 +1042,8 @@ service cloud.firestore {
         && incoming().reporterUid == request.auth.uid
         && incoming().status == 'open'
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && isNotSuspended();
       allow update: if isAdmin()
         && isValidId(reportId)
         && isValidMarketplaceReport(incoming(), reportId)
@@ -1038,6 +1074,45 @@ service cloud.firestore {
         && incoming().verified == true
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    function isValidSuspendedAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'status', 'reason', 'suspendedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'status', 'reason', 'suspendedByUid', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.status in ['suspended', 'deleted']
+        && data.reason is string
+        && data.reason.size() <= 300
+        && data.suspendedByUid is string
+        && isValidId(data.suspendedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /suspendedAccounts/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidSuspendedAccount(incoming(), userId)
+        && incoming().suspendedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && userId != request.auth.uid
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidSuspendedAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().suspendedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reason', 'suspendedByUid', 'updatedAt'])
+        && userId != request.auth.uid
+        && isAdmin();
+      allow delete: if isValidId(userId) && isAdmin();
     }
   }
 }

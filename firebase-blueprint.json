@@ -606,6 +606,20 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "verified", "updatedAt"]
+    },
+    "SuspendedAccount": {
+      "title": "SuspendedAccount",
+      "description": "Admin-managed account suspension or deletion marker keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["suspended", "deleted"] },
+        "reason": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "suspendedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "status", "reason", "suspendedByUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -680,6 +694,10 @@
     "/publicAdminBadges/{userId}": {
       "schema": { "$ref": "#/entities/PublicAdminBadge" },
       "description": "Publicly readable verified admin badge markers containing no PII, writable exclusively by verified admins."
+    },
+    "/suspendedAccounts/{userId}": {
+      "schema": { "$ref": "#/entities/SuspendedAccount" },
+      "description": "Admin-managed suspension/deletion status markers preventing blocked accounts from writing or using the app."
     }
   }
 }
