@@ -175,7 +175,7 @@ export function IdeTopBar({
       <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
         <div className="inline-flex items-center shrink-0">
           <img
-            src="/assets/aistudio/yuzucode-logo__1__20246843.png"
+            src="/assets/aistudio/_____7d57f78d.png"
             alt="YuzuCode"
             className="h-5 sm:h-7 w-auto object-contain block dark:hidden"
           />

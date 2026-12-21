@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/assets/aistudio/yuzucode-logo__1__20246843.png" alt="YuzuCode" width="220" />
+  <img src="public/assets/aistudio/_____7d57f78d.png" alt="YuzuCode" width="220" />
 </p>
 
 # YuzuCode

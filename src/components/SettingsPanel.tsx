@@ -1977,7 +1977,7 @@ export function SettingsPanel({
                   <div className="flex items-center gap-3">
                     <div className="inline-flex items-center">
                       <img
-                        src="/assets/aistudio/yuzucode-logo__1__20246843.png"
+                        src="/assets/aistudio/_____7d57f78d.png"
                         alt="YuzuCode"
                         className="h-7 w-auto object-contain block dark:hidden"
                       />
