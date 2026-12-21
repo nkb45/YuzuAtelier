@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Download,
+  Edit3,
   Eye,
   FileArchive,
   Flag,
@@ -101,9 +102,11 @@ interface MarketplaceDetailViewProps {
   onPreviewTheme: (theme: ThemeDefinition) => void;
   onPublishCustomTheme?: (theme: ThemeDefinition) => void;
   onPublishInstalledExtension?: (item: MarketplaceItem) => void;
+  onEditPublishedExtension?: (item: MarketplaceItem) => void;
   onDeleteCustomTheme?: (themeId: string) => void;
   onDeleteCustomWidgetDef?: (defId: string) => void;
   onAdminToggleFeatured: (publishedDocId: string, nextFeatured: boolean) => void;
+  onAdminDeletePublishedExtension?: (publishedDocId: string, displayName: string) => void;
   onOpenReportModal: (target: {
     targetKind: MarketplaceItem['targetKind'] | 'review';
     targetId: string;
@@ -148,9 +151,11 @@ export function MarketplaceDetailView({
   onPreviewTheme,
   onPublishCustomTheme,
   onPublishInstalledExtension,
+  onEditPublishedExtension,
   onDeleteCustomTheme,
   onDeleteCustomWidgetDef,
   onAdminToggleFeatured,
+  onAdminDeletePublishedExtension,
   onOpenReportModal,
   onOpenCreatorProfile,
   onReviewsChanged,
@@ -170,6 +175,7 @@ export function MarketplaceDetailView({
   const displayLightboxImage = lightboxImage ?? lastLightboxImageRef.current;
   const [customPreviewMode, setCustomPreviewMode] = useState<'replica' | 'sandbox'>('replica');
   const [hasLiked, setHasLiked] = useState(false);
+  const [confirmAdminDelete, setConfirmAdminDelete] = useState(false);
 
   const isLikeable = Boolean(
     item.publishedExtension || (item.themeDef?.origin === 'community' && item.themeDef.authorUid)
@@ -430,23 +436,81 @@ export function MarketplaceDetailView({
         </button>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {item.publishedExtension &&
+            currentUser &&
+            item.publishedExtension.authorUid === currentUser.uid &&
+            onEditPublishedExtension && (
+              <button
+                type="button"
+                onClick={() => onEditPublishedExtension(item)}
+                className="px-2.5 py-1 text-xs border inline-flex items-center gap-1 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--yuzu-surface)',
+                  borderColor: 'var(--yuzu-hairline)',
+                  color: 'var(--yuzu-text)',
+                  borderRadius: 'var(--yuzu-control-radius)',
+                }}
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit Listing</span>
+              </button>
+            )}
           {isAdmin && item.publishedExtension && (
-            <button
-              type="button"
-              onClick={() =>
-                onAdminToggleFeatured(item.publishedExtension!.id, !item.publishedExtension!.featured)
-              }
-              className="px-2.5 py-1 text-xs border inline-flex items-center gap-1 cursor-pointer"
-              style={{
-                backgroundColor: item.featured ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
-                borderColor: item.featured ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
-                color: item.featured ? 'var(--yuzu-accent)' : 'var(--yuzu-text)',
-                borderRadius: 'var(--yuzu-control-radius)',
-              }}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{item.featured ? 'Unfeature (Admin)' : 'Feature (Admin)'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  onAdminToggleFeatured(item.publishedExtension!.id, !item.publishedExtension!.featured)
+                }
+                title="Highlight this item in Discover Hero and recommendation rankings (Admin only)"
+                className="px-2.5 py-1 text-xs border inline-flex items-center gap-1 cursor-pointer"
+                style={{
+                  backgroundColor: item.featured ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
+                  borderColor: item.featured ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                  color: item.featured ? 'var(--yuzu-accent)' : 'var(--yuzu-text)',
+                  borderRadius: 'var(--yuzu-control-radius)',
+                }}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{item.featured ? 'Unfeature (Admin)' : 'Feature (Admin)'}</span>
+              </button>
+              {onAdminDeletePublishedExtension && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!confirmAdminDelete) {
+                      setConfirmAdminDelete(true);
+                      return;
+                    }
+                    setConfirmAdminDelete(false);
+                    onAdminDeletePublishedExtension(
+                      item.publishedExtension!.id,
+                      item.publishedExtension!.displayName
+                    );
+                  }}
+                  className="px-2.5 py-1 text-xs border inline-flex items-center gap-1 cursor-pointer"
+                  style={{
+                    backgroundColor: confirmAdminDelete ? 'var(--yuzu-red)' : 'var(--yuzu-surface)',
+                    borderColor: 'var(--yuzu-red)',
+                    color: confirmAdminDelete ? '#ffffff' : 'var(--yuzu-red)',
+                    borderRadius: 'var(--yuzu-control-radius)',
+                  }}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{confirmAdminDelete ? 'Confirm Delete' : 'Delete (Admin)'}</span>
+                </button>
+              )}
+              {confirmAdminDelete && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmAdminDelete(false)}
+                  className="px-1.5 py-1 text-[11px] underline cursor-pointer"
+                  style={{ color: 'var(--yuzu-text-muted)' }}
+                >
+                  Cancel
+                </button>
+              )}
+            </>
           )}
           <button
             type="button"

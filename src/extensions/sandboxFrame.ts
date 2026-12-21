@@ -32,6 +32,14 @@ export interface SandboxThemeSnapshot {
   fontMono?: string;
 }
 
+export function buildSandboxHostUrl(instanceToken: string, allowNetwork: boolean): string {
+  const params = new URLSearchParams({
+    tok: instanceToken,
+    net: allowNetwork ? '1' : '0',
+  });
+  return `/api/sandbox-frame?${params.toString()}`;
+}
+
 export function buildWidgetSandboxSrcdoc(params: {
   extensionId: string;
   instanceToken: string;
@@ -1399,24 +1407,77 @@ body { padding: 10px; }
     }
   });
 
+  window.addEventListener('error', function(ev) {
+    var msg = (ev && ev.message) ? ev.message : 'Script error inside sandbox';
+    if (ev && ev.error && ev.error.message) msg = ev.error.message;
+    reportError({ message: msg });
+  });
+  window.addEventListener('unhandledrejection', function(ev) {
+    var reason = ev && ev.reason;
+    reportError(reason || { message: 'Unhandled promise rejection in sandbox' });
+  });
+
+  function emitReady(settled) {
+    var root = document.getElementById('yuzu-ext-root');
+    var nodeCount = Array.isArray(BOOT.nodes) ? BOOT.nodes.length : 0;
+    var hasDomContent = Boolean(root && (root.textContent.trim().length > 0 || root.querySelector('input,textarea,select,button,img,video,canvas,svg,table,iframe,hr,[role],.yuzu-card,.yuzu-divider')));
+    window.parent.postMessage({
+      __yuzuExt: true,
+      type: 'ready',
+      instanceToken: BOOT.instanceToken,
+      extensionId: BOOT.extensionId,
+      nodeCount: nodeCount,
+      hasDomContent: hasDomContent,
+      settled: Boolean(settled)
+    }, '*');
+  }
+
+  window.__yuzuExtRuntime = {
+    reportError: reportError,
+    registerCustomHandler: function(name, fn) { customHandlers.set(name, fn); },
+    fireBehaviorKind: fireBehaviorKind,
+    getMountHandler: function() { return mountHandler; },
+    emitReady: emitReady
+  };
+
   window.addEventListener('resize', render);
   render();
   emitTelemetry();
-
-  try {
-    ${esc(userScript)}
-    if (typeof analyzeActiveEditor === 'function') {
-      customHandlers.set('analyzeActiveEditor', analyzeActiveEditor);
-    }
-    fireBehaviorKind('event.onLoad', null, {});
-    if (typeof mountHandler === 'function') {
-      Promise.resolve().then(mountHandler).catch(reportError);
-    }
-  } catch (err) {
-    reportError(err);
-  }
+  emitReady(false);
 })();
 </script>
+${
+  userScript.trim().length > 0
+    ? `<script>
+(function() {
+  var rt = window.__yuzuExtRuntime;
+  try {
+    ${esc(userScript)}
+    if (typeof analyzeActiveEditor === 'function' && rt) {
+      rt.registerCustomHandler('analyzeActiveEditor', analyzeActiveEditor);
+    }
+    if (rt) {
+      rt.fireBehaviorKind('event.onLoad', null, {});
+      var mh = rt.getMountHandler();
+      if (typeof mh === 'function') {
+        Promise.resolve()
+          .then(mh)
+          .catch(function(err) { rt.reportError(err); })
+          .finally(function() { rt.emitReady(true); });
+      } else {
+        rt.emitReady(true);
+      }
+    }
+  } catch (err) {
+    if (rt) {
+      rt.reportError(err);
+      rt.emitReady(true);
+    }
+  }
+})();
+</script>`
+    : `<script>if (window.__yuzuExtRuntime) window.__yuzuExtRuntime.emitReady(true);</script>`
+}
 </body>
 </html>`;
 }

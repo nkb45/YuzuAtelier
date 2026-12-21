@@ -507,6 +507,136 @@ export async function publishExtensionProjectToStore(
   }
 }
 
+export function formatPublishedExtensionError(err: unknown, fallback = '操作に失敗しました。'): string {
+  const raw = err instanceof Error ? err.message : fallback;
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: string; path?: string | null };
+      if (parsed.error && /permission|insufficient/i.test(parsed.error)) {
+        const loc = parsed.path ? ` (${parsed.path})` : '';
+        return `権限不足のため操作できませんでした${loc}。メール認証が完了しているか確認し、一度再ログインしてお試しください。`;
+      }
+      if (parsed.error) {
+        return parsed.path ? `${parsed.error} (${parsed.path})` : parsed.error;
+      }
+    } catch {
+      // keep raw
+    }
+  }
+  return raw || fallback;
+}
+
+export interface UpdatePublishedExtensionMetadataInput {
+  displayName: string;
+  description: string;
+  longDescription?: string;
+  icon: string;
+  iconUrl?: string;
+  category: string;
+  tags?: string[];
+  changelog?: string;
+}
+
+export async function updatePublishedExtensionMetadata(
+  existing: HydratedPublishedExtension,
+  patch: UpdatePublishedExtensionMetadataInput
+): Promise<void> {
+  const safeId = sanitizeDocId(existing.id);
+  const path = `publishedExtensions/${safeId}`;
+
+  const rawIconUrl = (patch.iconUrl ?? '').trim();
+  const safeIconUrl = rawIconUrl ? normalizeExtensionIconUrl(rawIconUrl) : null;
+  if (rawIconUrl && !safeIconUrl) {
+    throw new Error('Icon URL must start with https:// and be 500 characters or fewer (no spaces).');
+  }
+
+  const safeDisplayName = patch.displayName.trim().slice(0, 64);
+  if (!safeDisplayName) {
+    throw new Error('表示名を入力してください。');
+  }
+  const safeDescription = patch.description.trim().slice(0, 240);
+  const safeLongDescription = (patch.longDescription ?? existing.longDescription ?? '').slice(0, 8000);
+  const safeIcon = (patch.icon.trim() || existing.icon || 'Boxes').slice(0, 40);
+  const safeCategory = (patch.category.trim() || existing.category || 'Utilities').slice(0, 48);
+  const safeTags = Array.from(
+    new Set(
+      (patch.tags ?? existing.tags ?? [])
+        .map((t) => String(t).trim().slice(0, 24))
+        .filter(Boolean)
+    )
+  ).slice(0, 8);
+  const safeChangelog = (patch.changelog ?? existing.changelog ?? '').trim().slice(0, 1000);
+
+  const nextManifest: ExtensionManifest = stripUndefinedDeep({
+    ...existing.manifest,
+    displayName: safeDisplayName,
+    description: safeDescription,
+    longDescription: safeLongDescription || undefined,
+    icon: safeIcon,
+    iconUrl: safeIconUrl || undefined,
+    category: safeCategory,
+    tags: safeTags,
+    changelog: safeChangelog || undefined,
+  });
+
+  const nextFilesMap = { ...existing.filesMap };
+  const now = Date.now();
+  nextFilesMap['manifest.json'] = {
+    path: 'manifest.json',
+    content: JSON.stringify(nextManifest, null, 2),
+    language: 'json',
+    updatedAt: now,
+  };
+  if (patch.longDescription !== undefined && nextFilesMap['README.md']) {
+    nextFilesMap['README.md'] = {
+      ...nextFilesMap['README.md'],
+      content: safeLongDescription,
+      updatedAt: now,
+    };
+  }
+
+  const priorityOrder = new Map<string, number>([
+    ['manifest.json', 0],
+    [nextManifest.entry, 1],
+    ['README.md', 2],
+    ['visual-widget.json', 3],
+    ['plugin-workflow.json', 4],
+    ['theme-tokens.json', 5],
+  ]);
+  const filesList = Object.values(nextFilesMap)
+    .sort((a, b) => {
+      const pa = priorityOrder.get(a.path) ?? 100;
+      const pb = priorityOrder.get(b.path) ?? 100;
+      if (pa !== pb) return pa - pb;
+      return a.path.localeCompare(b.path);
+    })
+    .slice(0, 40)
+    .map((f) => ({
+      path: String(f.path || 'README.md').slice(0, 120) || 'README.md',
+      content: typeof f.content === 'string' ? f.content : '',
+      language: String(f.language || 'plaintext').slice(0, 32) || 'plaintext',
+      updatedAt: Number.isFinite(f.updatedAt) ? f.updatedAt : now,
+    }));
+
+  try {
+    await updateDoc(doc(db, 'publishedExtensions', safeId), {
+      displayName: safeDisplayName,
+      description: safeDescription,
+      longDescription: safeLongDescription,
+      icon: safeIcon,
+      ...(safeIconUrl ? { iconUrl: safeIconUrl } : { iconUrl: deleteField() }),
+      category: safeCategory,
+      tags: safeTags,
+      changelog: safeChangelog,
+      manifest: nextManifest,
+      files: filesList,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function setPublishedExtensionStatus(
   publishedDocId: string,
   status: 'published' | 'unpublished'

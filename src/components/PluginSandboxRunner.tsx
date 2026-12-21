@@ -4,7 +4,7 @@ import {
   executeExtensionRpcMethod,
   ExtensionHostBridge,
 } from '../extensions/runtimeHost';
-import { buildWidgetSandboxSrcdoc, SandboxThemeSnapshot } from '../extensions/sandboxFrame';
+import { buildSandboxHostUrl, buildWidgetSandboxSrcdoc, SandboxThemeSnapshot } from '../extensions/sandboxFrame';
 import type { ExtensionPermissionId, InstalledExtensionRecord } from '../extensions/types';
 
 export interface PluginSandboxRunnerProps {
@@ -28,13 +28,23 @@ export function PluginSandboxRunner({
     Map<string, { resolve: (val: unknown) => void; reject: (err: Error) => void; timer: number }>
   >(new Map());
 
+  const htmlSentRef = useRef(false);
+
   const instanceToken = useMemo(
     () => `plugin_${extension.id}_${reloadKey}_${Math.random().toString(36).slice(2, 8)}`,
     [extension.id, reloadKey]
   );
 
-  const entryFile = extension.files[extension.manifest.entry]?.content || '';
-  const cssFile = extension.files['styles.css']?.content || '';
+  const entryFile = extension.files?.[extension.manifest.entry]?.content || '';
+  const cssFile = extension.files?.['styles.css']?.content || '';
+  const allowNetwork = useMemo(
+    () => grantedPermissions.includes('network.request'),
+    [grantedPermissions]
+  );
+  const sandboxHostUrl = useMemo(
+    () => buildSandboxHostUrl(instanceToken, allowNetwork),
+    [instanceToken, allowNetwork]
+  );
 
   const srcDoc = useMemo(
     () =>
@@ -58,6 +68,26 @@ export function PluginSandboxRunner({
     }
     return `${instanceToken}_${hash}`;
   }, [instanceToken, srcDoc]);
+
+  useEffect(() => {
+    htmlSentRef.current = false;
+  }, [frameKey]);
+
+  const sendHtmlToSandbox = () => {
+    if (htmlSentRef.current) return;
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    htmlSentRef.current = true;
+    win.postMessage(
+      {
+        __yuzuHost: true,
+        type: 'load-html',
+        instanceToken,
+        html: srcDoc,
+      },
+      '*'
+    );
+  };
 
   useEffect(() => {
     const sendCommandToSandbox = (commandId: string): Promise<unknown> =>
@@ -89,6 +119,13 @@ export function PluginSandboxRunner({
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
       const msg = event.data as Record<string, unknown> | null;
       if (!msg || msg.__yuzuExt !== true || msg.instanceToken !== instanceToken) return;
+
+      if (msg.type === 'frame-host-ready') {
+        sendHtmlToSandbox();
+        return;
+      }
+
+      if (msg.type === 'ready') return;
 
       if (msg.type === 'log') {
         const level = msg.level === 'error' || msg.level === 'warn' ? msg.level : 'info';
@@ -186,7 +223,7 @@ export function PluginSandboxRunner({
       localCommandIdsRef.current.clear();
       bridge.unregisterExtensionCommands(extension.id);
     };
-  }, [extension.id, extension.manifest.displayName, extension.manifest.name, instanceToken, frameKey, grantedPermissions, bridge]);
+  }, [extension.id, extension.manifest.displayName, extension.manifest.name, instanceToken, frameKey, srcDoc, grantedPermissions, bridge]);
 
   useEffect(() => {
     const onIdeEvent = (e: Event) => {
@@ -213,7 +250,8 @@ export function PluginSandboxRunner({
       ref={iframeRef}
       title={`${extension.manifest.displayName} plugin runtime`}
       sandbox="allow-scripts"
-      srcDoc={srcDoc}
+      src={sandboxHostUrl}
+      onLoad={sendHtmlToSandbox}
       aria-hidden="true"
       tabIndex={-1}
       className="hidden"

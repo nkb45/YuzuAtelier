@@ -65,6 +65,7 @@ import { buildExtensionZipPackage, importExtensionZipPackage } from '../../exten
 import {
   deletePublishedExtension,
   fetchPublishedExtensionVersions,
+  formatPublishedExtensionError,
   HydratedPublishedExtension,
   PublishedExtensionVersionSnapshot,
   publishExtensionProjectToStore,
@@ -74,6 +75,7 @@ import { fetchPublicProfileByUid } from '../../services/publicProfileService';
 import type { PublicProfile, ThemeDefinition } from '../../types';
 import { AccountMenu, CloudSyncState } from '../AccountMenu';
 import { ExtensionIcon, normalizeSafeIconUrl, SELECTABLE_ICONS } from '../IconResolver';
+import { EditPublishedExtensionModal } from '../marketplace/EditPublishedExtensionModal';
 import {
   DeveloperGuideTabId,
   DeveloperStudioHelpModal,
@@ -171,6 +173,8 @@ export function DeveloperHubView({
   const [changelogDraft, setChangelogDraft] = useState('');
   const [iconUrlDraft, setIconUrlDraft] = useState('');
   const [isPublishing, setIsPublishing] = useState(false);
+  const [editingPublished, setEditingPublished] = useState<HydratedPublishedExtension | null>(null);
+  const [confirmDeletePubId, setConfirmDeletePubId] = useState<string | null>(null);
   const [remoteVersions, setRemoteVersions] = useState<PublishedExtensionVersionSnapshot[]>([]);
   const [myProfile, setMyProfile] = useState<PublicProfile | null>(null);
 
@@ -1918,17 +1922,37 @@ export function DeveloperHubView({
                               </div>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingPublished(item)}
+                              className="px-2.5 py-1 border cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
+                              style={{ borderColor: 'var(--yuzu-hairline)' }}
+                            >
+                              Edit
+                            </button>
                             <button
                               type="button"
                               onClick={() =>
                                 void setPublishedExtensionStatus(
                                   item.id,
                                   item.status === 'published' ? 'unpublished' : 'published'
-                                ).then(() => {
-                                  onRefreshPublished();
-                                  onNotice('ok', 'Updated publication visibility.');
-                                })
+                                )
+                                  .then(() => {
+                                    onRefreshPublished();
+                                    onNotice(
+                                      'ok',
+                                      item.status === 'published'
+                                        ? `「${item.displayName}」の公開を取り消しました。`
+                                        : `「${item.displayName}」を再公開しました。`
+                                    );
+                                  })
+                                  .catch((err) => {
+                                    onNotice(
+                                      'err',
+                                      formatPublishedExtensionError(err, '公開状態の更新に失敗しました。')
+                                    );
+                                  })
                               }
                               className="px-2.5 py-1 border cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)]"
                               style={{ borderColor: 'var(--yuzu-hairline)' }}
@@ -1937,23 +1961,64 @@ export function DeveloperHubView({
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
-                                void deletePublishedExtension(item.id).then(() => {
-                                  onRefreshPublished();
-                                  onNotice('ok', `Removed "${item.displayName}" from Marketplace.`);
-                                })
-                              }
+                              onClick={() => {
+                                if (confirmDeletePubId !== item.id) {
+                                  setConfirmDeletePubId(item.id);
+                                  return;
+                                }
+                                void deletePublishedExtension(item.id)
+                                  .then(() => {
+                                    setConfirmDeletePubId(null);
+                                    onRefreshPublished();
+                                    onNotice('ok', `Removed "${item.displayName}" from Marketplace.`);
+                                  })
+                                  .catch((err) => {
+                                    setConfirmDeletePubId(null);
+                                    onNotice(
+                                      'err',
+                                      formatPublishedExtensionError(err, '削除に失敗しました。')
+                                    );
+                                  });
+                              }}
                               className="px-2.5 py-1 border cursor-pointer hover:bg-[var(--yuzu-red-soft)] rounded-[var(--yuzu-control-radius)]"
-                              style={{ borderColor: 'var(--yuzu-hairline)', color: 'var(--yuzu-red)' }}
+                              style={{
+                                borderColor: 'var(--yuzu-red)',
+                                backgroundColor: confirmDeletePubId === item.id ? 'var(--yuzu-red)' : undefined,
+                                color: confirmDeletePubId === item.id ? '#ffffff' : 'var(--yuzu-red)',
+                              }}
                             >
-                              Delete
+                              {confirmDeletePubId === item.id ? 'Confirm Delete' : 'Delete'}
                             </button>
+                            {confirmDeletePubId === item.id && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeletePubId(null)}
+                                className="px-2 py-1 text-[11px] underline cursor-pointer"
+                                style={{ color: 'var(--yuzu-text-muted)' }}
+                              >
+                                Cancel
+                              </button>
+                            )}
                           </div>
                         </div>
                       ))
                   )}
                 </div>
               )}
+              <EditPublishedExtensionModal
+                open={Boolean(editingPublished)}
+                extension={editingPublished}
+                onClose={() => setEditingPublished(null)}
+                onSaved={(msg) => {
+                  onRefreshPublished();
+                  onNotice('ok', msg);
+                }}
+                onDeleted={(_id, msg) => {
+                  onRefreshPublished();
+                  onNotice('ok', msg);
+                }}
+                onNotice={onNotice}
+              />
             </div>
           )}
 

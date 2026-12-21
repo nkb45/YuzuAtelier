@@ -1703,7 +1703,7 @@ async function createServer() {
     if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
-    if (process.env.NODE_ENV === 'production') {
+    if (process.env.NODE_ENV === 'production' && req.path !== '/api/sandbox-frame') {
       res.setHeader('X-Frame-Options', 'DENY');
       res.setHeader(
         'Content-Security-Policy',
@@ -1722,6 +1722,40 @@ async function createServer() {
       );
     }
     next();
+  });
+
+  app.get('/api/sandbox-frame', (req: Request, res: Response) => {
+    const allowNetwork = req.query.net === '1';
+    const sandboxCsp = allowNetwork
+      ? "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src https: data: blob:; media-src https: data: blob:; font-src data: https://fonts.gstatic.com; frame-ancestors 'self'; base-uri 'none'; object-src 'none'; form-action 'none';"
+      : "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; frame-ancestors 'self'; base-uri 'none'; object-src 'none'; form-action 'none';";
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Security-Policy', sandboxCsp);
+    res.send(`<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8" /></head>
+<body style="margin:0;padding:0;background:transparent;">
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var tok = params.get('tok') || '';
+  var loaded = false;
+  window.addEventListener('message', function (ev) {
+    if (loaded || ev.source !== window.parent) return;
+    var msg = ev.data;
+    if (!msg || msg.__yuzuHost !== true || msg.type !== 'load-html') return;
+    if (msg.instanceToken !== tok || typeof msg.html !== 'string') return;
+    loaded = true;
+    document.open();
+    document.write(msg.html);
+    document.close();
+  });
+  window.parent.postMessage({ __yuzuExt: true, type: 'frame-host-ready', instanceToken: tok }, '*');
+})();
+</script>
+</body>
+</html>`);
   });
 
   app.get('/api/health', (_req: Request, res: Response) => {

@@ -21,8 +21,7 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
     category: 'Starter',
     recommendedSize: { colSpan: 6, rowSpan: 5 },
     buildDocument: () => ({
-      version: 1,
-      schemaVersion: 2,
+      version: 3,
       mode: 'visual',
       rootLayout: 'stack',
       initialState: {},
@@ -37,8 +36,7 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
     category: 'Productivity',
     recommendedSize: { colSpan: 5, rowSpan: 4 },
     buildDocument: () => ({
-      version: 1,
-      schemaVersion: 2,
+      version: 3,
       mode: 'visual',
       rootLayout: 'stack',
       initialState: { clockTime: '12:00:00', timezoneLabel: 'Local Time' },
@@ -46,10 +44,10 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
       nodes: [
         {
           id: 'clk_card',
-          type: 'card',
+          type: 'container',
           label: 'Clock Card',
-          props: { caption: 'Live Workspace Clock' },
-          style: { padding: '14px', borderRadius: '8px' },
+          props: { text: 'Live Workspace Clock' },
+          style: { padding: '14px', borderRadius: '8px', borderWidth: '1px', borderStyle: 'solid' },
           events: {},
           children: [
             {
@@ -62,9 +60,9 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
             },
             {
               id: 'clk_display',
-              type: 'data-display',
+              type: 'statistic',
               label: 'Current Time',
-              props: { label: 'Time', value: '{{clockTime}}', stateKey: 'clockTime' },
+              props: { statLabel: 'Time', statValue: '{{clockTime}}', stateKey: 'clockTime' },
               style: { fontSize: '26px', fontWeight: '700' },
               events: {},
             },
@@ -80,8 +78,7 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
     category: 'Competitive Programming',
     recommendedSize: { colSpan: 6, rowSpan: 5 },
     buildDocument: () => ({
-      version: 1,
-      schemaVersion: 2,
+      version: 3,
       mode: 'visual',
       rootLayout: 'stack',
       initialState: { secondsLeft: 1800, displayTimer: '30:00', statusLabel: 'Ready' },
@@ -89,17 +86,17 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
       nodes: [
         {
           id: 'tmr_heading',
-          type: 'heading',
+          type: 'text',
           label: 'Timer Heading',
-          props: { text: 'Focus Timer', headingLevel: 2 },
-          style: {},
+          props: { text: 'Focus Timer' },
+          style: { fontSize: '18px', fontWeight: '700' },
           events: {},
         },
         {
           id: 'tmr_val',
-          type: 'data-display',
+          type: 'statistic',
           label: 'Remaining Time',
-          props: { label: 'Remaining', value: '{{displayTimer}}', unit: 'min' },
+          props: { statLabel: 'Remaining', statValue: '{{displayTimer}}', statDelta: 'min' },
           style: { fontSize: '24px', fontWeight: '700' },
           events: {},
         },
@@ -113,7 +110,7 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
         },
         {
           id: 'tmr_row',
-          type: 'row',
+          type: 'hstack',
           label: 'Timer Controls',
           props: {},
           style: { gap: '8px' },
@@ -124,7 +121,7 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
               type: 'button',
               label: 'Start Notice',
               props: { text: 'Start Session', tone: 'accent' },
-              style: { flex: '1' },
+              style: { flexGrow: 1 },
               events: { onClickAction: 'notify', actionParam: 'Timer session started!' },
             },
             {
@@ -143,12 +140,11 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
   {
     id: 'notes',
     name: 'Notes Widget',
-    description: 'Simple scratchpad with auto-save action button.',
+    description: 'Simple scratchpad with quick save confirmation.',
     category: 'Productivity',
     recommendedSize: { colSpan: 6, rowSpan: 6 },
     buildDocument: () => ({
-      version: 1,
-      schemaVersion: 2,
+      version: 3,
       mode: 'visual',
       rootLayout: 'stack',
       initialState: { noteText: 'Check boundary cases (N = 0, N = 1).' },
@@ -156,10 +152,10 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
       nodes: [
         {
           id: 'nt_head',
-          type: 'heading',
+          type: 'text',
           label: 'Notes Title',
-          props: { text: 'Quick Scratchpad', headingLevel: 3 },
-          style: {},
+          props: { text: 'Quick Scratchpad' },
+          style: { fontSize: '16px', fontWeight: '700' },
           events: {},
         },
         {
@@ -176,7 +172,7 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
           label: 'Save Note',
           props: { text: 'Save Note', tone: 'accent' },
           style: {},
-          events: { onClickAction: 'save-data', storageKey: 'noteText', actionParam: 'noteText' },
+          events: { onClickAction: 'notify', actionParam: 'Scratchpad note updated.' },
         },
       ],
     }),
@@ -188,8 +184,7 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
     category: 'Starter',
     recommendedSize: { colSpan: 5, rowSpan: 5 },
     buildDocument: () => ({
-      version: 1,
-      schemaVersion: 2,
+      version: 3,
       mode: 'visual',
       rootLayout: 'stack',
       initialState: { count: 0 },
@@ -197,17 +192,17 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
       nodes: [
         {
           id: 'cnt_head',
-          type: 'heading',
+          type: 'text',
           label: 'Title',
-          props: { text: 'Accepted Counter', headingLevel: 3 },
-          style: {},
+          props: { text: 'Accepted Counter' },
+          style: { fontSize: '16px', fontWeight: '700' },
           events: {},
         },
         {
           id: 'cnt_val',
-          type: 'data-display',
+          type: 'statistic',
           label: 'Solved Count',
-          props: { label: 'Solved Today', value: '{{count}}', stateKey: 'count', unit: 'problems' },
+          props: { statLabel: 'Solved Today', statValue: '{{count}}', statDelta: 'problems', stateKey: 'count' },
           style: { fontSize: '28px', fontWeight: '700' },
           events: {},
         },
@@ -237,8 +232,7 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
     category: 'Data',
     recommendedSize: { colSpan: 8, rowSpan: 5 },
     buildDocument: () => ({
-      version: 1,
-      schemaVersion: 2,
+      version: 3,
       mode: 'visual',
       rootLayout: 'stack',
       initialState: { solved: 18, streak: 7, accuracy: 92 },
@@ -246,10 +240,10 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
       nodes: [
         {
           id: 'st_head',
-          type: 'heading',
+          type: 'text',
           label: 'Header',
-          props: { text: 'Practice Overview', headingLevel: 3 },
-          style: {},
+          props: { text: 'Practice Overview' },
+          style: { fontSize: '16px', fontWeight: '700' },
           events: {},
         },
         {
@@ -262,17 +256,17 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
           children: [
             {
               id: 'st_m1',
-              type: 'data-display',
+              type: 'statistic',
               label: 'Solved',
-              props: { label: 'Solved', value: '{{solved}}', stateKey: 'solved' },
+              props: { statLabel: 'Solved', statValue: '{{solved}}', stateKey: 'solved' },
               style: { fontSize: '22px', fontWeight: '700' },
               events: {},
             },
             {
               id: 'st_m2',
-              type: 'data-display',
+              type: 'statistic',
               label: 'Streak',
-              props: { label: 'Streak', value: '{{streak}}', unit: 'days', stateKey: 'streak' },
+              props: { statLabel: 'Streak', statValue: '{{streak}}', statDelta: 'days', stateKey: 'streak' },
               style: { fontSize: '22px', fontWeight: '700' },
               events: {},
             },
@@ -296,8 +290,7 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
     category: 'Data',
     recommendedSize: { colSpan: 8, rowSpan: 6 },
     buildDocument: () => ({
-      version: 1,
-      schemaVersion: 2,
+      version: 3,
       mode: 'visual',
       rootLayout: 'stack',
       initialState: {},
@@ -305,10 +298,10 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
       nodes: [
         {
           id: 'dt_head',
-          type: 'heading',
+          type: 'text',
           label: 'Table Title',
-          props: { text: 'Complexity Reference', headingLevel: 3 },
-          style: {},
+          props: { text: 'Complexity Reference' },
+          style: { fontSize: '16px', fontWeight: '700' },
           events: {},
         },
         {
@@ -336,8 +329,7 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
     category: 'Data',
     recommendedSize: { colSpan: 7, rowSpan: 6 },
     buildDocument: () => ({
-      version: 1,
-      schemaVersion: 2,
+      version: 3,
       mode: 'visual',
       rootLayout: 'stack',
       initialState: {},
@@ -345,10 +337,10 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
       nodes: [
         {
           id: 'ch_head',
-          type: 'heading',
+          type: 'text',
           label: 'Chart Title',
-          props: { text: 'Weekly Practice Activity', headingLevel: 3 },
-          style: {},
+          props: { text: 'Weekly Practice Activity' },
+          style: { fontSize: '16px', fontWeight: '700' },
           events: {},
         },
         {
@@ -367,7 +359,7 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
           type: 'text',
           label: 'Caption',
           props: { text: 'Number of problems solved per day' },
-          style: { fontSize: '11px', opacity: '0.75' },
+          style: { fontSize: '11px', opacity: 0.75 },
           events: {},
         },
       ],
@@ -380,8 +372,7 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
     category: 'Layout',
     recommendedSize: { colSpan: 10, rowSpan: 8 },
     buildDocument: () => ({
-      version: 1,
-      schemaVersion: 2,
+      version: 3,
       mode: 'visual',
       rootLayout: 'stack',
       initialState: { solved: 4, toggleFocus: true },
@@ -389,7 +380,7 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
       nodes: [
         {
           id: 'db_row',
-          type: 'row',
+          type: 'hstack',
           label: 'Header Row',
           props: {},
           style: { justify: 'between', align: 'center' },
@@ -397,10 +388,10 @@ export const WIDGET_TEMPLATE_PRESETS: WidgetTemplatePreset[] = [
           children: [
             {
               id: 'db_title',
-              type: 'heading',
+              type: 'text',
               label: 'Dashboard Title',
-              props: { text: 'Contest Dashboard', headingLevel: 2 },
-              style: {},
+              props: { text: 'Contest Dashboard' },
+              style: { fontSize: '18px', fontWeight: '700' },
               events: {},
             },
             {
@@ -468,7 +459,6 @@ export const PLUGIN_TEMPLATE_PRESETS: PluginTemplatePreset[] = [
       syncWorkflowWithSteps(
         {
           version: 1,
-          schemaVersion: 2,
           mode: 'visual',
           nodes: [],
           edges: [],
@@ -495,7 +485,6 @@ export const PLUGIN_TEMPLATE_PRESETS: PluginTemplatePreset[] = [
       syncWorkflowWithSteps(
         {
           version: 1,
-          schemaVersion: 2,
           mode: 'visual',
           nodes: [],
           edges: [],
@@ -561,12 +550,11 @@ export const PLUGIN_TEMPLATE_PRESETS: PluginTemplatePreset[] = [
   {
     id: 'plugin-autorun',
     name: 'Auto-Run & Report',
-    description: 'Runs your C++ code and displays the execution status.',
+    description: 'Runs your C++ code and notifies when execution completes.',
     buildWorkflow: () =>
       syncWorkflowWithSteps(
         {
           version: 1,
-          schemaVersion: 2,
           mode: 'visual',
           nodes: [],
           edges: [],
@@ -576,11 +564,11 @@ export const PLUGIN_TEMPLATE_PRESETS: PluginTemplatePreset[] = [
           {
             id: 'ar_t1',
             category: 'trigger',
-            kind: 'trigger.file-saved',
-            title: 'File Saved',
-            description: 'Starts automatically on save.',
+            kind: 'trigger.file-opened',
+            title: 'File Opened',
+            description: 'Starts when a file is opened.',
             enabled: true,
-            config: { activationEvent: 'onFileSave' },
+            config: { activationEvent: 'onFileOpen' },
           },
           {
             id: 'ar_run',
@@ -591,33 +579,24 @@ export const PLUGIN_TEMPLATE_PRESETS: PluginTemplatePreset[] = [
             config: {},
           },
           {
-            id: 'ar_status',
-            category: 'ide-api',
-            kind: 'api.get-execution-status',
-            title: 'Get Execution Status',
-            enabled: true,
-            config: {},
-          },
-          {
             id: 'ar_notify',
             category: 'output',
             kind: 'output.notification',
             title: 'Notify Status',
             enabled: true,
-            config: { kind: 'ok', message: 'Run finished: {{executionStatus}}' },
+            config: { kind: 'ok', message: 'Run finished!' },
           },
         ]
       ),
   },
   {
     id: 'plugin-snippet',
-    name: 'Quick Snippet Helper',
-    description: 'Inserts fast I/O C++ boilerplate into the active editor.',
+    name: 'Quick Notification Helper',
+    description: 'Displays a quick pre-contest reminder notification from a button.',
     buildWorkflow: () =>
       syncWorkflowWithSteps(
         {
           version: 1,
-          schemaVersion: 2,
           mode: 'visual',
           nodes: [],
           edges: [],
@@ -630,23 +609,15 @@ export const PLUGIN_TEMPLATE_PRESETS: PluginTemplatePreset[] = [
             kind: 'trigger.button-click',
             title: 'Button Clicked',
             enabled: true,
-            config: { commandId: 'snippet.fastio', title: 'Insert Fast I/O' },
-          },
-          {
-            id: 'sn_ins',
-            category: 'ide-api',
-            kind: 'api.insert-text',
-            title: 'Insert Fast I/O',
-            enabled: true,
-            config: { text: 'ios::sync_with_stdio(false);\ncin.tie(nullptr);\n' },
+            config: { commandId: 'reminder.fastio', title: 'Fast I/O Reminder' },
           },
           {
             id: 'sn_done',
             category: 'output',
             kind: 'output.notification',
-            title: 'Confirm Insert',
+            title: 'Show Reminder',
             enabled: true,
-            config: { kind: 'ok', message: 'Inserted Fast I/O snippet.' },
+            config: { kind: 'ok', message: 'Tip: Use ios::sync_with_stdio(false); cin.tie(nullptr);' },
           },
         ]
       ),

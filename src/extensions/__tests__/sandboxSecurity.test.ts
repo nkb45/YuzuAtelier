@@ -7,7 +7,7 @@ import {
   hasRunnablePluginCode,
 } from '../pluginRunnerUtils.ts';
 import { executeExtensionRpcMethod, ExtensionHostBridge } from '../runtimeHost.ts';
-import { buildWidgetSandboxSrcdoc, SandboxThemeSnapshot } from '../sandboxFrame.ts';
+import { buildSandboxHostUrl, buildWidgetSandboxSrcdoc, SandboxThemeSnapshot } from '../sandboxFrame.ts';
 import { ExtensionManifest, ExtensionPermissionId, YUZU_ATELIER_VERSION, YUZU_SDK_VERSION } from '../types.ts';
 import { validateExtensionProject } from '../validator.ts';
 
@@ -266,3 +266,28 @@ yuzu.command.register('hello.world', 'Hello World', () => {});
   const officialPlugin = OFFICIAL_EXTENSION_PACKAGES.find((e) => e.kind === 'plugin' && hasRunnablePluginCode(e));
   assert.ok(officialPlugin, 'Expected at least one official plugin with runnable script');
 });
+
+test('buildWidgetSandboxSrcdoc isolates user script syntax errors from host runtime and buildSandboxHostUrl encodes params', () => {
+  const urlNoNet = buildSandboxHostUrl('tok_a&b=1', false);
+  assert.equal(urlNoNet, '/api/sandbox-frame?tok=tok_a%26b%3D1&net=0');
+  const urlNet = buildSandboxHostUrl('tok_net', true);
+  assert.equal(urlNet, '/api/sandbox-frame?tok=tok_net&net=1');
+
+  const manifest = makeManifest([]);
+  const srcdoc = buildWidgetSandboxSrcdoc({
+    extensionId: manifest.id,
+    instanceToken: 'tok_broken',
+    manifest,
+    grantedPermissions: [],
+    entryJs: 'export default function Broken() { {{{',
+    theme: TEST_THEME,
+  });
+
+  const scripts = [...srcdoc.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)];
+  assert.equal(scripts.length, 2, 'Expected separate runtime and user script tags');
+  assert.doesNotThrow(() => new Function(scripts[0][1]), 'Host runtime script must remain valid JS');
+  assert.throws(() => new Function(scripts[1][1]), 'Invalid user script should fail only in the isolated script tag');
+  assert.ok(scripts[0][1].includes("window.addEventListener('error'"), 'Runtime must listen for script errors');
+  assert.ok(scripts[0][1].includes("type: 'ready'"), 'Runtime must emit ready telemetry');
+});
+

@@ -40,7 +40,9 @@ import type {
 import { validateExtensionProject } from '../../extensions/validator';
 import { buildExtensionZipPackage, importExtensionZipPackage } from '../../extensions/zipPackage';
 import {
+  deletePublishedExtension,
   fetchPublishedExtensionVersions,
+  formatPublishedExtensionError,
   HydratedPublishedExtension,
   publishExtensionProjectToStore,
   PublishedExtensionVersionSnapshot,
@@ -68,6 +70,7 @@ import {
 } from '../../types';
 import { AccountMenu, CloudSyncState } from '../AccountMenu';
 import type { DeveloperHubSection } from '../devhub/DeveloperHubView';
+import { EditPublishedExtensionModal } from './EditPublishedExtensionModal';
 import { MarketplaceBrowseView } from './MarketplaceBrowseView';
 import { MarketplaceDetailView } from './MarketplaceDetailView';
 import { MarketplaceDiscoverView } from './MarketplaceDiscoverView';
@@ -267,6 +270,7 @@ export function ExtensionMarketplaceView({
   } | null>(null);
   const [themeImportOpen, setThemeImportOpen] = useState(false);
   const [quickCustomWidgetOpen, setQuickCustomWidgetOpen] = useState(false);
+  const [editingPublished, setEditingPublished] = useState<HydratedPublishedExtension | null>(null);
 
   const lastInstallModalItemRef = useRef<MarketplaceItem | null>(null);
   if (installModalItem) lastInstallModalItemRef.current = installModalItem;
@@ -1672,6 +1676,9 @@ export function ExtensionMarketplaceView({
                 : undefined
             }
             onPublishInstalledExtension={(it) => void handlePublishInstalledExtension(it)}
+            onEditPublishedExtension={(it) => {
+              if (it.publishedExtension) setEditingPublished(it.publishedExtension);
+            }}
             onDeleteCustomTheme={onDeleteCustomTheme}
             onDeleteCustomWidgetDef={onDeleteCustomWidgetDef}
             onAdminToggleFeatured={(pubId, nextFeatured) => {
@@ -1681,7 +1688,18 @@ export function ExtensionMarketplaceView({
                   emitNotice('ok', nextFeatured ? 'Marked as Featured.' : 'Removed Featured flag.');
                 })
                 .catch((err) =>
-                  emitNotice('err', err instanceof Error ? err.message : 'Admin update failed.')
+                  emitNotice('err', formatPublishedExtensionError(err, 'Admin update failed.'))
+                );
+            }}
+            onAdminDeletePublishedExtension={(pubId, displayName) => {
+              void deletePublishedExtension(pubId)
+                .then(() => {
+                  setSelectedItemUid(null);
+                  onRefreshAll();
+                  emitNotice('ok', `「${displayName}」をマーケットプレイスから削除しました。`);
+                })
+                .catch((err) =>
+                  emitNotice('err', formatPublishedExtensionError(err, '削除に失敗しました。'))
                 );
             }}
             onOpenReportModal={setReportTarget}
@@ -1827,6 +1845,23 @@ export function ExtensionMarketplaceView({
         onCreateCustomWidget={handleCreateQuickCustomWidget}
         onOpenWidgetStudio={() => onOpenDeveloperHub('widget-studio')}
         onClose={() => setQuickCustomWidgetOpen(false)}
+      />
+
+      {/* Edit Published Extension Modal */}
+      <EditPublishedExtensionModal
+        open={Boolean(editingPublished)}
+        extension={editingPublished}
+        onClose={() => setEditingPublished(null)}
+        onSaved={(msg) => {
+          onRefreshAll();
+          emitNotice('ok', msg);
+        }}
+        onDeleted={(_id, msg) => {
+          setSelectedItemUid(null);
+          onRefreshAll();
+          emitNotice('ok', msg);
+        }}
+        onNotice={emitNotice}
       />
     </div>
   );

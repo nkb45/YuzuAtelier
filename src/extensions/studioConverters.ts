@@ -1,18 +1,53 @@
 import type {
-  ConditionOperator,
-  ConditionRule,
   ExtensionPermissionId,
   PluginFlowEdge,
   PluginFlowNode,
   PluginFlowNodeKind,
   PluginNodeCategory,
   PluginWorkflowDocument,
-  PluginWorkflowStep,
   VisualBuilderDocument,
-  VisualClickActionType,
-  VisualDataValueType,
   VisualNode,
+  VisualNodeEvents,
 } from './types';
+
+export type ConditionOperator =
+  | 'equals'
+  | 'not-equals'
+  | 'greater-than'
+  | 'less-than'
+  | 'contains'
+  | 'is-empty'
+  | 'non-empty'
+  | 'regex';
+
+export interface ConditionRule {
+  id: string;
+  field: string;
+  operator: ConditionOperator;
+  value: string;
+}
+
+export type VisualDataValueType = 'string' | 'number' | 'boolean' | 'array' | 'object' | 'any';
+
+export type VisualClickActionType =
+  | NonNullable<VisualNodeEvents['onClickAction']>
+  | 'save-data'
+  | 'update-widget'
+  | 'switch-tab'
+  | 'open-panel'
+  | 'update-component';
+
+export interface PluginWorkflowStep {
+  id: string;
+  category: PluginNodeCategory;
+  kind: PluginFlowNodeKind;
+  title: string;
+  description?: string;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  trueBranch?: PluginWorkflowStep[];
+  falseBranch?: PluginWorkflowStep[];
+}
 
 /* ------------------------------------------------------------------ */
 /* Plugin Action, Trigger & Logic Metadata Catalog (SDK-Backed Only)   */
@@ -33,28 +68,12 @@ export interface PluginBlockDescriptor {
 export const PLUGIN_BLOCK_CATALOG: PluginBlockDescriptor[] = [
   // Triggers
   {
-    kind: 'trigger.startup',
-    category: 'trigger',
-    title: 'IDE Started',
-    description: 'Runs automatically when the workspace finishes loading.',
-    example: 'Show a daily goal reminder or initialize saved counters.',
-    defaultConfig: { activationEvent: 'onStartup' },
-  },
-  {
     kind: 'trigger.file-opened',
     category: 'trigger',
     title: 'File Opened',
     description: 'Starts when a user opens a file in the editor.',
     example: 'Read the opened file and check for missing headers.',
     defaultConfig: { activationEvent: 'onFileOpen' },
-  },
-  {
-    kind: 'trigger.file-saved',
-    category: 'trigger',
-    title: 'File Saved',
-    description: 'Runs whenever the active file is saved.',
-    example: 'Audit code for debug statements before committing.',
-    defaultConfig: { activationEvent: 'onFileSave' },
   },
   {
     kind: 'trigger.editor-changed',
@@ -71,15 +90,6 @@ export const PLUGIN_BLOCK_CATALOG: PluginBlockDescriptor[] = [
     title: 'Code Executed',
     description: 'Fires when the user triggers a compile or run.',
     example: 'Notify or record the current file before output arrives.',
-    requiredPermission: 'execution.run',
-    defaultConfig: { activationEvent: 'onExecutionComplete' },
-  },
-  {
-    kind: 'trigger.execution-completed',
-    category: 'trigger',
-    title: 'Execution Completed',
-    description: 'Runs immediately after C++ execution finishes.',
-    example: 'Display a celebratory alert when status is Accepted.',
     requiredPermission: 'execution.run',
     defaultConfig: { activationEvent: 'onExecutionComplete' },
   },
@@ -125,16 +135,6 @@ export const PLUGIN_BLOCK_CATALOG: PluginBlockDescriptor[] = [
     inputs: [{ key: 'outputVar', label: 'Save As', type: 'string', required: true, placeholder: 'code' }],
     outputs: [{ key: 'code', label: 'Editor Content', type: 'string' }],
     defaultConfig: { outputVar: 'code' },
-  },
-  {
-    kind: 'api.insert-text',
-    category: 'ide-api',
-    title: 'Insert Text',
-    description: 'Inserts text or a snippet at the cursor in the active editor.',
-    example: 'Insert a fast I/O template with one click.',
-    requiredPermission: 'editor.write',
-    inputs: [{ key: 'text', label: 'Text to Insert', type: 'string', required: true, placeholder: '// comment' }],
-    defaultConfig: { text: '' },
   },
   {
     kind: 'api.get-active-file',
@@ -192,26 +192,6 @@ export const PLUGIN_BLOCK_CATALOG: PluginBlockDescriptor[] = [
     outputs: [{ key: 'executionResult', label: 'Execution Result', type: 'object' }],
     defaultConfig: {},
   },
-  {
-    kind: 'api.get-execution-result',
-    category: 'ide-api',
-    title: 'Get Execution Result',
-    description: 'Retrieves the last compiler/runtime output object.',
-    example: 'Read stdout or error text from the previous run.',
-    requiredPermission: 'execution.run',
-    outputs: [{ key: 'executionResult', label: 'Execution Result', type: 'object' }],
-    defaultConfig: {},
-  },
-  {
-    kind: 'api.get-execution-status',
-    category: 'ide-api',
-    title: 'Get Execution Status',
-    description: 'Extracts the status label (e.g. Accepted, Error) of the last run.',
-    example: 'Branch on whether the last run was Accepted.',
-    requiredPermission: 'execution.run',
-    outputs: [{ key: 'executionStatus', label: 'Execution Status', type: 'string' }],
-    defaultConfig: {},
-  },
   // IDE API - UI
   {
     kind: 'api.show-notification',
@@ -225,30 +205,6 @@ export const PLUGIN_BLOCK_CATALOG: PluginBlockDescriptor[] = [
       { key: 'message', label: 'Message', type: 'string', required: true, placeholder: 'Done!' },
     ],
     defaultConfig: { kind: 'ok', message: 'Workflow step completed!' },
-  },
-  {
-    kind: 'api.open-panel',
-    category: 'ide-api',
-    title: 'Open Panel',
-    description: 'Notifies the workspace to focus a command or panel.',
-    example: 'Guide the user to the test runner or output panel.',
-    requiredPermission: 'notification.show',
-    inputs: [{ key: 'panelName', label: 'Panel Name', type: 'string', required: true, placeholder: 'Output' }],
-    defaultConfig: { panelName: 'Output' },
-  },
-  // IDE API - Widgets
-  {
-    kind: 'api.send-widget-event',
-    category: 'ide-api',
-    title: 'Send Widget Event',
-    description: 'Emits a typed event payload to connected widgets.',
-    example: 'Trigger a dashboard widget refresh after code runs.',
-    requiredPermission: 'widget.connect',
-    inputs: [
-      { key: 'portId', label: 'Port ID', type: 'string', required: true, placeholder: 'output' },
-      { key: 'payload', label: 'Payload Value', type: 'string', placeholder: '{{executionStatus}}' },
-    ],
-    defaultConfig: { portId: 'output', payload: '' },
   },
 
   // Logic
@@ -306,30 +262,6 @@ export const PLUGIN_BLOCK_CATALOG: PluginBlockDescriptor[] = [
   },
 
   // Data
-  {
-    kind: 'data.get-value',
-    category: 'data',
-    title: 'Get Value',
-    description: 'Reads a saved value from private extension storage.',
-    example: 'Load a user counter or saved preference.',
-    requiredPermission: 'storage.read',
-    inputs: [{ key: 'key', label: 'Storage Key', type: 'string', required: true, placeholder: 'savedValue' }],
-    outputs: [{ key: 'storedValue', label: 'Stored Value', type: 'any' }],
-    defaultConfig: { key: 'savedValue', outputVar: 'storedValue' },
-  },
-  {
-    kind: 'data.set-value',
-    category: 'data',
-    title: 'Set Value',
-    description: 'Saves a value into private extension storage.',
-    example: 'Persist the last run status across sessions.',
-    requiredPermission: 'storage.write',
-    inputs: [
-      { key: 'key', label: 'Storage Key', type: 'string', required: true, placeholder: 'savedValue' },
-      { key: 'value', label: 'Value', type: 'string', required: true, placeholder: '{{executionStatus}}' },
-    ],
-    defaultConfig: { key: 'savedValue', value: '' },
-  },
   {
     kind: 'data.string',
     category: 'data',
@@ -625,8 +557,6 @@ export function stepsToGraph(steps: PluginWorkflowStep[]): {
         category: step.category,
         kind: step.kind,
         title: step.title,
-        description: step.description,
-        enabled: step.enabled,
         x: startX,
         y,
         config: structuredClone(step.config || {}),
@@ -692,8 +622,7 @@ export function graphToSteps(nodes: PluginFlowNode[], edges: PluginFlowEdge[]): 
         category: node.category,
         kind: node.kind,
         title: node.title,
-        description: node.description,
-        enabled: node.enabled !== false,
+        enabled: true,
         config: structuredClone(node.config || {}),
       };
       const outs = outgoing.get(curId) || [];
@@ -727,8 +656,7 @@ export function graphToSteps(nodes: PluginFlowNode[], edges: PluginFlowEdge[]): 
         category: n.category,
         kind: n.kind,
         title: n.title,
-        description: n.description,
-        enabled: n.enabled !== false,
+        enabled: true,
         config: structuredClone(n.config || {}),
       });
     }
@@ -737,9 +665,6 @@ export function graphToSteps(nodes: PluginFlowNode[], edges: PluginFlowEdge[]): 
 }
 
 export function getNormalizedWorkflowSteps(workflow: PluginWorkflowDocument): PluginWorkflowStep[] {
-  if (Array.isArray(workflow.steps) && workflow.steps.length > 0) {
-    return workflow.steps;
-  }
   return graphToSteps(workflow.nodes || [], workflow.edges || []);
 }
 
@@ -750,8 +675,6 @@ export function syncWorkflowWithSteps(
   const { nodes, edges } = stepsToGraph(steps);
   return {
     ...workflow,
-    schemaVersion: 2,
-    steps,
     nodes,
     edges,
   };
@@ -837,6 +760,10 @@ export const WIDGET_ACTION_META: Record<
     label: 'Open Modal',
     description: 'Opens this widget modal dialog inside the sandbox.',
   },
+  behavior: {
+    label: 'Run Behavior Flow',
+    description: 'Executes a visual behavior graph attached to this widget.',
+  },
   'custom-handler': {
     label: 'Call Custom JS Handler',
     description: 'Advanced: runs a named JavaScript handler from Code Mode.',
@@ -854,12 +781,11 @@ export function detectRequiredPermissionsForWidget(doc: VisualBuilderDocument): 
         const req = WIDGET_ACTION_META[action]?.requiredPermission;
         if (req) perms.add(req);
       }
-      const binding = n.events?.binding;
-      if (binding?.source === 'editor-code') perms.add('editor.read');
-      if (binding?.source === 'active-file') perms.add('file.read');
-      if (binding?.source === 'execution-result') perms.add('execution.run');
-      if (binding?.source === 'theme-token') perms.add('theme.read');
-      if (binding?.source === 'connection-port') perms.add('widget.connect');
+      if (n.bindings) {
+        for (const b of Object.values(n.bindings)) {
+          if (b.sourceKind === 'dataSource') perms.add('network.request');
+        }
+      }
       if (n.children) walk(n.children);
     }
   };
@@ -870,20 +796,9 @@ export function detectRequiredPermissionsForWidget(doc: VisualBuilderDocument): 
 export function detectRequiredPermissionsForWorkflow(workflow: PluginWorkflowDocument): ExtensionPermissionId[] {
   const perms = new Set<ExtensionPermissionId>();
   for (const n of workflow.nodes || []) {
-    if (n.enabled === false) continue;
     const desc = getPluginBlockDescriptor(n.kind);
     if (desc.requiredPermission) perms.add(desc.requiredPermission);
   }
-  const walkSteps = (steps: PluginWorkflowStep[]) => {
-    for (const s of steps) {
-      if (s.enabled === false) continue;
-      const desc = getPluginBlockDescriptor(s.kind);
-      if (desc.requiredPermission) perms.add(desc.requiredPermission);
-      if (s.trueBranch) walkSteps(s.trueBranch);
-      if (s.falseBranch) walkSteps(s.falseBranch);
-    }
-  };
-  if (workflow.steps) walkSteps(workflow.steps);
   return Array.from(perms);
 }
 
@@ -897,27 +812,15 @@ export interface StudioValidationNote {
 export function validateWidgetBindingCompatibility(
   node: VisualNode
 ): StudioValidationNote | null {
-  const b = node.events?.binding;
-  if (!b || b.source === 'none') return null;
-  if (node.type === 'progress' || node.type === 'slider') {
-    if (b.expectedType && b.expectedType !== 'number' && b.expectedType !== 'any' && b.format !== 'length') {
-      return {
-        id: `bind-mismatch-${node.id}`,
-        severity: 'warning',
-        targetId: node.id,
-        message: `"${node.label}" expects a number value, but binding type is "${b.expectedType}". Choose format "Length" or switch source.`,
-      };
-    }
-  }
-  if (node.type === 'checkbox' || node.type === 'toggle') {
-    if (b.expectedType && b.expectedType !== 'boolean' && b.expectedType !== 'any') {
-      return {
-        id: `bind-bool-${node.id}`,
-        severity: 'warning',
-        targetId: node.id,
-        message: `"${node.label}" works best with a true/false value, not "${b.expectedType}".`,
-      };
-    }
+  const valueBinding = node.bindings?.value;
+  if (!valueBinding) return null;
+  if ((node.type === 'progress' || node.type === 'slider') && !valueBinding.refName.trim()) {
+    return {
+      id: `bind-missing-${node.id}`,
+      severity: 'warning',
+      targetId: node.id,
+      message: `"${node.label}" has an empty value binding reference.`,
+    };
   }
   return null;
 }
@@ -942,11 +845,6 @@ export function validatePluginStep(step: PluginWorkflowStep): StudioValidationNo
   if (step.kind === 'output.notification' || step.kind === 'api.show-notification') {
     if (!String(step.config.message || '').trim()) {
       notes.push({ id: `step-msg-${step.id}`, severity: 'warning', targetId: step.id, message: `"${step.title}" has an empty notification message.` });
-    }
-  }
-  if (step.kind === 'api.insert-text') {
-    if (!String(step.config.text || '').trim()) {
-      notes.push({ id: `step-text-${step.id}`, severity: 'warning', targetId: step.id, message: `"${step.title}" has no text to insert.` });
     }
   }
   if (step.kind === 'logic.if-else' || step.kind === 'logic.condition') {

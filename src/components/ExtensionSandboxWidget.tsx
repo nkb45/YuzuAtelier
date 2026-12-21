@@ -5,7 +5,7 @@ import {
   executeExtensionRpcMethod,
   ExtensionHostBridge,
 } from '../extensions/runtimeHost';
-import { buildWidgetSandboxSrcdoc, SandboxThemeSnapshot } from '../extensions/sandboxFrame';
+import { buildSandboxHostUrl, buildWidgetSandboxSrcdoc, SandboxThemeSnapshot } from '../extensions/sandboxFrame';
 import type { ExtensionPermissionId, InstalledExtensionRecord, WidgetBreakpointId } from '../extensions/types';
 
 export interface SandboxTelemetrySnapshot {
@@ -46,16 +46,28 @@ export function ExtensionSandboxWidget({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [frameTimedOut, setFrameTimedOut] = useState(false);
+  const [emptyPreview, setEmptyPreview] = useState(false);
   const [manualRetry, setManualRetry] = useState(0);
   const receivedFrameSignalRef = useRef(false);
+  const htmlSentRef = useRef(false);
 
   const instanceToken = useMemo(
     () => `inst_${extension.id}_${widgetInstanceId || 'preview'}_${reloadKey}_${manualRetry}_${Math.random().toString(36).slice(2, 8)}`,
     [extension.id, widgetInstanceId, reloadKey, manualRetry]
   );
 
-  const entryFile = extension.files[extension.manifest.entry]?.content || '';
-  const cssFile = extension.files['styles.css']?.content || '';
+  const entryFile = extension.files?.[extension.manifest.entry]?.content || '';
+  const cssFile = extension.files?.['styles.css']?.content || '';
+  const allowNetwork = useMemo(() => {
+    const perms = Array.isArray(grantedPermissions)
+      ? grantedPermissions
+      : extension.manifest.permissions || [];
+    return perms.includes('network.request');
+  }, [grantedPermissions, extension.manifest.permissions]);
+  const sandboxHostUrl = useMemo(
+    () => buildSandboxHostUrl(instanceToken, allowNetwork),
+    [instanceToken, allowNetwork]
+  );
 
   const resolvedTheme = useMemo<SandboxThemeSnapshot>(() => {
     const readVar = (name: string): string | undefined => {
@@ -111,7 +123,9 @@ export function ExtensionSandboxWidget({
   useEffect(() => {
     setRuntimeError(null);
     setFrameTimedOut(false);
+    setEmptyPreview(false);
     receivedFrameSignalRef.current = false;
+    htmlSentRef.current = false;
     const timer = window.setTimeout(() => {
       if (!receivedFrameSignalRef.current) {
         setFrameTimedOut(true);
@@ -120,6 +134,22 @@ export function ExtensionSandboxWidget({
     return () => window.clearTimeout(timer);
   }, [frameKey]);
 
+  const sendHtmlToSandbox = () => {
+    if (htmlSentRef.current) return;
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    htmlSentRef.current = true;
+    win.postMessage(
+      {
+        __yuzuHost: true,
+        type: 'load-html',
+        instanceToken,
+        html: srcDoc,
+      },
+      '*'
+    );
+  };
+
   useEffect(() => {
     const onMessage = async (event: MessageEvent) => {
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
@@ -127,8 +157,26 @@ export function ExtensionSandboxWidget({
       if (!msg) return;
 
       if (msg.__yuzuExt !== true || msg.instanceToken !== instanceToken) return;
+
+      if (msg.type === 'frame-host-ready') {
+        sendHtmlToSandbox();
+        return;
+      }
+
       receivedFrameSignalRef.current = true;
       setFrameTimedOut(false);
+
+      if (msg.type === 'ready') {
+        const nodeCount = typeof msg.nodeCount === 'number' ? msg.nodeCount : 0;
+        const hasDomContent = Boolean(msg.hasDomContent);
+        const settled = Boolean(msg.settled);
+        if (settled) {
+          setEmptyPreview(nodeCount === 0 && !hasDomContent);
+        } else if (hasDomContent || nodeCount > 0) {
+          setEmptyPreview(false);
+        }
+        return;
+      }
 
       if (msg.type === 'state-telemetry') {
         onStateTelemetry?.({
@@ -266,7 +314,7 @@ export function ExtensionSandboxWidget({
         bridge.unregisterCommand?.(extension.id, cmdId);
       }
     };
-  }, [extension.id, instanceToken, frameKey, widgetInstanceId, grantedPermissions, bridge, onLog, onStateTelemetry]);
+  }, [extension.id, instanceToken, frameKey, srcDoc, widgetInstanceId, grantedPermissions, bridge, onLog, onStateTelemetry]);
 
   useEffect(() => {
     const onIdeEvent = (e: Event) => {
@@ -347,13 +395,23 @@ export function ExtensionSandboxWidget({
         ref={iframeRef}
         title={`${extension.manifest.displayName} sandbox`}
         sandbox="allow-scripts"
-        srcDoc={srcDoc}
-        onLoad={() => {
-          receivedFrameSignalRef.current = true;
-          setFrameTimedOut(false);
-        }}
+        src={sandboxHostUrl}
+        onLoad={sendHtmlToSandbox}
         className="flex-1 w-full h-full border-0 bg-transparent"
       />
+      {emptyPreview && !runtimeError && !frameTimedOut && (
+        <div
+          className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center text-xs gap-1 pointer-events-none"
+          style={{ color: 'var(--yuzu-text-muted)' }}
+        >
+          <div className="font-semibold" style={{ color: 'var(--yuzu-text)' }}>
+            No visual elements to preview
+          </div>
+          <div className="text-[11px] max-w-xs">
+            This widget contains no visual layout nodes and did not render UI in the preview frame.
+          </div>
+        </div>
+      )}
     </div>
   );
 }
