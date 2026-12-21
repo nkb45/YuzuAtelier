@@ -502,7 +502,22 @@ export function DeveloperHubView({
       await reloadAll();
       onNotice('ok', `Published "${published.displayName}" v${published.version} as ${published.author}!`);
     } catch (err) {
-      onNotice('err', err instanceof Error ? err.message : 'Publishing failed.');
+      const raw = err instanceof Error ? err.message : 'Publishing failed.';
+      let msg = raw;
+      if (raw.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(raw) as { error?: string; path?: string | null };
+          if (parsed.error && /permission|insufficient/i.test(parsed.error)) {
+            const loc = parsed.path ? ` (${parsed.path})` : '';
+            msg = `権限不足のため公開できませんでした${loc}。メール認証が完了しているか確認し、一度再ログインしてお試しください。`;
+          } else if (parsed.error) {
+            msg = parsed.path ? `${parsed.error} (${parsed.path})` : parsed.error;
+          }
+        } catch {
+          // keep raw
+        }
+      }
+      onNotice('err', msg);
     } finally {
       setIsPublishing(false);
     }

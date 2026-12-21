@@ -208,7 +208,7 @@ export function ExtensionMarketplaceView({
   onOpenMyProfile,
   onNotice,
 }: ExtensionMarketplaceViewProps) {
-  const { user } = useAuth();
+  const { user, openAuthModal } = useAuth();
   const [myAuthorHandle, setMyAuthorHandle] = useState<string | undefined>(undefined);
 
   useEffect(() => {
@@ -1478,7 +1478,29 @@ export function ExtensionMarketplaceView({
             onPublishCustomTheme={
               user
                 ? (themeDef) => {
-                    void onPublishTheme(themeDef, user);
+                    if (!user.emailVerified) {
+                      openAuthModal('verify');
+                      emitNotice('warn', 'テーマを公開する前にメールアドレスの認証を完了してください。');
+                      return;
+                    }
+                    void onPublishTheme(themeDef, user).catch((err) => {
+                      const raw = err instanceof Error ? err.message : 'テーマの公開に失敗しました。';
+                      let msg = raw;
+                      if (raw.startsWith('{')) {
+                        try {
+                          const parsed = JSON.parse(raw) as { error?: string; path?: string | null };
+                          if (parsed.error && /permission|insufficient/i.test(parsed.error)) {
+                            const loc = parsed.path ? ` (${parsed.path})` : '';
+                            msg = `権限不足のため公開できませんでした${loc}。一度再ログインしてお試しください。`;
+                          } else if (parsed.error) {
+                            msg = parsed.error;
+                          }
+                        } catch {
+                          // keep raw
+                        }
+                      }
+                      emitNotice('err', msg);
+                    });
                   }
                 : undefined
             }

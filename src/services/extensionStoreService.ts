@@ -234,7 +234,32 @@ export async function publishExtensionProjectToStore(
   options?: { changelog?: string; authorName?: string; iconUrl?: string }
 ): Promise<HydratedPublishedExtension> {
   if (!user.emailVerified) {
-    throw new Error('Please verify your email address before publishing extensions.');
+    throw new Error('拡張機能・テーマを公開する前にメールアドレスの認証を完了してください。');
+  }
+  try {
+    const tokenRes = await user.getIdTokenResult(true);
+    if (tokenRes?.claims?.email_verified !== true) {
+      throw new Error('メール認証の状態がまだ反映されていません。一度ログアウトして再ログインしてください。');
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('メール認証')) {
+      throw err;
+    }
+  }
+  try {
+    const suspSnap = await getDoc(doc(db, 'suspendedAccounts', user.uid));
+    if (suspSnap.exists()) {
+      const status = (suspSnap.data() as { status?: string })?.status;
+      throw new Error(
+        status === 'deleted'
+          ? 'このアカウントは管理者により削除されているため、公開できません。'
+          : 'このアカウントは管理者により停止されているため、公開できません。'
+      );
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('管理者により')) {
+      throw err;
+    }
   }
 
   const rawIconUrlInput = options?.iconUrl !== undefined ? options.iconUrl.trim() : (project.manifest.iconUrl || '').trim();

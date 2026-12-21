@@ -412,8 +412,18 @@ export function ThemeStoreView({
     if (!(err instanceof Error) || !err.message) return fallback;
     if (err.message.startsWith('{')) {
       try {
-        const parsed = JSON.parse(err.message) as { error?: string };
-        if (parsed.error) return parsed.error;
+        const parsed = JSON.parse(err.message) as {
+          error?: string;
+          path?: string | null;
+          operationType?: string;
+        };
+        if (parsed.error) {
+          if (/permission|insufficient/i.test(parsed.error)) {
+            const loc = parsed.path ? ` (${parsed.path})` : '';
+            return `権限不足のため保存できませんでした${loc}。メール認証が完了しているか確認し、一度ログアウト・再ログインしてからお試しください。`;
+          }
+          return parsed.path ? `${parsed.error} (${parsed.path})` : parsed.error;
+        }
       } catch {
         // fall through
       }

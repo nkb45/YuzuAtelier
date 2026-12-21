@@ -101,7 +101,7 @@ function sanitizePublishedPayload(
   ).slice(0, 8);
 
   const rawPhoto = user.photoURL ? user.photoURL.trim().slice(0, 500) : '';
-  const authorPhotoUrl = /^https:\/\/.+$/i.test(rawPhoto) ? rawPhoto : '';
+  const authorPhotoUrl = /^https:\/\/[^\s]+$/.test(rawPhoto) ? rawPhoto : '';
 
   return {
     id: targetId,
@@ -179,7 +179,32 @@ export async function publishThemeToStore(
   user: User
 ): Promise<ThemeDefinition> {
   if (!user.emailVerified) {
-    throw new Error('Please verify your email address before publishing themes.');
+    throw new Error('テーマを公開する前にメールアドレスの認証を完了してください。');
+  }
+  try {
+    const tokenRes = await user.getIdTokenResult(true);
+    if (tokenRes?.claims?.email_verified !== true) {
+      throw new Error('メール認証の状態がまだ反映されていません。一度ログアウトして再ログインしてください。');
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('メール認証')) {
+      throw err;
+    }
+  }
+  try {
+    const suspSnap = await getDoc(doc(db, 'suspendedAccounts', user.uid));
+    if (suspSnap.exists()) {
+      const status = (suspSnap.data() as { status?: string })?.status;
+      throw new Error(
+        status === 'deleted'
+          ? 'このアカウントは管理者により削除されているため、テーマを公開できません。'
+          : 'このアカウントは管理者により停止されているため、テーマを公開できません。'
+      );
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('管理者により')) {
+      throw err;
+    }
   }
 
   const mintFreshId = () =>
