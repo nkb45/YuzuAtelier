@@ -96,6 +96,8 @@ const AI_GLOBAL_GEMMA_RPD_LIMIT = (() => {
 const GLOBAL_QUOTA_BUCKET_KEY = '__global__';
 const AI_QUOTA_STORE_PATH = path.resolve('/tmp', 'yuzucode-ai-quota.json');
 
+const BOOTSTRAPPED_ADMIN_EMAIL = 'nkbwindow@outlook.jp';
+
 function getConfiguredAiAllowlist(): {
   emails: Set<string>;
   uids: Set<string>;
@@ -105,6 +107,9 @@ function getConfiguredAiAllowlist(): {
   const emails = parseAllowlistEmails(process.env.AI_ALLOWED_EMAILS);
   const uids = parseAllowlistUids(process.env.AI_ALLOWED_UIDS);
   const adminEmails = parseAdminEmails(process.env.AI_ADMIN_EMAILS);
+  if (BOOTSTRAPPED_ADMIN_EMAIL) {
+    adminEmails.add(BOOTSTRAPPED_ADMIN_EMAIL);
+  }
   return {
     emails,
     uids,
@@ -647,7 +652,12 @@ async function verifyFirebaseIdToken(token: string, checkRevoked = true): Promis
     const code =
       err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
     const msg = err instanceof Error ? err.message : '';
-    if (checkRevoked && (code === 'auth/insufficient-permission' || /PERMISSION_DENIED/i.test(msg))) {
+    const isTokenInvalidCode =
+      code === 'auth/id-token-revoked' ||
+      code === 'auth/id-token-expired' ||
+      code === 'auth/argument-error' ||
+      code === 'auth/invalid-id-token';
+    if (checkRevoked && !isTokenInvalidCode) {
       try {
         const decoded = await firebaseAdminAuth.verifyIdToken(token, false);
         return { ok: true, decoded };

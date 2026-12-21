@@ -112,10 +112,14 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
     rpdLimits: { flashlite: 100, gemma: 500 },
   });
   const [quota, setQuota] = useState<AiQuotaInfo | null>(null);
-  const [accessState, setAccessState] = useState<'checking' | 'allowed' | 'not_in_allowlist' | 'allowlist_empty'>('checking');
+  const [accessState, setAccessState] = useState<
+    'checking' | 'allowed' | 'not_in_allowlist' | 'allowlist_empty' | 'error'
+  >('checking');
   const [accessMessage, setAccessMessage] = useState('');
+  const [accessErrorNeedsSignIn, setAccessErrorNeedsSignIn] = useState(false);
   const [isAiAdmin, setIsAiAdmin] = useState(false);
   const [aiEnabled, setAiEnabled] = useState(true);
+  const quotaReqSeqRef = useRef(0);
   const [myRequest, setMyRequest] = useState<AiAccessRequestDoc | null>(null);
   const [requestNote, setRequestNote] = useState('');
   const [submittingRequest, setSubmittingRequest] = useState(false);
@@ -178,24 +182,37 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
   }, []);
 
   const refreshQuota = useCallback(async (forceRefresh = false) => {
+    const seq = ++quotaReqSeqRef.current;
     if (!user || !user.emailVerified) {
       setQuota(null);
       setAccessState('checking');
       setAccessMessage('');
+      setAccessErrorNeedsSignIn(false);
       setIsAiAdmin(false);
       setAiEnabled(true);
       setMyRequest(null);
       return;
     }
+    setAccessErrorNeedsSignIn(false);
+    if (forceRefresh) {
+      setAccessState('checking');
+      setAccessMessage('');
+    }
     const clientAdmin = await checkClientAdminAccess(user).catch(() => false);
+    if (seq !== quotaReqSeqRef.current) return;
     if (clientAdmin) {
       setIsAiAdmin(true);
     }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12_000);
     try {
-      const idToken = await user.getIdToken();
+      const idToken = await user.getIdToken(forceRefresh);
+      if (seq !== quotaReqSeqRef.current) return;
       const res = await fetch(forceRefresh ? '/api/ai/quota?refresh=1' : '/api/ai/quota', {
         headers: { Authorization: `Bearer ${idToken}` },
+        signal: controller.signal,
       });
+      if (seq !== quotaReqSeqRef.current) return;
       const data = (await res.json().catch(() => null)) as {
         quota?: AiQuotaInfo;
         isAdmin?: boolean;
@@ -214,20 +231,44 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
             : 'AI access is restricted to users approved by the app owner.'
         );
         void fetchMyAiAccessRequest(user.uid)
-          .then((reqDoc) => setMyRequest(reqDoc))
+          .then((reqDoc) => {
+            if (seq === quotaReqSeqRef.current) setMyRequest(reqDoc);
+          })
           .catch(() => {});
         return;
       }
-      if (!res.ok) return;
+      if (!res.ok) {
+        setQuota(null);
+        setAccessState('error');
+        setAccessErrorNeedsSignIn(res.status === 401);
+        setAccessMessage(
+          typeof data?.message === 'string' && data.message.trim()
+            ? data.message
+            : `AI権限の確認に失敗しました (HTTP ${res.status})。`
+        );
+        return;
+      }
       setAccessState('allowed');
       setAccessMessage('');
+      setAccessErrorNeedsSignIn(false);
       setIsAiAdmin(clientAdmin || Boolean(data?.isAdmin));
       setAiEnabled(data?.aiEnabled !== false);
       if (data?.quota) {
         setQuota(data.quota);
       }
-    } catch {
-      // ignore background quota check failure
+    } catch (err: unknown) {
+      if (seq !== quotaReqSeqRef.current) return;
+      setQuota(null);
+      setAccessState('error');
+      setAccessErrorNeedsSignIn(false);
+      const isTimeout = err instanceof DOMException && err.name === 'AbortError';
+      setAccessMessage(
+        isTimeout
+          ? 'AI権限の確認がタイムアウトしました。再試行してください。'
+          : 'サーバーに接続できなかったため、AI権限を確認できませんでした。'
+      );
+    } finally {
+      window.clearTimeout(timer);
     }
   }, [user]);
 
@@ -781,6 +822,41 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
           </div>
         ) : accessState === 'checking' ? (
           <LoadingIndicator label="Verifying AI access permissions..." />
+        ) : accessState === 'error' ? (
+          <div
+            className="border p-4 space-y-3 rounded-[var(--yuzu-card-radius)]"
+            style={{ backgroundColor: 'var(--yuzu-red-soft)', borderColor: 'var(--yuzu-red)' }}
+          >
+            <div className="flex items-center gap-2 font-semibold" style={{ color: 'var(--yuzu-red)' }}>
+              <Lock className="w-4 h-4" aria-hidden="true" />
+              <span>AI権限を確認できませんでした</span>
+            </div>
+            <p className="leading-relaxed" style={{ color: 'var(--yuzu-text-muted)' }}>
+              {accessMessage || 'サーバーとの通信中にエラーが発生しました。再試行してください。'}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="primary" size="sm" onClick={() => void refreshQuota(true)}>
+                <RefreshCw className="w-3.5 h-3.5" />
+                再試行
+              </Button>
+              {accessErrorNeedsSignIn && (
+                <Button variant="secondary" size="sm" onClick={() => openAuthModal('signin')}>
+                  <LogIn className="w-3.5 h-3.5" />
+                  再ログイン
+                </Button>
+              )}
+              {isAiAdmin && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => window.dispatchEvent(new Event('yuzu-open-ai-admin'))}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Admin settings
+                </Button>
+              )}
+            </div>
+          </div>
         ) : messages.length === 0 ? (
           <EmptyState
             icon={<Sparkles className="w-5 h-5" />}
@@ -968,6 +1044,8 @@ export function AiAssistantWidget({ ctx }: { ctx: IdeActionsContext }) {
                 ? 'AI access is restricted to approved accounts...'
                 : accessState === 'checking'
                 ? 'Checking AI access permissions...'
+                : accessState === 'error'
+                ? 'AI permission check failed. Click retry above.'
                 : isQuotaExhausted
                 ? `Daily ${activeTierLabel} limit reached (${activeTierQuota.limit}/day). Switch model or wait for UTC reset.`
                 : mode === 'layout'
