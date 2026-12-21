@@ -78,12 +78,18 @@ export function ExtensionSandboxWidget({
     };
   }, [theme]);
 
+  const localCommandIdsRef = useRef<Set<string>>(new Set());
+  const pendingCommandsRef = useRef<
+    Map<string, { resolve: (val: unknown) => void; reject: (err: Error) => void; timer: number }>
+  >(new Map());
+
   const srcDoc = useMemo(
     () =>
       buildWidgetSandboxSrcdoc({
         extensionId: extension.id,
         instanceToken,
         manifest: extension.manifest,
+        grantedPermissions,
         visualDoc: extension.visualWidget,
         entryJs: entryFile,
         customCss: cssFile,
@@ -91,7 +97,7 @@ export function ExtensionSandboxWidget({
         theme: resolvedTheme,
         forcedBreakpoint,
       }),
-    [extension.id, extension.manifest, extension.visualWidget, entryFile, cssFile, initialState, resolvedTheme, instanceToken, forcedBreakpoint]
+    [extension.id, extension.manifest, grantedPermissions, extension.visualWidget, entryFile, cssFile, initialState, resolvedTheme, instanceToken, forcedBreakpoint]
   );
 
   const frameKey = useMemo(() => {
@@ -148,10 +154,49 @@ export function ExtensionSandboxWidget({
         return;
       }
 
+      if (msg.type === 'command-result') {
+        const reqId = String(msg.reqId || '');
+        const pending = pendingCommandsRef.current.get(reqId);
+        if (!pending) return;
+        window.clearTimeout(pending.timer);
+        pendingCommandsRef.current.delete(reqId);
+        if (typeof msg.error === 'string' && msg.error) {
+          pending.reject(new Error(msg.error));
+        } else {
+          pending.resolve(msg.result);
+        }
+        return;
+      }
+
       if (msg.type === 'rpc-call') {
         const reqId = String(msg.reqId || '');
         const method = String(msg.method || '');
         const args = Array.isArray(msg.args) ? msg.args : [];
+        const sendCommandToSandbox = (commandId: string): Promise<unknown> =>
+          new Promise((resolve, reject) => {
+            const win = iframeRef.current?.contentWindow;
+            if (!win) {
+              reject(new Error('Extension sandbox is not mounted.'));
+              return;
+            }
+            const cmdReqId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+            const timer = window.setTimeout(() => {
+              pendingCommandsRef.current.delete(cmdReqId);
+              reject(new Error(`Command "${commandId}" timed out.`));
+            }, 10000);
+            pendingCommandsRef.current.set(cmdReqId, { resolve, reject, timer });
+            win.postMessage(
+              {
+                __yuzuHost: true,
+                type: 'run-command',
+                instanceToken,
+                reqId: cmdReqId,
+                commandId,
+              },
+              '*'
+            );
+          });
+
         try {
           const result = await executeExtensionRpcMethod({
             extensionId: extension.id,
@@ -160,6 +205,25 @@ export function ExtensionSandboxWidget({
             widgetInstanceId,
             grantedOverride: grantedPermissions,
             bridge,
+            onRegisterLocalCommand: (cmdId, cmdTitle) => {
+              localCommandIdsRef.current.add(cmdId);
+              bridge.registerCommand(extension.id, cmdId, cmdTitle, () => {
+                void sendCommandToSandbox(cmdId).catch((err) => {
+                  const errText = err instanceof Error ? err.message : 'Command execution failed';
+                  setRuntimeError(errText);
+                });
+              });
+            },
+            onExecuteCommand: async (cmdId) => {
+              if (localCommandIdsRef.current.has(cmdId)) {
+                return sendCommandToSandbox(cmdId);
+              }
+              if (bridge.executeCommand) {
+                const ok = await bridge.executeCommand(extension.id, cmdId);
+                if (ok) return true;
+              }
+              throw new Error(`Command "${cmdId}" is not registered.`);
+            },
           });
           iframeRef.current?.contentWindow?.postMessage(
             {
@@ -189,7 +253,19 @@ export function ExtensionSandboxWidget({
     };
 
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      for (const [, p] of pendingCommandsRef.current) {
+        window.clearTimeout(p.timer);
+        p.reject(new Error('Extension sandbox unmounted.'));
+      }
+      pendingCommandsRef.current.clear();
+      const registered = Array.from(localCommandIdsRef.current);
+      localCommandIdsRef.current.clear();
+      for (const cmdId of registered) {
+        bridge.unregisterCommand?.(extension.id, cmdId);
+      }
+    };
   }, [extension.id, instanceToken, frameKey, widgetInstanceId, grantedPermissions, bridge, onLog, onStateTelemetry]);
 
   useEffect(() => {

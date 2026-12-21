@@ -1,5 +1,6 @@
 import type {
   ExtensionManifest,
+  ExtensionPermissionId,
   VisualBuilderDocument,
   WidgetBreakpointId,
 } from './types';
@@ -35,6 +36,7 @@ export function buildWidgetSandboxSrcdoc(params: {
   extensionId: string;
   instanceToken: string;
   manifest: ExtensionManifest;
+  grantedPermissions?: ExtensionPermissionId[];
   visualDoc?: VisualBuilderDocument;
   entryJs?: string;
   customCss?: string;
@@ -47,6 +49,7 @@ export function buildWidgetSandboxSrcdoc(params: {
     extensionId,
     instanceToken,
     manifest,
+    grantedPermissions,
     visualDoc,
     entryJs = '',
     customCss = '',
@@ -55,6 +58,11 @@ export function buildWidgetSandboxSrcdoc(params: {
     isPluginSandbox = false,
     forcedBreakpoint,
   } = params;
+
+  const effectivePermissions: ExtensionPermissionId[] = Array.isArray(grantedPermissions)
+    ? grantedPermissions
+    : manifest.permissions || [];
+  const allowNetwork = effectivePermissions.includes('network.request');
 
   const userScript = (() => {
     const codeOnly = extractCodeOnlyBlock(entryJs);
@@ -70,14 +78,21 @@ export function buildWidgetSandboxSrcdoc(params: {
     ...initialState,
   };
 
-  const esc = (raw: string) => raw.replace(/<\/script/gi, '<\\/script');
+  const esc = (raw: string) =>
+    raw
+      .replace(/<\/script/gi, '<\\/script')
+      .replace(/<!--/g, '<\\!--')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
 
   const payloadJson = esc(
     JSON.stringify({
       extensionId,
       instanceToken,
       manifestName: manifest.displayName,
-      permissions: manifest.permissions || [],
+      permissions: effectivePermissions,
+      allowNetwork,
+      customCss: typeof customCss === 'string' ? customCss : '',
       rootLayout: normDoc.rootLayout,
       rootStyle: normDoc.rootStyle,
       nodes: normDoc.nodes,
@@ -92,14 +107,19 @@ export function buildWidgetSandboxSrcdoc(params: {
     })
   );
 
-  const safeCss = customCss.replace(/<\/style/gi, '');
+  const cspPolicy = allowNetwork
+    ? "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src https: data: blob:; media-src https: data: blob:; font-src data: https://fonts.gstatic.com;"
+    : "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:;";
+  const fontLinkTag = allowNetwork
+    ? '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />'
+    : '';
 
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src https: data: blob:; media-src https: data: blob:; font-src data: https://fonts.gstatic.com;" />
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+<meta http-equiv="Content-Security-Policy" content="${cspPolicy}" />
+${fontLinkTag}
 <style>
 :root {
   --yuzu-bg: ${theme.background};
@@ -273,7 +293,6 @@ body { padding: 10px; }
   width: 100%;
   max-width: 320px;
 }
-${safeCss}
 </style>
 </head>
 <body>
@@ -281,6 +300,11 @@ ${safeCss}
 <script>
 (function() {
   const BOOT = ${payloadJson};
+  if (BOOT.customCss && typeof BOOT.customCss === 'string') {
+    const styleEl = document.createElement('style');
+    styleEl.textContent = BOOT.customCss;
+    document.head.appendChild(styleEl);
+  }
   const state = Object.assign({}, BOOT.initialState || {});
   const localVars = {};
   const widgetVars = {};
@@ -366,7 +390,44 @@ ${safeCss}
       }
     } else if (msg.type === 'run-command') {
       const fn = commandHandlers.get(msg.commandId);
-      if (fn) Promise.resolve().then(fn).catch(reportError);
+      if (fn) {
+        Promise.resolve()
+          .then(fn)
+          .then(function(res) {
+            if (msg.reqId) {
+              window.parent.postMessage({
+                __yuzuExt: true,
+                type: 'command-result',
+                instanceToken: BOOT.instanceToken,
+                extensionId: BOOT.extensionId,
+                reqId: msg.reqId,
+                result: res
+              }, '*');
+            }
+          })
+          .catch(function(err) {
+            reportError(err);
+            if (msg.reqId) {
+              window.parent.postMessage({
+                __yuzuExt: true,
+                type: 'command-result',
+                instanceToken: BOOT.instanceToken,
+                extensionId: BOOT.extensionId,
+                reqId: msg.reqId,
+                error: err && err.message ? err.message : String(err)
+              }, '*');
+            }
+          });
+      } else if (msg.reqId) {
+        window.parent.postMessage({
+          __yuzuExt: true,
+          type: 'command-result',
+          instanceToken: BOOT.instanceToken,
+          extensionId: BOOT.extensionId,
+          reqId: msg.reqId,
+          error: 'Command handler not found: ' + msg.commandId
+        }, '*');
+      }
     }
   });
 
@@ -1251,7 +1312,14 @@ ${safeCss}
       case 'image': {
         el = document.createElement('img');
         el.alt = p.alt || node.label;
-        if (p.src && (/^https:|^data:image\\//.test(p.src) || p.src.startsWith('/'))) el.src = p.src;
+        if (typeof p.src === 'string' && p.src) {
+          const isRelative = p.src.startsWith('/') && !p.src.startsWith('//');
+          const isLocalData = /^data:image\\//i.test(p.src) || /^blob:/i.test(p.src);
+          const isRemoteHttps = /^https:/i.test(p.src);
+          if (isLocalData || isRelative || (BOOT.allowNetwork && isRemoteHttps)) {
+            el.src = p.src;
+          }
+        }
         el.style.maxWidth = '100%';
         el.style.borderRadius = '4px';
         break;
@@ -1259,7 +1327,14 @@ ${safeCss}
       case 'video': {
         el = document.createElement('video');
         el.controls = true;
-        if (p.src && /^https:/.test(p.src)) el.src = p.src;
+        if (typeof p.src === 'string' && p.src) {
+          const isRelative = p.src.startsWith('/') && !p.src.startsWith('//');
+          const isLocalData = /^data:video\\//i.test(p.src) || /^blob:/i.test(p.src);
+          const isRemoteHttps = /^https:/i.test(p.src);
+          if (isLocalData || isRelative || (BOOT.allowNetwork && isRemoteHttps)) {
+            el.src = p.src;
+          }
+        }
         el.style.maxWidth = '100%';
         break;
       }

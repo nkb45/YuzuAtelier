@@ -881,6 +881,11 @@ function CodeEditorWithIoWidget({ widget, ctx }: { widget: WidgetInstance; ctx: 
                 { type: 'editor.contentChanged', fileId, length: content.length, timestamp: Date.now() },
                 'editor.contentChanged'
               );
+              window.dispatchEvent(
+                new CustomEvent('yuzu-extension-host-event', {
+                  detail: { eventName: 'editor.changed', payload: { fileId, length: content.length, content } },
+                })
+              );
             }}
             onCreateNewFile={() => {
               let idx = Math.max(1, project.files.length + 1);
@@ -3202,7 +3207,7 @@ function WidgetBodyInner({ widget, ctx }: { widget: WidgetInstance; ctx: IdeActi
             <ExtensionSandboxWidget
               extension={ext}
               widgetInstanceId={widget.id}
-              grantedPermissions={ctx.extensionPermissionsMap?.[ext.id]}
+              grantedPermissions={ctx.extensionPermissionsMap?.[ext.id] ?? []}
               initialState={widget.state}
               bridge={ctx.extensionHostBridge}
               theme={{

@@ -179,8 +179,10 @@ import {
   HydratedPublishedExtension,
 } from './services/extensionStoreService';
 import { listExtensionPermissions, listInstalledExtensions } from './extensions/extensionDb';
+import { hasRunnablePluginCode } from './extensions/pluginRunnerUtils';
 import { ExtensionHostBridge, runPluginWorkflow } from './extensions/runtimeHost';
 import type { ExtensionPermissionId, InstalledExtensionRecord } from './extensions/types';
+import { validateNewProjectFile } from './utils/projectFileOps';
 import {
   clearUserSyncCache,
   deleteUserCloudProject,
@@ -189,6 +191,10 @@ import {
   saveUserCloudProject,
   saveUserCloudSettings,
 } from './services/userSyncService';
+
+const PluginSandboxRunner = lazy(() =>
+  import('./components/PluginSandboxRunner').then((m) => ({ default: m.PluginSandboxRunner }))
+);
 
 type FullScreenPortalState =
   | { view: 'marketplace'; tab: MarketplaceTab; focusId?: string | null }
@@ -207,7 +213,9 @@ export default function App() {
   const [extensionPermissionsMap, setExtensionPermissionsMap] = useState<
     Record<string, ExtensionPermissionId[]>
   >({});
-  const [pluginCommands, setPluginCommands] = useState<PaletteCommand[]>([]);
+  const [workflowPluginCommands, setWorkflowPluginCommands] = useState<PaletteCommand[]>([]);
+  const [runtimePluginCommands, setRuntimePluginCommands] = useState<PaletteCommand[]>([]);
+  const allPluginCommandsRef = useRef<PaletteCommand[]>([]);
 
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [showStore, setShowStore] = useState(false);
@@ -1071,6 +1079,19 @@ export default function App() {
   // Apply active or live-preview theme + appearance overrides to documentElement
   useEffect(() => {
     applyThemeToDocument(effectiveThemeDef, settings.appearance);
+    window.dispatchEvent(
+      new CustomEvent('yuzu-extension-host-event', {
+        detail: {
+          eventName: 'theme.changed',
+          payload: {
+            themeId: effectiveThemeDef.id,
+            name: effectiveThemeDef.name,
+            tone: effectiveThemeDef.tone,
+            colors: effectiveThemeDef.colors,
+          },
+        },
+      })
+    );
   }, [effectiveThemeDef, settings.appearance]);
 
   const activeProject = useMemo(
@@ -2413,15 +2434,9 @@ export default function App() {
   // File Operations
   const createNewFile = useCallback(
     (rawName: string): { ok: boolean; fileId?: string; error?: string } => {
-      if (!activeProject) return { ok: false, error: 'No active project.' };
-      const name = rawName.trim();
-      if (!name) return { ok: false, error: 'File name cannot be empty.' };
-      if (activeProject.type === 'single-file' && activeProject.files.length >= 1) {
-        return { ok: false, error: 'Single-file project allows only 1 file.' };
-      }
-      if (activeProject.files.some((f) => f.name.toLowerCase() === name.toLowerCase())) {
-        return { ok: false, error: `File "${name}" already exists.` };
-      }
+      const check = validateNewProjectFile(activeProject, rawName);
+      if (!check.ok) return { ok: false, error: check.error };
+      const { name } = check;
 
       const newFileId = createId('file');
       updateActiveProject((p) => {
@@ -2548,6 +2563,14 @@ export default function App() {
         emitWidgetTypeSignals(['file-explorer'], 'on-file-changed', fileObj, 'file.changed');
         emitWidgetTypeSignals(['code-editor'], 'code', fileObj.content, 'file.changed');
         triggerEnabledPluginsRef.current?.('trigger.file-opened');
+        window.dispatchEvent(
+          new CustomEvent('yuzu-extension-host-event', {
+            detail: {
+              eventName: 'file.opened',
+              payload: { id: fileObj.id, name: fileObj.name, updatedAt: fileObj.updatedAt },
+            },
+          })
+        );
       }
     },
     [emitWidgetTypeSignals, updateActiveProject]
@@ -2896,6 +2919,11 @@ export default function App() {
           emitWidgetTypeSignals(['debug-information'], 'has-error', true, evtType);
         }
         triggerEnabledPluginsRef.current?.('trigger.code-executed');
+        window.dispatchEvent(
+          new CustomEvent('yuzu-extension-host-event', {
+            detail: { eventName: 'code.executed', payload: record },
+          })
+        );
 
         return record;
       } catch (err: unknown) {
@@ -3222,7 +3250,13 @@ export default function App() {
           ),
         }));
       },
-      getSelection: () => ({ from: 0, to: 0, text: '' }),
+      getSelection: () => {
+        const proj = activeProjectRef.current;
+        if (!proj) return { from: 0, to: 0, text: '' };
+        const editors = Object.values(proj.workspace.widgets).filter((w) => w.type === 'code-editor');
+        if (!editors[0]) return { from: 0, to: 0, text: '' };
+        return editorActionsRef.current[editors[0].id]?.getSelection() ?? { from: 0, to: 0, text: '' };
+      },
       insertText: (text: string) => {
         const proj = activeProjectRef.current;
         if (!proj) return;
@@ -3257,17 +3291,37 @@ export default function App() {
           ),
         }));
       },
-      createFile: (name: string, content = '') => {
+      createFile: (rawName: string, content = '') => {
+        const check = validateNewProjectFile(activeProjectRef.current, rawName);
+        if (!check.ok) {
+          throw new Error(check.error);
+        }
         const newId = createId('file');
+        const name = check.name;
         updateActiveProject((p) => {
-          if (p.files.some((f) => f.name.toLowerCase() === name.trim().toLowerCase())) return p;
+          const nextWidgets = { ...p.workspace.widgets };
+          const firstEditor = Object.values(nextWidgets).find((w) => w.type === 'code-editor');
+          if (firstEditor) {
+            const tabs = Array.isArray(firstEditor.state.openTabIds)
+              ? (firstEditor.state.openTabIds as string[])
+              : [];
+            nextWidgets[firstEditor.id] = {
+              ...firstEditor,
+              state: {
+                ...firstEditor.state,
+                openTabIds: [...tabs, newId],
+                activeTabId: newId,
+              },
+            };
+          }
           return {
             ...p,
             files: [
               ...p.files,
-              { id: newId, name: name.trim(), content, order: p.files.length, updatedAt: Date.now() },
+              { id: newId, name, content, order: p.files.length, updatedAt: Date.now() },
             ],
             activeFileId: newId,
+            workspace: { ...p.workspace, widgets: nextWidgets },
           };
         });
         return newId;
@@ -3310,7 +3364,7 @@ export default function App() {
         handler: () => void | Promise<void>
       ) => {
         const fullId = `ext:${extensionId}:${commandId}`;
-        setPluginCommands((prev) => {
+        setRuntimePluginCommands((prev) => {
           const nextCmd: PaletteCommand = {
             id: fullId,
             title,
@@ -3321,9 +3375,22 @@ export default function App() {
           return exists ? prev.map((c) => (c.id === fullId ? nextCmd : c)) : [...prev, nextCmd];
         });
       },
+      unregisterCommand: (extensionId: string, commandId: string) => {
+        const fullId = `ext:${extensionId}:${commandId}`;
+        setRuntimePluginCommands((prev) => prev.filter((c) => c.id !== fullId));
+      },
       unregisterExtensionCommands: (extensionId: string) => {
         const prefix = `ext:${extensionId}:`;
-        setPluginCommands((prev) => prev.filter((c) => !c.id.startsWith(prefix)));
+        setRuntimePluginCommands((prev) => prev.filter((c) => !c.id.startsWith(prefix)));
+      },
+      executeCommand: (extensionId: string, commandId: string) => {
+        const fullId = `ext:${extensionId}:${commandId}`;
+        const found = allPluginCommandsRef.current.find(
+          (c) => c.id === fullId || c.id === commandId
+        );
+        if (!found) return false;
+        found.run();
+        return true;
       },
       emitWidgetPort: (widgetId: string, portId: string, payload: unknown) => {
         emitWidgetSignalRef.current?.(widgetId, portId, payload);
@@ -3360,23 +3427,35 @@ export default function App() {
   const runInstalledPlugin = useCallback(
     async (ext: InstalledExtensionRecord, triggerNodeId?: string) => {
       const label = ext.manifest.displayName || ext.manifest.name;
-      if (ext.kind !== 'plugin' || !ext.pluginWorkflow) {
-        showNotice('err', `"${label}" has no runnable plugin workflow.`);
+      if (ext.kind !== 'plugin') {
+        showNotice('err', `"${label}" is not a runnable plugin.`);
         return;
       }
-      const granted = extensionPermissionsMapRef.current[ext.id];
-      const res = await runPluginWorkflow(
-        ext.id,
-        ext.pluginWorkflow,
-        extensionHostBridge,
-        granted,
-        triggerNodeId
-      );
-      if (!res.ok) {
-        showNotice('err', res.error || `Plugin "${label}" execution failed.`);
-      } else {
-        showNotice('ok', `Plugin "${label}" executed (${res.steps.length} steps).`);
+      if (ext.pluginWorkflow && ext.pluginWorkflow.nodes.length > 0) {
+        const granted = extensionPermissionsMapRef.current[ext.id];
+        const res = await runPluginWorkflow(
+          ext.id,
+          ext.pluginWorkflow,
+          extensionHostBridge,
+          granted,
+          triggerNodeId
+        );
+        if (!res.ok) {
+          showNotice('err', res.error || `Plugin "${label}" execution failed.`);
+        } else {
+          showNotice('ok', `Plugin "${label}" executed (${res.steps.length} steps).`);
+        }
+        return;
       }
+      if (hasRunnablePluginCode(ext)) {
+        const prefix = `ext:${ext.id}:`;
+        const registered = allPluginCommandsRef.current.find((c) => c.id.startsWith(prefix));
+        if (registered) {
+          registered.run();
+          return;
+        }
+      }
+      showNotice('err', `"${label}" has no runnable plugin workflow or command handler.`);
     },
     [extensionHostBridge, showNotice]
   );
@@ -3426,8 +3505,21 @@ export default function App() {
         }
       }
     }
-    setPluginCommands(nextCmds);
+    setWorkflowPluginCommands(nextCmds);
   }, [installedExtensions, runInstalledPlugin]);
+
+  const pluginCommands = useMemo<PaletteCommand[]>(() => {
+    const merged = new Map<string, PaletteCommand>();
+    for (const c of workflowPluginCommands) merged.set(c.id, c);
+    for (const c of runtimePluginCommands) merged.set(c.id, c);
+    return Array.from(merged.values());
+  }, [workflowPluginCommands, runtimePluginCommands]);
+  allPluginCommandsRef.current = pluginCommands;
+
+  const activeRunnablePlugins = useMemo(
+    () => installedExtensions.filter((ext) => ext.enabled && hasRunnablePluginCode(ext)),
+    [installedExtensions]
+  );
 
   // Unified Command Palette registry
   const paletteCommands = useMemo<PaletteCommand[]>(() => {
@@ -5029,6 +5121,29 @@ export default function App() {
 
       <PWAUpdateBanner />
       <OfflineIndicator />
+
+      {/* Headless sandbox runners for enabled plugins containing runnable plugin.js code */}
+      {activeRunnablePlugins.map((ext) => (
+        <Suspense key={ext.id} fallback={null}>
+          <PluginSandboxRunner
+            extension={ext}
+            grantedPermissions={extensionPermissionsMap[ext.id] ?? []}
+            bridge={extensionHostBridge}
+            theme={{
+              background: effectiveThemeDef.colors.background,
+              surface: effectiveThemeDef.colors.surface,
+              surfaceAlt: effectiveThemeDef.colors.surfaceAlt,
+              border: effectiveThemeDef.colors.border,
+              text: effectiveThemeDef.colors.text,
+              textMuted: effectiveThemeDef.colors.textMuted,
+              accent: effectiveThemeDef.colors.accent,
+              accentText: effectiveThemeDef.colors.accentText,
+              green: effectiveThemeDef.colors.green,
+              red: effectiveThemeDef.colors.red,
+            }}
+          />
+        </Suspense>
+      ))}
     </>
   );
 }

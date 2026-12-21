@@ -879,6 +879,7 @@ service cloud.firestore {
           && (
             get(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)).data.status == 'published'
             || (isVerifiedUser() && get(/databases/$(database)/documents/publishedExtensions/$(extensionDocId)).data.authorUid == request.auth.uid)
+            || isAdmin()
           );
         allow create: if isVerifiedUser()
           && isValidId(extensionDocId)

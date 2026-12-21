@@ -311,6 +311,39 @@ export function validateExtensionProject(
           });
         }
       }
+
+      // Detect external https:// media/CSS resource loading without network.request permission
+      if (!declaredPerms.has('network.request')) {
+        if (
+          /<(?:img|video|audio|source|iframe|link)\b[^>]*\b(?:src|href)\s*=\s*['"](?:https:|\/\/)/i.test(file.content) ||
+          /\burl\s*\(\s*['"]?(?:https:|\/\/)/i.test(file.content)
+        ) {
+          issues.push({
+            id: `undeclared-network-media-${path}`,
+            code: 'PERM_UNDECLARED_NETWORK_RESOURCE',
+            severity: 'error',
+            file: path,
+            message:
+              'External https:// image, media, or CSS url() resource detected without "network.request" permission in manifest.permissions.',
+          });
+        }
+      }
+    }
+
+    if (file.language === 'css' && !declaredPerms.has('network.request')) {
+      if (
+        /\burl\s*\(\s*['"]?(?:https:|\/\/)/i.test(file.content) ||
+        /@import\s+(?:url\s*\(\s*)?['"]?(?:https:|\/\/)/i.test(file.content)
+      ) {
+        issues.push({
+          id: `undeclared-network-css-${path}`,
+          code: 'PERM_UNDECLARED_NETWORK_RESOURCE',
+          severity: 'error',
+          file: path,
+          message:
+            'External https:// CSS url() or @import detected without "network.request" permission in manifest.permissions.',
+        });
+      }
     }
   }
 
@@ -354,6 +387,28 @@ export function validateExtensionProject(
     if ((project.visualWidget.states || []).some((s) => s.persisted)) {
       detectedPermsSet.add('storage.read');
       detectedPermsSet.add('storage.write');
+    }
+    if (!declaredPerms.has('network.request')) {
+      const scanNodesForRemoteMedia = (nodes: typeof project.visualWidget.nodes) => {
+        for (const n of nodes || []) {
+          if (
+            (n.type === 'image' || n.type === 'video') &&
+            typeof n.props?.src === 'string' &&
+            /^(?:https:|\/\/)/i.test(n.props.src.trim())
+          ) {
+            detectedPermsSet.add('network.request');
+            issues.push({
+              id: `media-perm-${n.id}`,
+              code: 'PERM_UNDECLARED_NETWORK_RESOURCE',
+              severity: 'error',
+              file: 'visual-widget.json',
+              message: `Component "${n.label}" loads an external https:// URL without "network.request" permission in manifest.permissions.`,
+            });
+          }
+          if (n.children?.length) scanNodesForRemoteMedia(n.children);
+        }
+      };
+      scanNodesForRemoteMedia(project.visualWidget.nodes);
     }
   }
 

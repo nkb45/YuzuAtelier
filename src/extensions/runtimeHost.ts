@@ -13,6 +13,7 @@ import {
   PluginFlowNode,
   PluginWorkflowDocument,
 } from './types';
+import { isBlockedPrivateIp, isIpLiteral, stripIpBrackets } from '../utils/networkSecurity';
 
 export interface ExtensionHostBridge {
   getCode: () => string;
@@ -36,13 +37,13 @@ export interface ExtensionHostBridge {
   };
   notify: (kind: 'ok' | 'err' | 'warn', message: string) => void;
   registerCommand: (extensionId: string, commandId: string, title: string, handler: () => void | Promise<void>) => void;
+  unregisterCommand?: (extensionId: string, commandId: string) => void;
   unregisterExtensionCommands: (extensionId: string) => void;
+  executeCommand?: (extensionId: string, commandId: string) => boolean | Promise<unknown>;
   emitWidgetPort: (widgetId: string, portId: string, payload: unknown) => void;
   updateWidgetMeta?: (widgetId: string, patch: { title?: string; state?: Record<string, unknown> }) => void;
   getWidgetState?: (widgetId: string) => Record<string, unknown>;
 }
-
-const PRIVATE_IP_RE = /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/;
 
 export function isAllowedExtensionHttpsUrl(rawUrl: string): { ok: true; url: URL } | { ok: false; reason: string } {
   let parsed: URL;
@@ -57,14 +58,14 @@ export function isAllowedExtensionHttpsUrl(rawUrl: string): { ok: true; url: URL
   if (parsed.username || parsed.password) {
     return { ok: false, reason: 'Credentials in URL are not allowed.' };
   }
-  const host = parsed.hostname.toLowerCase();
+  const rawHost = parsed.hostname.toLowerCase();
+  const host = stripIpBrackets(rawHost);
   if (
+    !host ||
     host === 'localhost' ||
-    host === '::1' ||
-    host === '[::1]' ||
     host.endsWith('.local') ||
     host.endsWith('.internal') ||
-    PRIVATE_IP_RE.test(host)
+    (isIpLiteral(rawHost) !== 0 && isBlockedPrivateIp(host))
   ) {
     return { ok: false, reason: 'Loopback and private network targets are blocked.' };
   }
@@ -79,6 +80,7 @@ export interface RpcExecutionOptions {
   grantedOverride?: ExtensionPermissionId[];
   bridge: ExtensionHostBridge;
   onRegisterLocalCommand?: (commandId: string, title: string) => void;
+  onExecuteCommand?: (commandId: string) => unknown | Promise<unknown>;
 }
 
 export async function executeExtensionRpcMethod({
@@ -89,6 +91,7 @@ export async function executeExtensionRpcMethod({
   grantedOverride,
   bridge,
   onRegisterLocalCommand,
+  onExecuteCommand,
 }: RpcExecutionOptions): Promise<unknown> {
   const startedAt = Date.now();
   const requiredPerm = getApiRequiredPermission(method);
@@ -203,10 +206,37 @@ export async function executeExtensionRpcMethod({
       result = true;
       break;
     case 'command.register': {
-      const cmdId = String(args[0] ?? '');
-      const cmdTitle = String(args[1] ?? cmdId);
-      onRegisterLocalCommand?.(cmdId, cmdTitle);
+      const cmdId = String(args[0] ?? '').trim();
+      if (!cmdId) {
+        throw new Error('command.register requires a non-empty command ID.');
+      }
+      const cmdTitle = String(args[1] ?? cmdId).trim() || cmdId;
+      if (onRegisterLocalCommand) {
+        onRegisterLocalCommand(cmdId, cmdTitle);
+      } else {
+        bridge.registerCommand(extensionId, cmdId, cmdTitle, () => {
+          bridge.notify('warn', `Command "${cmdTitle}" has no active sandbox handler.`);
+        });
+      }
       result = true;
+      break;
+    }
+    case 'command.execute': {
+      const cmdId = String(args[0] ?? '').trim();
+      if (!cmdId) {
+        throw new Error('command.execute requires a non-empty command ID.');
+      }
+      if (onExecuteCommand) {
+        result = await onExecuteCommand(cmdId);
+      } else if (bridge.executeCommand) {
+        const execOutcome = await bridge.executeCommand(extensionId, cmdId);
+        if (!execOutcome) {
+          throw new Error(`Command "${cmdId}" is not registered.`);
+        }
+        result = true;
+      } else {
+        throw new Error(`Command "${cmdId}" is not registered.`);
+      }
       break;
     }
     case 'network.fetch': {

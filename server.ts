@@ -9,6 +9,7 @@ import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import fs from 'fs';
 import dns from 'node:dns/promises';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -20,6 +21,11 @@ import {
   parseAllowlistEmails,
   parseAllowlistUids,
 } from './src/utils/aiAccessUtils';
+import {
+  isBlockedPrivateIp,
+  isIpLiteral,
+  stripIpBrackets,
+} from './src/utils/networkSecurity';
 
 dotenv.config();
 
@@ -621,6 +627,56 @@ interface VerifiedAuthRequest extends Request {
   };
 }
 
+type VerifyTokenOutcome =
+  | { ok: true; decoded: Awaited<ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>> }
+  | { ok: false; status: number; errorType: string; message: string };
+
+async function verifyFirebaseIdToken(token: string, checkRevoked = true): Promise<VerifyTokenOutcome> {
+  if (!firebaseAdminAuth) {
+    return {
+      ok: false,
+      status: 503,
+      errorType: 'auth_not_configured',
+      message: 'Firebase Authentication verification is not configured on the server.',
+    };
+  }
+  try {
+    const decoded = await firebaseAdminAuth.verifyIdToken(token, checkRevoked);
+    return { ok: true, decoded };
+  } catch (err: unknown) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+    const msg = err instanceof Error ? err.message : '';
+    if (code === 'auth/id-token-revoked') {
+      return {
+        ok: false,
+        status: 401,
+        errorType: 'token_revoked',
+        message: 'Your sign-in session has been revoked. Please sign in again.',
+      };
+    }
+    if (
+      code === 'auth/internal-error' ||
+      code === 'auth/network-request-failed' ||
+      code === 'auth/insufficient-permission' ||
+      /ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|PERMISSION_DENIED/i.test(msg)
+    ) {
+      return {
+        ok: false,
+        status: 503,
+        errorType: 'auth_verification_unavailable',
+        message: 'Unable to verify authentication session status right now. Please try again.',
+      };
+    }
+    return {
+      ok: false,
+      status: 401,
+      errorType: 'invalid_auth_token',
+      message: 'Your sign-in session expired or is invalid. Please sign in again.',
+    };
+  }
+}
+
 async function requireVerifiedFirebaseUser(
   req: VerifiedAuthRequest,
   res: Response,
@@ -644,31 +700,33 @@ async function requireVerifiedFirebaseUser(
     return;
   }
 
-  try {
-    const decoded = await firebaseAdminAuth.verifyIdToken(token);
-    const signInProvider = decoded.firebase?.sign_in_provider;
-    const isVerifiedNonAnonymous = Boolean(decoded.email_verified) && signInProvider !== 'anonymous';
-    if (!isVerifiedNonAnonymous) {
-      res.status(403).json({
-        errorType: 'email_not_verified',
-        message: 'Please verify your email address before using this feature.',
-      });
-      return;
-    }
-
-    req.authUser = {
-      uid: decoded.uid,
-      email: typeof decoded.email === 'string' ? decoded.email : undefined,
-      token,
-      yuzuAdminClaim: decoded.yuzuAdmin === true,
-    };
-    next();
-  } catch {
-    res.status(401).json({
-      errorType: 'invalid_auth_token',
-      message: 'Your sign-in session expired or is invalid. Please sign in again.',
+  const verified = await verifyFirebaseIdToken(token, true);
+  if (!verified.ok) {
+    res.status(verified.status).json({
+      errorType: verified.errorType,
+      message: verified.message,
     });
+    return;
   }
+
+  const decoded = verified.decoded;
+  const signInProvider = decoded.firebase?.sign_in_provider;
+  const isVerifiedNonAnonymous = Boolean(decoded.email_verified) && signInProvider !== 'anonymous';
+  if (!isVerifiedNonAnonymous) {
+    res.status(403).json({
+      errorType: 'email_not_verified',
+      message: 'Please verify your email address before using this feature.',
+    });
+    return;
+  }
+
+  req.authUser = {
+    uid: decoded.uid,
+    email: typeof decoded.email === 'string' ? decoded.email : undefined,
+    token,
+    yuzuAdminClaim: decoded.yuzuAdmin === true,
+  };
+  next();
 }
 
 async function isVerifiedUserAdmin(uid: string, email: string | undefined, token: string, bypassCache = false): Promise<boolean> {
@@ -726,8 +784,17 @@ async function requireVerifiedAiUser(req: AuthenticatedAiRequest, res: Response,
     return;
   }
 
+  const verified = await verifyFirebaseIdToken(token, true);
+  if (!verified.ok) {
+    res.status(verified.status).json({
+      errorType: verified.errorType,
+      message: verified.message,
+    });
+    return;
+  }
+
   try {
-    const decoded = await firebaseAdminAuth.verifyIdToken(token);
+    const decoded = verified.decoded;
     const signInProvider = decoded.firebase?.sign_in_provider;
     const isVerifiedNonAnonymous = Boolean(decoded.email_verified) && signInProvider !== 'anonymous';
     if (!isVerifiedNonAnonymous) {
@@ -777,9 +844,9 @@ async function requireVerifiedAiUser(req: AuthenticatedAiRequest, res: Response,
     };
     next();
   } catch {
-    res.status(401).json({
-      errorType: 'invalid_auth_token',
-      message: 'Your sign-in session expired or is invalid. Please sign in again.',
+    res.status(503).json({
+      errorType: 'auth_verification_unavailable',
+      message: 'Unable to verify AI access permissions right now. Please try again.',
     });
   }
 }
@@ -795,8 +862,13 @@ async function requireAiAdmin(req: AuthenticatedAiRequest, res: Response, next: 
     res.status(401).json({ errorType: 'auth_required', message: 'Authentication required.' });
     return;
   }
+  const verified = await verifyFirebaseIdToken(token, true);
+  if (!verified.ok) {
+    res.status(verified.status).json({ errorType: verified.errorType, message: verified.message });
+    return;
+  }
   try {
-    const decoded = await firebaseAdminAuth.verifyIdToken(token);
+    const decoded = verified.decoded;
     const signInProvider = decoded.firebase?.sign_in_provider;
     const isVerifiedNonAnonymous = Boolean(decoded.email_verified) && signInProvider !== 'anonymous';
     const userEmail = typeof decoded.email === 'string' ? decoded.email : undefined;
@@ -814,7 +886,10 @@ async function requireAiAdmin(req: AuthenticatedAiRequest, res: Response, next: 
     };
     next();
   } catch {
-    res.status(401).json({ errorType: 'invalid_auth_token', message: 'Invalid or expired authentication token.' });
+    res.status(503).json({
+      errorType: 'auth_verification_unavailable',
+      message: 'Unable to verify administrator status right now. Please try again.',
+    });
   }
 }
 
@@ -1562,31 +1637,6 @@ const extensionProxyRateLimiter = createRateLimiter({
   message: 'Too many extension HTTPS proxy requests. Please wait a moment.',
 });
 
-function isBlockedPrivateIp(ip: string): boolean {
-  const normalized = ip.trim().toLowerCase();
-  const v4Mapped = normalized.startsWith('::ffff:') ? normalized.slice(7) : normalized;
-  if (net.isIPv4(v4Mapped)) {
-    const parts = v4Mapped.split('.').map(Number);
-    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
-    const [a, b] = parts;
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    if (a >= 224) return true;
-    return false;
-  }
-  if (net.isIPv6(normalized)) {
-    if (normalized === '::' || normalized === '::1') return true;
-    if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true;
-    if (/^fe[89ab]/.test(normalized)) return true;
-    if (normalized.startsWith('ff')) return true;
-    return false;
-  }
-  return true;
-}
-
 async function createServer() {
   const app = express();
   const httpServer = http.createServer(app);
@@ -1602,42 +1652,6 @@ async function createServer() {
     }
   });
 
-  app.get('/sandbox-host.html', (_req: Request, res: Response) => {
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader(
-      'Content-Security-Policy',
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src https: data: blob:; media-src https: data: blob:; font-src data: https://fonts.gstatic.com;"
-    );
-    res.send(`<!doctype html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<title>YuzuCode Sandbox Host</title>
-</head>
-<body style="margin:0;padding:0;background:transparent;">
-<script>
-(function () {
-  var initialized = false;
-  window.addEventListener('message', function (event) {
-    if (initialized || event.source !== window.parent) return;
-    var msg = event.data;
-    if (!msg || msg.__yuzuSandboxBootstrap !== true || typeof msg.html !== 'string') return;
-    initialized = true;
-    document.open();
-    document.write(msg.html);
-    document.close();
-  });
-  try {
-    window.parent.postMessage({ __yuzuSandboxHostReady: true }, '*');
-  } catch (e) {}
-})();
-</script>
-</body>
-</html>`);
-  });
-
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -1646,6 +1660,7 @@ async function createServer() {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     if (process.env.NODE_ENV === 'production') {
+      res.setHeader('X-Frame-Options', 'DENY');
       res.setHeader(
         'Content-Security-Policy',
         [
@@ -1656,6 +1671,7 @@ async function createServer() {
           "img-src 'self' data: blob: https:",
           "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://firebaseinstallations.googleapis.com",
           "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
+          "frame-ancestors 'none'",
           "object-src 'none'",
           "base-uri 'self'",
         ].join('; ')
@@ -1724,7 +1740,6 @@ async function createServer() {
       (process.env.OFFICIAL_PACKAGES_DIR || '').trim(),
       path.resolve(__dirname, 'server-assets', 'official-packages'),
       path.resolve(process.cwd(), 'server-assets', 'official-packages'),
-      '/mnt/user-data/outputs/official-packages',
     ].filter(Boolean);
     for (const dir of candidates) {
       const resolved = path.resolve(dir);
@@ -2617,27 +2632,39 @@ async function createServer() {
         return;
       }
 
-      const host = parsedUrl.hostname.toLowerCase();
+      const rawHost = parsedUrl.hostname.toLowerCase();
+      const unbracketedHost = stripIpBrackets(rawHost);
+      const literalFamily = isIpLiteral(rawHost) || (net.isIP(unbracketedHost) as 0 | 4 | 6);
       if (
-        !host ||
-        host === 'localhost' ||
-        host.endsWith('.local') ||
-        host.endsWith('.internal') ||
-        (net.isIP(host) !== 0 && isBlockedPrivateIp(host))
+        !unbracketedHost ||
+        unbracketedHost === 'localhost' ||
+        unbracketedHost.endsWith('.local') ||
+        unbracketedHost.endsWith('.internal') ||
+        (literalFamily !== 0 && isBlockedPrivateIp(unbracketedHost))
       ) {
         res.status(403).json({ error: 'Loopback and private network addresses are blocked.' });
         return;
       }
 
-      try {
-        const records = await dns.lookup(host, { all: true });
-        if (!records.length || records.some((r) => isBlockedPrivateIp(r.address))) {
-          res.status(403).json({ error: 'Resolved IP address is in a blocked private/reserved range.' });
+      let pinnedRecord: { address: string; family: 4 | 6 };
+      if (literalFamily !== 0) {
+        pinnedRecord = { address: unbracketedHost, family: literalFamily };
+      } else {
+        try {
+          const records = await dns.lookup(unbracketedHost, { all: true });
+          if (!records.length || records.some((r) => isBlockedPrivateIp(r.address))) {
+            res.status(403).json({ error: 'Resolved IP address is in a blocked private/reserved range.' });
+            return;
+          }
+          const first = records[0];
+          pinnedRecord = {
+            address: first.address,
+            family: first.family === 6 ? 6 : 4,
+          };
+        } catch {
+          res.status(502).json({ error: 'Could not resolve target hostname.' });
           return;
         }
-      } catch {
-        res.status(502).json({ error: 'Could not resolve target hostname.' });
-        return;
       }
 
       const rawMethod = typeof body.method === 'string' ? body.method.toUpperCase() : 'GET';
@@ -2671,30 +2698,146 @@ async function createServer() {
         typeof body.body === 'string' && rawMethod !== 'GET' && rawMethod !== 'HEAD'
           ? body.body.slice(0, 128 * 1024)
           : undefined;
+      if (reqBody !== undefined) {
+        safeHeaders['content-length'] = String(Buffer.byteLength(reqBody, 'utf8'));
+      }
+
+      const MAX_PROXY_RESPONSE_BYTES = 256 * 1024;
+      const targetPort = parsedUrl.port ? Number(parsedUrl.port) : 443;
+      const targetPath = `${parsedUrl.pathname}${parsedUrl.search}`;
 
       try {
-        const upstream = await fetch(parsedUrl.toString(), {
-          method: rawMethod,
-          headers: safeHeaders,
-          body: reqBody,
-          redirect: 'manual',
-          signal: AbortSignal.timeout(5000),
+        const proxyResult = await new Promise<{
+          status: number;
+          ok: boolean;
+          body: string;
+          truncated: boolean;
+        }>((resolve, reject) => {
+          let settled = false;
+          const settleResolve = (val: { status: number; ok: boolean; body: string; truncated: boolean }) => {
+            if (!settled) {
+              settled = true;
+              resolve(val);
+            }
+          };
+          const settleReject = (err: Error) => {
+            if (!settled) {
+              settled = true;
+              reject(err);
+            }
+          };
+
+          const upstreamReq = https.request(
+            {
+              protocol: 'https:',
+              hostname: unbracketedHost,
+              servername: literalFamily === 0 ? unbracketedHost : undefined,
+              port: targetPort,
+              path: targetPath,
+              method: rawMethod,
+              headers: safeHeaders,
+              lookup: (_host, opts, callback) => {
+                if (opts && typeof opts === 'object' && 'all' in opts && opts.all) {
+                  callback(null, [{ address: pinnedRecord.address, family: pinnedRecord.family }]);
+                } else {
+                  callback(null, pinnedRecord.address, pinnedRecord.family);
+                }
+              },
+              timeout: 5000,
+            },
+            (upstreamRes) => {
+              const status = upstreamRes.statusCode ?? 502;
+              const ok = status >= 200 && status < 300;
+              const chunks: Buffer[] = [];
+              let receivedBytes = 0;
+              let truncated = false;
+
+              upstreamRes.on('data', (chunk: Buffer | string) => {
+                const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                const remaining = MAX_PROXY_RESPONSE_BYTES - receivedBytes;
+                if (remaining <= 0) {
+                  truncated = true;
+                  upstreamRes.destroy();
+                  upstreamReq.destroy();
+                  settleResolve({
+                    status,
+                    ok,
+                    body: Buffer.concat(chunks).toString('utf8'),
+                    truncated: true,
+                  });
+                  return;
+                }
+                if (buf.length > remaining) {
+                  chunks.push(buf.subarray(0, remaining));
+                  receivedBytes += remaining;
+                  truncated = true;
+                  upstreamRes.destroy();
+                  upstreamReq.destroy();
+                  settleResolve({
+                    status,
+                    ok,
+                    body: Buffer.concat(chunks).toString('utf8'),
+                    truncated: true,
+                  });
+                  return;
+                }
+                chunks.push(buf);
+                receivedBytes += buf.length;
+              });
+
+              upstreamRes.on('end', () => {
+                settleResolve({
+                  status,
+                  ok,
+                  body: Buffer.concat(chunks).toString('utf8'),
+                  truncated,
+                });
+              });
+
+              upstreamRes.on('error', (err) => {
+                if (truncated) {
+                  settleResolve({
+                    status,
+                    ok,
+                    body: Buffer.concat(chunks).toString('utf8'),
+                    truncated: true,
+                  });
+                } else {
+                  settleReject(err);
+                }
+              });
+            }
+          );
+
+          upstreamReq.on('timeout', () => {
+            upstreamReq.destroy(new Error('Upstream HTTPS request timed out.'));
+          });
+
+          upstreamReq.on('error', (err) => {
+            settleReject(err);
+          });
+
+          if (reqBody !== undefined) {
+            upstreamReq.write(reqBody);
+          }
+          upstreamReq.end();
         });
 
-        const text = await upstream.text();
-        const maxBytes = 256 * 1024;
-        const capped = text.length > maxBytes ? text.slice(0, maxBytes) : text;
-        res.json({
-          status: upstream.status,
-          ok: upstream.ok,
-          body: capped,
-        });
+        res.json(proxyResult);
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Upstream HTTPS request failed.';
         res.status(502).json({ error: message });
       }
     }
   );
+
+  // Return JSON 404 for unmatched /api/* endpoints instead of falling through to index.html
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({
+      errorType: 'not_found',
+      message: 'API endpoint not found.',
+    });
+  });
 
   app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const errObj = err && typeof err === 'object' ? (err as { status?: unknown; statusCode?: unknown; type?: unknown }) : {};
@@ -2724,7 +2867,7 @@ async function createServer() {
     });
   });
 
-  // Block direct static access to private server-only assets in both dev and production
+  // Block direct static access to private server-only assets, dotfiles, and internal doc extensions
   app.use((req: Request, res: Response, next: NextFunction) => {
     const rawPath = req.path || '';
     let decodedPath = rawPath;
@@ -2739,6 +2882,20 @@ async function createServer() {
       normalized === '/server-assets' ||
       normalized.startsWith('/server-assets/') ||
       normalized.includes('/server-assets/')
+    ) {
+      res.status(404).end();
+      return;
+    }
+    const segments = normalized.split('/').filter(Boolean);
+    const hasHiddenSegment = segments.some((seg) => seg.startsWith('.') && seg !== '.well-known');
+    if (hasHiddenSegment && !normalized.startsWith('/@')) {
+      res.status(404).end();
+      return;
+    }
+    if (
+      process.env.NODE_ENV === 'production' &&
+      !normalized.startsWith('/api/') &&
+      /\.(md|txt|rules|ya?ml)$/.test(normalized)
     ) {
       res.status(404).end();
       return;

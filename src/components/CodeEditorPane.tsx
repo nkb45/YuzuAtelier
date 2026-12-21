@@ -508,6 +508,7 @@ function buildYuzuCodeTheme(
 
 export interface EditorRegisteredActions {
   insertText: (txt: string) => void;
+  getSelection: () => { from: number; to: number; text: string };
   openSearch: () => void;
   scrollToLine: (lineNumber: number, colNumber?: number) => void;
   flushPendingContent?: (emitCallback?: boolean) => Array<{ fileId: string; content: string }>;
@@ -1103,6 +1104,12 @@ export function CodeEditorPane({
           selection: { anchor: from + txt.length },
         });
         view.focus();
+      },
+      getSelection: () => {
+        const view = viewRef.current;
+        if (!view) return { from: 0, to: 0, text: '' };
+        const { from, to } = view.state.selection.main;
+        return { from, to, text: view.state.sliceDoc(from, to) };
       },
       openSearch: () => setShowSearch(true),
       scrollToLine: (lineNumber: number, colNumber = 1) => {
