@@ -1,6 +1,6 @@
 import { WIDGET_CATALOG, WidgetCatalogItem } from '../../data/catalog';
 import { getDefaultPortsForWidgetType } from '../../data/connectionCatalog';
-import { OFFICIAL_THEMES, getAllAvailableThemes } from '../../data/themes';
+import { OFFICIAL_THEMES, deriveAccentTokens, getAllAvailableThemes } from '../../data/themes';
 import {
   OFFICIAL_EXTENSION_PACKAGES,
   OfficialExtensionPackage,
@@ -321,6 +321,110 @@ function isCustomWidgetTaggedExtension(ext: {
   );
 }
 
+function buildThemeDefFromExtension(params: {
+  id: string;
+  name: string;
+  author: string;
+  authorUid?: string;
+  description: string;
+  origin: ThemeDefinition['origin'];
+  version: string;
+  updatedAt: string;
+  tags: string[];
+  likeCount?: number;
+  themeDoc?: { baseTone?: ThemeDefinition['tone']; colors?: Partial<ThemeDefinition['colors']> };
+  manifestTheme?: { tone?: ThemeDefinition['tone']; colors?: Partial<ThemeDefinition['colors']> };
+  files?: Record<string, ExtensionFileEntry>;
+}): ThemeDefinition | undefined {
+  let rawColors = params.themeDoc?.colors || params.manifestTheme?.colors;
+  let rawTone = params.themeDoc?.baseTone || params.manifestTheme?.tone;
+
+  if ((!rawColors || typeof rawColors !== 'object') && params.files?.['theme.json']?.content) {
+    try {
+      const parsed = JSON.parse(params.files['theme.json'].content) as {
+        baseTone?: ThemeDefinition['tone'];
+        tone?: ThemeDefinition['tone'];
+        colors?: Partial<ThemeDefinition['colors']>;
+      };
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.colors && typeof parsed.colors === 'object') {
+          rawColors = parsed.colors;
+        }
+        if (!rawTone && (parsed.baseTone || parsed.tone)) {
+          rawTone = parsed.baseTone || parsed.tone;
+        }
+      }
+    } catch {
+      // Ignore malformed theme.json fallback
+    }
+  }
+
+  if (!rawColors || typeof rawColors !== 'object') return undefined;
+
+  const tone: ThemeDefinition['tone'] =
+    rawTone === 'light' || rawTone === 'dark' || rawTone === 'colorful' ? rawTone : 'dark';
+  const fallbackBase =
+    tone === 'light'
+      ? OFFICIAL_THEMES[0]
+      : tone === 'colorful'
+      ? OFFICIAL_THEMES[2]
+      : OFFICIAL_THEMES[1];
+  const baseColors = fallbackBase.colors;
+  const pick = (key: keyof ThemeDefinition['colors']) => {
+    const val = rawColors?.[key];
+    return typeof val === 'string' && val.trim() ? val.trim() : baseColors[key];
+  };
+  const accent = pick('accent');
+  const derived = deriveAccentTokens(accent);
+
+  return {
+    id: params.id,
+    name: params.name,
+    author: params.author || 'Creator',
+    authorUid: params.authorUid,
+    description: params.description || 'Custom YuzuCode color theme.',
+    tone,
+    origin: params.origin,
+    version: params.version || '1.0.0',
+    updatedAt: params.updatedAt,
+    tags: params.tags.length > 0 ? params.tags : [tone, 'theme'],
+    likeCount: params.likeCount,
+    colors: {
+      background: pick('background'),
+      surface: pick('surface'),
+      surfaceAlt: pick('surfaceAlt'),
+      surfaceHover: pick('surfaceHover'),
+      border: pick('border'),
+      borderStrong: pick('borderStrong'),
+      text: pick('text'),
+      textMuted: pick('textMuted'),
+      textSubtle: pick('textSubtle'),
+      accent,
+      accentHover: pick('accentHover'),
+      accentSoft:
+        (typeof rawColors.accentSoft === 'string' && rawColors.accentSoft.trim()) ||
+        derived?.accentSoft ||
+        baseColors.accentSoft,
+      accentText:
+        (typeof rawColors.accentText === 'string' && rawColors.accentText.trim()) ||
+        derived?.accentText ||
+        baseColors.accentText,
+      sidebarBg: pick('sidebarBg'),
+      headerBg: pick('headerBg'),
+      editorBg: pick('editorBg'),
+      terminalBg: pick('terminalBg'),
+      terminalText: pick('terminalText'),
+      green: pick('green'),
+      red: pick('red'),
+      syntaxKeyword: pick('syntaxKeyword'),
+      syntaxString: pick('syntaxString'),
+      syntaxComment: pick('syntaxComment'),
+      syntaxFunction: pick('syntaxFunction'),
+      syntaxVariable: pick('syntaxVariable'),
+    },
+  };
+}
+
 export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceItem[] {
   const {
     settings,
@@ -424,6 +528,24 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
     const hasUpdate = Boolean(local && compareSemver(pub.version, local.installedVersion) > 0);
     const compat = checkHostCompatibility(pub.yuzuVersion, pub.sdkVersion);
     const uid = `ext:${pub.extensionId}`;
+    const pubThemeDef =
+      pub.kind === 'theme'
+        ? buildThemeDefFromExtension({
+            id: pub.extensionId,
+            name: pub.displayName,
+            author: pub.author,
+            authorUid: pub.authorUid,
+            description: pub.description || 'Community theme for YuzuCode.',
+            origin: 'community',
+            version: pub.version,
+            updatedAt: pub.updatedAt,
+            tags: pub.tags || [],
+            likeCount: pub.likeCount || 0,
+            themeDoc: pub.themeDoc,
+            manifestTheme: pub.manifest.theme,
+            files: pub.filesMap,
+          })
+        : undefined;
 
     items.push({
       uid,
@@ -437,7 +559,7 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       authorUid: pub.authorUid,
       authorHandle: pub.authorHandle,
       authorPhotoUrl: pub.authorPhotoUrl,
-      icon: pub.icon || (targetKind === 'plugin' ? 'Workflow' : 'Boxes'),
+      icon: pub.icon || (targetKind === 'plugin' ? 'Workflow' : targetKind === 'theme' ? 'Palette' : 'Boxes'),
       iconUrl: pub.iconUrl || pub.manifest.iconUrl,
       category: pub.category || 'Utilities',
       tags: pub.tags || [],
@@ -458,7 +580,10 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       isActiveTheme:
         pub.kind === 'theme' &&
         (settings.theme === pub.extensionId || settings.theme === `ext-theme-${pub.extensionId}`),
-      isFavorited: favExtSet.has(pub.extensionId) || favExtSet.has(uid),
+      isFavorited:
+        favExtSet.has(pub.extensionId) ||
+        favExtSet.has(uid) ||
+        (pub.kind === 'theme' && favThemeSet.has(pub.extensionId)),
       hasUpdate,
       installedVersion: local?.installedVersion,
       latestVersion: pub.version,
@@ -470,11 +595,19 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       compatibility: compat,
       permissions: pub.permissions || [],
       dependencies: pub.dependencies || {},
-      capabilities: [
-        ...(pub.permissions || []).slice(0, 4).map((p) => getPermissionDescriptor(p).label),
-        pub.visualWidget ? 'Interactive sandbox widget' : `${pub.kind} runtime`,
-      ],
+      capabilities: pubThemeDef
+        ? [
+            `${pubThemeDef.tone} UI & CodeMirror syntax palette`,
+            'Instant live IDE preview',
+            'JSON theme export & remix',
+          ]
+        : [
+            ...(pub.permissions || []).slice(0, 4).map((p) => getPermissionDescriptor(p).label),
+            pub.visualWidget ? 'Interactive sandbox widget' : `${pub.kind} runtime`,
+          ],
       changelog: pub.changelog || '',
+      tone: pubThemeDef?.tone,
+      themeDef: pubThemeDef,
       publishedExtension: pub,
       installedExtension: local,
     });
@@ -558,6 +691,24 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
     const rev = getReviewStat(reviewSummaries, targetKind, local.id);
     const compat = checkHostCompatibility(local.manifest.yuzuVersion, local.manifest.sdkVersion);
     const uid = `ext:${local.id}`;
+    const localUpdatedAt = new Date(local.updatedAt).toISOString().slice(0, 10);
+    const localThemeDef =
+      local.kind === 'theme'
+        ? buildThemeDefFromExtension({
+            id: local.id,
+            name: local.manifest.displayName || local.manifest.name,
+            author: local.manifest.author || 'Local Creator',
+            authorUid: local.authorUid || local.manifest.authorUid,
+            description: local.manifest.description || 'Locally installed theme package.',
+            origin: local.source === 'local-dev' ? 'custom' : 'community',
+            version: local.installedVersion,
+            updatedAt: localUpdatedAt,
+            tags: local.manifest.tags || ['local'],
+            themeDoc: local.themeDoc,
+            manifestTheme: local.manifest.theme,
+            files: local.files,
+          })
+        : undefined;
 
     items.push({
       uid,
@@ -570,7 +721,7 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       author: local.manifest.author || 'Local Creator',
       authorUid: local.authorUid || local.manifest.authorUid,
       authorHandle: local.authorHandle || local.manifest.authorHandle,
-      icon: local.manifest.icon || 'PackageCheck',
+      icon: local.manifest.icon || (local.kind === 'theme' ? 'Palette' : 'PackageCheck'),
       iconUrl: local.manifest.iconUrl,
       category: local.manifest.category || 'Utilities',
       tags: local.manifest.tags || ['local'],
@@ -578,7 +729,7 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       sdkVersion: local.manifest.sdkVersion || YUZU_SDK_VERSION,
       yuzuVersion: local.manifest.yuzuVersion || `^${YUZU_ATELIER_VERSION}`,
       createdAt: new Date(local.installedAt).toISOString().slice(0, 10),
-      updatedAt: new Date(local.updatedAt).toISOString().slice(0, 10),
+      updatedAt: localUpdatedAt,
       likeCount: 0,
       installCount: 1,
       usageCount: usageCounts[local.id] || 0,
@@ -591,7 +742,10 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       isActiveTheme:
         local.kind === 'theme' &&
         (settings.theme === local.id || settings.theme === `ext-theme-${local.id}`),
-      isFavorited: favExtSet.has(local.id) || favExtSet.has(uid),
+      isFavorited:
+        favExtSet.has(local.id) ||
+        favExtSet.has(uid) ||
+        (local.kind === 'theme' && favThemeSet.has(local.id)),
       hasUpdate: false,
       installedVersion: local.installedVersion,
       latestVersion: local.installedVersion,
@@ -603,11 +757,19 @@ export function buildMarketplaceCatalog(input: BuildCatalogInput): MarketplaceIt
       compatibility: compat,
       permissions: local.manifest.permissions || [],
       dependencies: local.manifest.dependencies || {},
-      capabilities: [
-        local.source === 'zip-import' ? 'Imported .yuzu-ext.zip package' : 'Installed from Developer Hub',
-        local.visualWidget ? 'Visual Widget Studio component' : `${local.kind} sandbox`,
-      ],
+      capabilities: localThemeDef
+        ? [
+            `${localThemeDef.tone} UI & CodeMirror syntax palette`,
+            'Instant live IDE preview',
+            'JSON theme export & remix',
+          ]
+        : [
+            local.source === 'zip-import' ? 'Imported .yuzu-ext.zip package' : 'Installed from Developer Hub',
+            local.visualWidget ? 'Visual Widget Studio component' : `${local.kind} sandbox`,
+          ],
       changelog: local.manifest.changelog || '',
+      tone: localThemeDef?.tone,
+      themeDef: localThemeDef,
       installedExtension: local,
     });
   }

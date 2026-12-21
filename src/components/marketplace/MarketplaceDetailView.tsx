@@ -771,7 +771,7 @@ export function MarketplaceDetailView({
                     <Download className="w-3.5 h-3.5" />
                     <span>Export JSON</span>
                   </button>
-                  {item.themeDef.origin === 'custom' && onPublishCustomTheme && currentUser && (
+                  {item.themeDef.origin === 'custom' && !isExtensionPackage && onPublishCustomTheme && currentUser && (
                     <button
                       type="button"
                       onClick={() => onPublishCustomTheme(item.themeDef!)}
@@ -786,7 +786,7 @@ export function MarketplaceDetailView({
                       Publish to Store
                     </button>
                   )}
-                  {item.themeDef.origin === 'custom' && onDeleteCustomTheme && (
+                  {item.themeDef.origin === 'custom' && !isExtensionPackage && onDeleteCustomTheme && (
                     <button
                       type="button"
                       onClick={() => onDeleteCustomTheme(item.themeDef!.id)}
