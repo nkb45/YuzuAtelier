@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { getDefaultPortsForWidgetType } from '../../data/connectionCatalog';
+import { BUILTIN_COMMUNITY_THEMES } from '../../data/themes';
 import { getPermissionDescriptor } from '../../extensions/permissions';
 import { compareSemver } from '../../extensions/semver';
 import type {
@@ -104,7 +105,9 @@ interface MarketplaceDetailViewProps {
   onPublishInstalledExtension?: (item: MarketplaceItem) => void;
   onEditPublishedExtension?: (item: MarketplaceItem) => void;
   onDeleteCustomTheme?: (themeId: string) => void;
+  onDeleteCommunityTheme?: (themeId: string) => void;
   onDeleteCustomWidgetDef?: (defId: string) => void;
+  onDeleteDevProject?: (projectId: string, title: string) => void;
   onAdminToggleFeatured: (publishedDocId: string, nextFeatured: boolean) => void;
   onAdminDeletePublishedExtension?: (publishedDocId: string, displayName: string) => void;
   onOpenReportModal: (target: {
@@ -153,7 +156,9 @@ export function MarketplaceDetailView({
   onPublishInstalledExtension,
   onEditPublishedExtension,
   onDeleteCustomTheme,
+  onDeleteCommunityTheme,
   onDeleteCustomWidgetDef,
+  onDeleteDevProject,
   onAdminToggleFeatured,
   onAdminDeletePublishedExtension,
   onOpenReportModal,
@@ -176,6 +181,12 @@ export function MarketplaceDetailView({
   const [customPreviewMode, setCustomPreviewMode] = useState<'replica' | 'sandbox'>('replica');
   const [hasLiked, setHasLiked] = useState(false);
   const [confirmAdminDelete, setConfirmAdminDelete] = useState(false);
+  const [confirmLocalDelete, setConfirmLocalDelete] = useState<'community-theme' | 'dev-project' | null>(null);
+
+  const isBuiltinCommunityTheme = useMemo(
+    () => Boolean(item.themeDef && BUILTIN_COMMUNITY_THEMES.some((b) => b.id === item.themeDef!.id)),
+    [item.themeDef]
+  );
 
   const isLikeable = Boolean(
     item.publishedExtension || (item.themeDef?.origin === 'community' && item.themeDef.authorUid)
@@ -183,6 +194,8 @@ export function MarketplaceDetailView({
 
   useEffect(() => {
     setSection('overview');
+    setConfirmAdminDelete(false);
+    setConfirmLocalDelete(null);
   }, [item.uid]);
 
   useEffect(() => {
@@ -889,8 +902,111 @@ export function MarketplaceDetailView({
                       Delete Theme
                     </button>
                   )}
+                  {item.themeDef.origin === 'community' &&
+                    !isBuiltinCommunityTheme &&
+                    !item.publishedExtension &&
+                    !item.installedExtension &&
+                    onDeleteCommunityTheme &&
+                    (confirmLocalDelete === 'community-theme' ? (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmLocalDelete(null);
+                            onDeleteCommunityTheme(item.themeDef!.id);
+                          }}
+                          className="px-2.5 py-1.5 text-xs font-semibold border cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--yuzu-red)',
+                            borderColor: 'var(--yuzu-red)',
+                            color: '#FFFFFF',
+                            borderRadius: 'var(--yuzu-control-radius)',
+                          }}
+                        >
+                          Confirm Remove
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmLocalDelete(null)}
+                          className="px-2 py-1.5 text-xs border cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--yuzu-surface-alt)',
+                            borderColor: 'var(--yuzu-hairline)',
+                            color: 'var(--yuzu-text-muted)',
+                            borderRadius: 'var(--yuzu-control-radius)',
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmLocalDelete('community-theme')}
+                        className="px-2.5 py-1.5 text-xs border inline-flex items-center gap-1 cursor-pointer"
+                        style={{
+                          backgroundColor: 'var(--yuzu-surface-alt)',
+                          borderColor: 'var(--yuzu-hairline)',
+                          color: 'var(--yuzu-red)',
+                          borderRadius: 'var(--yuzu-control-radius)',
+                        }}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove Local Theme</span>
+                      </button>
+                    ))}
                 </>
               )}
+              {item.devProject &&
+                onDeleteDevProject &&
+                (confirmLocalDelete === 'dev-project' ? (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmLocalDelete(null);
+                        onDeleteDevProject(item.devProject!.id, item.title);
+                      }}
+                      className="px-2.5 py-1.5 text-xs font-semibold border cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--yuzu-red)',
+                        borderColor: 'var(--yuzu-red)',
+                        color: '#FFFFFF',
+                        borderRadius: 'var(--yuzu-control-radius)',
+                      }}
+                    >
+                      Confirm Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmLocalDelete(null)}
+                      className="px-2 py-1.5 text-xs border cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--yuzu-surface-alt)',
+                        borderColor: 'var(--yuzu-hairline)',
+                        color: 'var(--yuzu-text-muted)',
+                        borderRadius: 'var(--yuzu-control-radius)',
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmLocalDelete('dev-project')}
+                    className="px-2.5 py-1.5 text-xs border inline-flex items-center gap-1 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--yuzu-surface-alt)',
+                      borderColor: 'var(--yuzu-hairline)',
+                      color: 'var(--yuzu-red)',
+                      borderRadius: 'var(--yuzu-control-radius)',
+                    }}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Draft</span>
+                  </button>
+                ))}
               {item.customWidgetDef && onDeleteCustomWidgetDef && (
                 <button
                   type="button"

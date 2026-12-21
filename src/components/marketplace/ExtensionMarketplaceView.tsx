@@ -19,6 +19,7 @@ import type { User } from 'firebase/auth';
 import { deriveAccentTokens, OFFICIAL_THEMES } from '../../data/themes';
 import { useAuth } from '../../contexts/AuthContext';
 import {
+  deleteDevProject,
   installExtensionPackage,
   listDevProjects,
   listExtensionPermissions,
@@ -198,6 +199,7 @@ export function ExtensionMarketplaceView({
   onInstallTheme,
   onToggleFavoriteTheme,
   onDeleteCustomTheme,
+  onDeleteCommunityTheme,
   onImportTheme,
   onRefreshAll,
   onPublishTheme,
@@ -1679,8 +1681,29 @@ export function ExtensionMarketplaceView({
             onEditPublishedExtension={(it) => {
               if (it.publishedExtension) setEditingPublished(it.publishedExtension);
             }}
-            onDeleteCustomTheme={onDeleteCustomTheme}
-            onDeleteCustomWidgetDef={onDeleteCustomWidgetDef}
+            onDeleteCustomTheme={(themeId) => {
+              onDeleteCustomTheme(themeId);
+              setSelectedItemUid(null);
+            }}
+            onDeleteCommunityTheme={(themeId) => {
+              onDeleteCommunityTheme(themeId);
+              setSelectedItemUid(null);
+            }}
+            onDeleteCustomWidgetDef={(defId) => {
+              onDeleteCustomWidgetDef?.(defId);
+              setSelectedItemUid(null);
+            }}
+            onDeleteDevProject={(projectId, title) => {
+              void deleteDevProject(projectId)
+                .then(async () => {
+                  setSelectedItemUid(null);
+                  await loadStoreMetadata();
+                  emitNotice('ok', `Draft "${title}" deleted.`);
+                })
+                .catch((err) => {
+                  emitNotice('err', err instanceof Error ? err.message : 'Failed to delete draft.');
+                });
+            }}
             onAdminToggleFeatured={(pubId, nextFeatured) => {
               void setPublishedExtensionFeaturedAdmin(pubId, nextFeatured)
                 .then(() => {
