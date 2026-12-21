@@ -157,9 +157,9 @@ export function WidgetVisualBuilder({
   const validationReport = useMemo(() => validateExtensionProject(project), [project]);
 
   const commitVisualDoc = useCallback(
-    (nextDocRaw: VisualBuilderDocument, recordUndo = true) => {
+    (nextDocRaw: VisualBuilderDocument, recordUndo = true, undoSnapshotOverride?: VisualBuilderDocument) => {
       const cur = projectRef.current;
-      const prevDoc = normalizeVisualDocument(cur.visualWidget);
+      const prevDoc = normalizeVisualDocument(undoSnapshotOverride ?? cur.visualWidget);
       const nextDoc = normalizeVisualDocument(nextDocRaw);
 
       if (recordUndo) {
@@ -689,6 +689,10 @@ export function WidgetVisualBuilder({
             visualDoc={visualDoc}
             bridge={bridge}
             initialDebuggerOpen={activeWorkspace === 'debugger'}
+            canUndo={undoStack.length > 0}
+            canRedo={redoStack.length > 0}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
             onCommitVisualDoc={commitVisualDoc}
             onNotice={onNotice}
           />

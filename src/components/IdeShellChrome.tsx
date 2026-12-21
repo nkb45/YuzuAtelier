@@ -570,7 +570,7 @@ export function IdeTopBar({
 /* ------------------------------------------------------------------ */
 
 const ACTIVITY_ITEMS: Array<{
-  id: ActivitySectionId | 'home' | 'connections' | 'theme-store' | 'marketplace' | 'devhub';
+  id: ActivitySectionId | 'home' | 'connections' | 'theme-store' | 'marketplace';
   label: string;
   icon: React.ReactNode;
   isAction?: boolean;
@@ -582,7 +582,6 @@ const ACTIVITY_ITEMS: Array<{
   { id: 'connections', label: 'Connection Studio', icon: <Workflow className="w-4 h-4" />, isAction: true },
   { id: 'problems', label: 'Problems & Diagnostics', icon: <AlertTriangle className="w-4 h-4" /> },
   { id: 'marketplace', label: 'Extension Marketplace', icon: <Store className="w-4 h-4" />, isAction: true },
-  { id: 'devhub', label: 'Developer Hub', icon: <Wrench className="w-4 h-4" />, isAction: true },
   { id: 'theme-store', label: 'Themes', icon: <Palette className="w-4 h-4" />, isAction: true },
   { id: 'git', label: 'Git Source Control', icon: <GitBranch className="w-4 h-4" /> },
   { id: 'ai', label: 'AI Assistant', icon: <Bot className="w-4 h-4" /> },
@@ -625,7 +624,7 @@ export function ActivityBarAndSidePanel({
   }, [resizingWidth, settings.activityBarVisible, ctx]);
 
   const handleSelectActivity = (
-    id: ActivitySectionId | 'home' | 'connections' | 'theme-store' | 'marketplace' | 'devhub'
+    id: ActivitySectionId | 'home' | 'connections' | 'theme-store' | 'marketplace'
   ) => {
     if (id === 'home') {
       onGoHome?.();
@@ -641,10 +640,6 @@ export function ActivityBarAndSidePanel({
     }
     if (id === 'marketplace') {
       ctx.openMarketplace?.('discover');
-      return;
-    }
-    if (id === 'devhub') {
-      ctx.openDeveloperHub?.('overview');
       return;
     }
     if (settings.sidePanelOpen && settings.activeActivitySection === id) {

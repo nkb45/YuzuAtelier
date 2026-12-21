@@ -756,8 +756,8 @@ export function autoLayoutBehaviorGraph(graph: WidgetBehaviorGraph): WidgetBehav
     colCounters.set(col, row + 1);
     return {
       ...n,
-      x: 40 + col * 240,
-      y: 48 + row * 124,
+      x: 60 + col * 320,
+      y: 60 + row * 170,
     };
   });
   return { ...graph, nodes: nextNodes };
