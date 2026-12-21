@@ -4,6 +4,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  FieldValue,
   getDoc,
   getDocs,
   increment,
@@ -49,6 +50,9 @@ function stripUndefinedDeep<T>(val: T): T {
     return val.map((item) => stripUndefinedDeep(item)) as unknown as T;
   }
   if (val && typeof val === 'object') {
+    if (val instanceof FieldValue || val instanceof Timestamp) {
+      return val;
+    }
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
       if (v !== undefined) {
@@ -410,7 +414,7 @@ export async function publishExtensionProjectToStore(
     ...(project.themeDoc ? { themeDoc: project.themeDoc } : {}),
   });
 
-  const path = `publishedExtensions/${targetId}`;
+  let path = `publishedExtensions/${targetId}`;
   try {
     let isUpdate = false;
     if (project.publishedExtensionId) {
@@ -421,6 +425,7 @@ export async function publishExtensionProjectToStore(
             isUpdate = true;
           } else {
             targetId = mintFreshId();
+            path = `publishedExtensions/${targetId}`;
             payload.id = targetId;
           }
         }
@@ -430,6 +435,7 @@ export async function publishExtensionProjectToStore(
           throw lookupErr;
         }
         targetId = mintFreshId();
+        path = `publishedExtensions/${targetId}`;
         payload.id = targetId;
       }
     }
@@ -457,9 +463,8 @@ export async function publishExtensionProjectToStore(
       });
     }
 
-    batch.set(
-      verRef,
-      stripUndefinedDeep({
+    batch.set(verRef, {
+      ...stripUndefinedDeep({
         id: versionDocId,
         extensionId: sanitizedManifest.id,
         version: sanitizedManifest.version,
@@ -470,9 +475,9 @@ export async function publishExtensionProjectToStore(
         ...(project.visualWidget ? { visualWidget: project.visualWidget } : {}),
         ...(project.pluginWorkflow ? { pluginWorkflow: project.pluginWorkflow } : {}),
         ...(project.themeDoc ? { themeDoc: project.themeDoc } : {}),
-        createdAt: serverTimestamp(),
-      })
-    );
+      }),
+      createdAt: serverTimestamp(),
+    });
 
     await batch.commit();
     const freshSnap = await getDoc(docRef);
