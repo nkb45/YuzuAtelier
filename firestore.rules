@@ -1097,7 +1097,7 @@ service cloud.firestore {
     }
 
     match /suspendedAccounts/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow get: if isValidId(userId) && ((isSignedIn() && request.auth.uid == userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isVerifiedUser()
         && isValidId(userId)

@@ -34,9 +34,8 @@ export function AuthModal() {
       setMode(authModalMode);
       setLocalError('');
       setInfoMessage('');
-      clearAuthError();
     }
-  }, [authModalOpen, authModalMode, clearAuthError]);
+  }, [authModalOpen, authModalMode]);
 
   const switchMode = (next: AuthModalMode) => {
     setMode(next);

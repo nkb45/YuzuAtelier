@@ -12,7 +12,7 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
-import { fetchMyAccountSuspension } from '../services/adminModerationService';
+import { AdminAccountSuspension, fetchMyAccountSuspension } from '../services/adminModerationService';
 
 export type AuthModalMode = 'signin' | 'signup' | 'reset' | 'verify';
 
@@ -55,11 +55,20 @@ function formatFirebaseAuthError(error: unknown): string {
     case 'auth/wrong-password':
     case 'auth/user-not-found':
       return 'Incorrect email or password.';
+    case 'auth/user-disabled':
+      return 'このアカウントは管理者により停止・無効化されています。';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
     default:
       return error instanceof Error ? error.message : 'Authentication failed.';
   }
+}
+
+function formatSuspensionMessage(suspension: AdminAccountSuspension): string {
+  const reasonSuffix = suspension.reason ? `（理由: ${suspension.reason}）` : '';
+  return suspension.status === 'deleted'
+    ? `このアカウントは管理者により削除されています${reasonSuffix}。`
+    : `このアカウントは管理者により停止されています${reasonSuffix}。`;
 }
 
 async function syncUserProfile(user: User): Promise<void> {
@@ -127,23 +136,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         return;
       }
-      if (!nextUser.emailVerified) {
-        if (active) {
-          setUser(nextUser);
-          setAuthReady(true);
-        }
-        return;
-      }
-
       void (async () => {
         const suspension = await fetchMyAccountSuspension(nextUser.uid).catch(() => null);
         if (!active) return;
         if (suspension) {
-          const reasonSuffix = suspension.reason ? ` (${suspension.reason})` : '';
-          const msg =
-            suspension.status === 'deleted'
-              ? `This account has been removed by an administrator${reasonSuffix}.`
-              : `This account has been suspended by an administrator${reasonSuffix}.`;
+          const msg = formatSuspensionMessage(suspension);
           setAuthError(msg);
           setAuthModalMode('signin');
           setAuthModalOpen(true);
@@ -155,9 +152,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         setUser(nextUser);
         setAuthReady(true);
-        void syncUserProfile(nextUser).catch((err) => {
-          console.warn('User profile sync skipped/failed:', err);
-        });
+        if (nextUser.emailVerified) {
+          void syncUserProfile(nextUser).catch((err) => {
+            console.warn('User profile sync skipped/failed:', err);
+          });
+        }
       })();
     });
     return () => {
@@ -177,11 +176,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthModalOpen(false);
   }, []);
 
+  const assertNotSuspended = useCallback(async (targetUser: User): Promise<void> => {
+    const suspension = await fetchMyAccountSuspension(targetUser.uid).catch(() => null);
+    if (!suspension) return;
+    const msg = formatSuspensionMessage(suspension);
+    setUser(null);
+    setAuthError(msg);
+    setAuthModalMode('signin');
+    setAuthModalOpen(true);
+    await firebaseSignOut(auth).catch(() => undefined);
+    throw new Error(msg);
+  }, []);
+
   const signInWithGoogle = useCallback(async (): Promise<User | null> => {
     setAuthError(null);
     setIsSigningIn(true);
     try {
       const result = await signInWithPopup(auth, googleProvider);
+      await assertNotSuspended(result.user);
       setAuthModalOpen(false);
       return result.user;
     } catch (error: unknown) {
@@ -196,13 +208,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsSigningIn(false);
     }
-  }, []);
+  }, [assertNotSuspended]);
 
   const signInWithEmail = useCallback(async (email: string, password: string): Promise<User> => {
     setAuthError(null);
     setIsSigningIn(true);
     try {
       const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+      await assertNotSuspended(result.user);
       if (result.user.emailVerified) {
         setAuthModalOpen(false);
       } else {
@@ -216,7 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsSigningIn(false);
     }
-  }, []);
+  }, [assertNotSuspended]);
 
   const signUpWithEmail = useCallback(
     async (email: string, password: string, displayName: string): Promise<User> => {
@@ -263,6 +276,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await current.reload();
     await current.getIdToken(true);
     const refreshed = auth.currentUser;
+    if (refreshed) {
+      await assertNotSuspended(refreshed);
+    }
     setUser(refreshed);
     setUserRevision((v) => v + 1);
     if (refreshed?.emailVerified) {
@@ -271,7 +287,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return true;
     }
     return false;
-  }, []);
+  }, [assertNotSuspended]);
 
   const resetPassword = useCallback(async (email: string) => {
     setAuthError(null);
