@@ -4,6 +4,7 @@ import {
   Cpu,
   Database,
   Download,
+  Home,
   Info,
   Keyboard,
   LayoutTemplate,
@@ -29,10 +30,9 @@ import {
   ProjectData,
   SavedLayoutDefinition,
   ShortcutActionId,
-  StartupScreen,
   UiDensity,
 } from '../types';
-import { DEFAULT_GLOBAL_SETTINGS, estimateStorageFootprint } from '../utils/storage';
+import { DEFAULT_GLOBAL_SETTINGS, estimateStorageFootprint, normalizeStartupScreen } from '../utils/storage';
 import {
   DEFAULT_APPEARANCE_OVERRIDES,
   DEFAULT_SHORTCUTS,
@@ -1187,6 +1187,103 @@ export function SettingsPanel({
             {category === 'workspace' && (
               <div className="space-y-4">
                 <section
+                  id="setting-workspace-startup"
+                  className="yuzu-card border p-4 space-y-3"
+                  style={{
+                    backgroundColor: 'var(--yuzu-bg)',
+                    borderColor: highlightSectionId === 'setting-workspace-startup' ? 'var(--yuzu-accent)' : 'var(--yuzu-border)',
+                  }}
+                >
+                  <div>
+                    <div id="set-ws-startup" className="font-semibold">
+                      Startup Screen
+                    </div>
+                    <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                      Choose whether opening YuzuCode shows the Home directory or opens the IDE directly.
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const activeStartup = normalizeStartupScreen(settings.startupScreen);
+                    return (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="group" aria-label="Startup screen choice">
+                        <button
+                          type="button"
+                          aria-pressed={activeStartup === 'home'}
+                          onClick={() =>
+                            onUpdateSettings((s) => ({
+                              ...s,
+                              startupScreen: 'home',
+                            }))
+                          }
+                          className="p-3 border text-left transition-colors cursor-pointer rounded-[var(--yuzu-control-radius)] flex items-start gap-2.5"
+                          style={{
+                            backgroundColor: activeStartup === 'home' ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
+                            borderColor: activeStartup === 'home' ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                          }}
+                        >
+                          <Home
+                            className="w-4 h-4 shrink-0 mt-0.5"
+                            style={{ color: activeStartup === 'home' ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)' }}
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-xs">Home</div>
+                            <div className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--yuzu-text-muted)' }}>
+                              Show the project directory when opening the site.
+                            </div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-pressed={activeStartup === 'ide'}
+                          onClick={() =>
+                            onUpdateSettings((s) => ({
+                              ...s,
+                              startupScreen: 'ide',
+                            }))
+                          }
+                          className="p-3 border text-left transition-colors cursor-pointer rounded-[var(--yuzu-control-radius)] flex items-start gap-2.5"
+                          style={{
+                            backgroundColor: activeStartup === 'ide' ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
+                            borderColor: activeStartup === 'ide' ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
+                          }}
+                        >
+                          <Code2
+                            className="w-4 h-4 shrink-0 mt-0.5"
+                            style={{ color: activeStartup === 'ide' ? 'var(--yuzu-accent)' : 'var(--yuzu-text-muted)' }}
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-xs">IDE</div>
+                            <div className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--yuzu-text-muted)' }}>
+                              Open the IDE editor directly with your last or latest project.
+                            </div>
+                          </div>
+                        </button>
+                      </div>
+                    );
+                  })()}
+
+                  <label className="flex items-center justify-between gap-2 pt-1 cursor-pointer">
+                    <div>
+                      <div className="font-semibold">Auto-Save Widget Layout</div>
+                      <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
+                        Automatically persist drag, resize, and 5-zone dock adjustments to IndexedDB.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.autoSaveLayout}
+                      onChange={(e) =>
+                        onUpdateSettings((s) => ({ ...s, autoSaveLayout: e.target.checked }))
+                      }
+                    />
+                  </label>
+                </section>
+
+                <section
                   id="setting-workspace-layout"
                   className="yuzu-card border p-4 space-y-3"
                   style={{
@@ -1456,52 +1553,6 @@ export function SettingsPanel({
                       </label>
                     ))}
                   </div>
-                </section>
-
-                <section
-                  id="setting-workspace-startup"
-                  className="yuzu-card border p-4 space-y-3"
-                  style={{
-                    backgroundColor: 'var(--yuzu-bg)',
-                    borderColor: highlightSectionId === 'setting-workspace-startup' ? 'var(--yuzu-accent)' : 'var(--yuzu-border)',
-                  }}
-                >
-                  <div>
-                    <label htmlFor="set-ws-startup" className="block font-semibold mb-1">
-                      Startup Screen
-                    </label>
-                    <select
-                      id="set-ws-startup"
-                      value={settings.startupScreen}
-                      onChange={(e) =>
-                        onUpdateSettings((s) => ({
-                          ...s,
-                          startupScreen: e.target.value as StartupScreen,
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 border outline-none cursor-pointer rounded-[var(--yuzu-control-radius)]"
-                      style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
-                    >
-                      <option value="home">Home (Project Workspace Directory)</option>
-                      <option value="last-project">Last Opened Project</option>
-                    </select>
-                  </div>
-
-                  <label className="flex items-center justify-between gap-2 cursor-pointer">
-                    <div>
-                      <div className="font-semibold">Auto-Save Widget Layout</div>
-                      <div className="text-[11px]" style={{ color: 'var(--yuzu-text-muted)' }}>
-                        Automatically persist drag, resize, and 5-zone dock adjustments to IndexedDB.
-                      </div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={settings.autoSaveLayout}
-                      onChange={(e) =>
-                        onUpdateSettings((s) => ({ ...s, autoSaveLayout: e.target.checked }))
-                      }
-                    />
-                  </label>
                 </section>
               </div>
             )}

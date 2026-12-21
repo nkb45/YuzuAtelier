@@ -31,6 +31,10 @@ import {
   YUZU_SDK_VERSION,
 } from '../extensions/types';
 import { isValidPermissionId } from '../extensions/permissions';
+import {
+  decodeFirestoreDataDeep,
+  sanitizeForFirestoreDeep,
+} from '../extensions/firestoreSanitize';
 import { validateExtensionProject } from '../extensions/validator';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { applyVerifiedPublisherHandle } from '../utils/publicProfileUtils';
@@ -45,23 +49,16 @@ function sanitizeDocId(rawId?: string): string {
   return `ext_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function isFirestoreSentinel(val: unknown): boolean {
+  return val instanceof FieldValue || val instanceof Timestamp;
+}
+
 function stripUndefinedDeep<T>(val: T): T {
-  if (Array.isArray(val)) {
-    return val.map((item) => stripUndefinedDeep(item)) as unknown as T;
-  }
-  if (val && typeof val === 'object') {
-    if (val instanceof FieldValue || val instanceof Timestamp) {
-      return val;
-    }
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
-      if (v !== undefined) {
-        out[k] = stripUndefinedDeep(v);
-      }
-    }
-    return out as T;
-  }
-  return val;
+  return sanitizeForFirestoreDeep(val, isFirestoreSentinel);
+}
+
+function restoreFirestoreDataDeep<T>(val: T): T {
+  return decodeFirestoreDataDeep(val, isFirestoreSentinel);
 }
 
 function timestampToIso(val: unknown): string {
@@ -98,9 +95,10 @@ export interface HydratedPublishedExtension extends PublishedExtensionItem {
 }
 
 function mapDocToHydratedExtension(
-  data: Record<string, unknown>,
+  rawData: Record<string, unknown>,
   docId: string
 ): HydratedPublishedExtension | null {
+  const data = restoreFirestoreDataDeep(rawData);
   const manifest = data.manifest as ExtensionManifest | undefined;
   if (!manifest || typeof manifest !== 'object' || typeof manifest.id !== 'string') return null;
   const kind = (data.kind || manifest.kind) as ExtensionKind;
@@ -211,7 +209,7 @@ export async function fetchPublishedExtensionVersions(
     const snap = await getDocs(query(collection(db, path), limit(25)));
     const list: PublishedExtensionVersionSnapshot[] = [];
     snap.forEach((d) => {
-      const raw = d.data() as Record<string, unknown>;
+      const raw = restoreFirestoreDataDeep(d.data() as Record<string, unknown>);
       if (typeof raw.version === 'string' && raw.manifest) {
         list.push({
           id: d.id,
@@ -620,16 +618,18 @@ export async function updatePublishedExtensionMetadata(
 
   try {
     await updateDoc(doc(db, 'publishedExtensions', safeId), {
-      displayName: safeDisplayName,
-      description: safeDescription,
-      longDescription: safeLongDescription,
-      icon: safeIcon,
+      ...stripUndefinedDeep({
+        displayName: safeDisplayName,
+        description: safeDescription,
+        longDescription: safeLongDescription,
+        icon: safeIcon,
+        category: safeCategory,
+        tags: safeTags,
+        changelog: safeChangelog,
+        manifest: nextManifest,
+        files: filesList,
+      }),
       ...(safeIconUrl ? { iconUrl: safeIconUrl } : { iconUrl: deleteField() }),
-      category: safeCategory,
-      tags: safeTags,
-      changelog: safeChangelog,
-      manifest: nextManifest,
-      files: filesList,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

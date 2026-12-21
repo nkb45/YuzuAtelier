@@ -5,6 +5,7 @@ import {
   Blocks,
   Check,
   CheckCircle2,
+  ChevronDown,
   Download,
   Edit3,
   Eye,
@@ -14,6 +15,7 @@ import {
   Heart,
   Link2,
   Maximize2,
+  MoreHorizontal,
   Palette,
   Play,
   Power,
@@ -53,7 +55,7 @@ import type { ThemeDefinition } from '../../types';
 import { serializeThemeExportJson } from '../../utils/themeUtils';
 import { ExtensionIcon } from '../IconResolver';
 import { CustomWidgetPanelReplica, WidgetPanelReplica } from '../WidgetPanelPreview';
-import { AnimatedModal } from '../ui/AnimatedOverlay';
+import { AnimatedDropdown, AnimatedModal } from '../ui/AnimatedOverlay';
 import {
   buildCustomWidgetExtensionFromDef,
   getRelatedMarketplaceItems,
@@ -182,6 +184,10 @@ export function MarketplaceDetailView({
   const [hasLiked, setHasLiked] = useState(false);
   const [confirmAdminDelete, setConfirmAdminDelete] = useState(false);
   const [confirmLocalDelete, setConfirmLocalDelete] = useState<'community-theme' | 'dev-project' | null>(null);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [manageMenuOpen, setManageMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  const manageMenuRef = useRef<HTMLDivElement | null>(null);
 
   const isBuiltinCommunityTheme = useMemo(
     () => Boolean(item.themeDef && BUILTIN_COMMUNITY_THEMES.some((b) => b.id === item.themeDef!.id)),
@@ -196,7 +202,38 @@ export function MarketplaceDetailView({
     setSection('overview');
     setConfirmAdminDelete(false);
     setConfirmLocalDelete(null);
+    setMoreMenuOpen(false);
+    setManageMenuOpen(false);
   }, [item.uid]);
+
+  useEffect(() => {
+    if (!moreMenuOpen && !manageMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (moreMenuOpen && moreMenuRef.current && !moreMenuRef.current.contains(target)) {
+        setMoreMenuOpen(false);
+      }
+      if (manageMenuOpen && manageMenuRef.current && !manageMenuRef.current.contains(target)) {
+        setManageMenuOpen(false);
+        setConfirmAdminDelete(false);
+        setConfirmLocalDelete(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMoreMenuOpen(false);
+        setManageMenuOpen(false);
+        setConfirmAdminDelete(false);
+        setConfirmLocalDelete(null);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [moreMenuOpen, manageMenuOpen]);
 
   useEffect(() => {
     let active = true;
@@ -434,6 +471,70 @@ export function MarketplaceDetailView({
       item.devProject
   );
 
+  const canEditListing = Boolean(
+    item.publishedExtension &&
+      currentUser &&
+      item.publishedExtension.authorUid === currentUser.uid &&
+      onEditPublishedExtension
+  );
+  const canPublishInstalled = Boolean(
+    item.installedExtension &&
+      onPublishInstalledExtension &&
+      (item.installedExtension.source === 'zip-import' ||
+        item.installedExtension.source === 'local-dev') &&
+      (!item.publishedExtension ||
+        (currentUser && item.publishedExtension.authorUid === currentUser.uid))
+  );
+  const canPublishCustomTheme = Boolean(
+    item.themeDef &&
+      item.themeDef.origin === 'custom' &&
+      !isExtensionPackage &&
+      onPublishCustomTheme &&
+      currentUser
+  );
+  const canDeleteCustomTheme = Boolean(
+    item.themeDef &&
+      item.themeDef.origin === 'custom' &&
+      !isExtensionPackage &&
+      onDeleteCustomTheme
+  );
+  const canDeleteCommunityTheme = Boolean(
+    item.themeDef &&
+      item.themeDef.origin === 'community' &&
+      !isBuiltinCommunityTheme &&
+      !item.publishedExtension &&
+      !item.installedExtension &&
+      onDeleteCommunityTheme
+  );
+  const canDeleteDevProject = Boolean(item.devProject && onDeleteDevProject);
+  const canDeleteCustomWidget = Boolean(item.customWidgetDef && onDeleteCustomWidgetDef);
+  const canRegisterCustomWidget = Boolean(item.customWidgetDef && !item.installedExtension);
+  const canAdminManage = Boolean(isAdmin && item.publishedExtension);
+
+  const hasStatusGroup = Boolean(
+    canRegisterCustomWidget || canPublishInstalled || canPublishCustomTheme || item.installedExtension
+  );
+  const hasStudioExportGroup = Boolean(isExtensionPackage || item.themeDef);
+  const hasDangerGroup = Boolean(
+    item.installedExtension ||
+      canDeleteCustomTheme ||
+      canDeleteCommunityTheme ||
+      canDeleteDevProject ||
+      canDeleteCustomWidget
+  );
+  const hasManageMenuItems = Boolean(
+    hasStatusGroup || hasStudioExportGroup || canAdminManage || hasDangerGroup
+  );
+
+  const menuRowClass =
+    'w-full px-3 py-2 text-xs text-left flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--yuzu-hover-tint)] disabled:opacity-45 disabled:cursor-not-allowed';
+
+  const closeManageMenu = () => {
+    setManageMenuOpen(false);
+    setConfirmAdminDelete(false);
+    setConfirmLocalDelete(null);
+  };
+
   return (
     <div className="space-y-6 pb-12">
       {/* Top Breadcrumb Bar */}
@@ -448,105 +549,14 @@ export function MarketplaceDetailView({
           <span>{backLabel}</span>
         </button>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {item.publishedExtension &&
-            currentUser &&
-            item.publishedExtension.authorUid === currentUser.uid &&
-            onEditPublishedExtension && (
-              <button
-                type="button"
-                onClick={() => onEditPublishedExtension(item)}
-                className="px-2.5 py-1 text-xs border inline-flex items-center gap-1 cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--yuzu-surface)',
-                  borderColor: 'var(--yuzu-hairline)',
-                  color: 'var(--yuzu-text)',
-                  borderRadius: 'var(--yuzu-control-radius)',
-                }}
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                <span>Edit Listing</span>
-              </button>
-            )}
-          {isAdmin && item.publishedExtension && (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  onAdminToggleFeatured(item.publishedExtension!.id, !item.publishedExtension!.featured)
-                }
-                title="Highlight this item in Discover Hero and recommendation rankings (Admin only)"
-                className="px-2.5 py-1 text-xs border inline-flex items-center gap-1 cursor-pointer"
-                style={{
-                  backgroundColor: item.featured ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
-                  borderColor: item.featured ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
-                  color: item.featured ? 'var(--yuzu-accent)' : 'var(--yuzu-text)',
-                  borderRadius: 'var(--yuzu-control-radius)',
-                }}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{item.featured ? 'Unfeature (Admin)' : 'Feature (Admin)'}</span>
-              </button>
-              {onAdminDeletePublishedExtension && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!confirmAdminDelete) {
-                      setConfirmAdminDelete(true);
-                      return;
-                    }
-                    setConfirmAdminDelete(false);
-                    onAdminDeletePublishedExtension(
-                      item.publishedExtension!.id,
-                      item.publishedExtension!.displayName
-                    );
-                  }}
-                  className="px-2.5 py-1 text-xs border inline-flex items-center gap-1 cursor-pointer"
-                  style={{
-                    backgroundColor: confirmAdminDelete ? 'var(--yuzu-red)' : 'var(--yuzu-surface)',
-                    borderColor: 'var(--yuzu-red)',
-                    color: confirmAdminDelete ? '#ffffff' : 'var(--yuzu-red)',
-                    borderRadius: 'var(--yuzu-control-radius)',
-                  }}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>{confirmAdminDelete ? 'Confirm Delete' : 'Delete (Admin)'}</span>
-                </button>
-              )}
-              {confirmAdminDelete && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmAdminDelete(false)}
-                  className="px-1.5 py-1 text-[11px] underline cursor-pointer"
-                  style={{ color: 'var(--yuzu-text-muted)' }}
-                >
-                  Cancel
-                </button>
-              )}
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() => onToggleCompare(item)}
-            disabled={!isComparing && compareFull}
-            className="px-2.5 py-1 text-xs border inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-            style={{
-              backgroundColor: isComparing ? 'var(--yuzu-accent-soft)' : 'var(--yuzu-surface)',
-              borderColor: isComparing ? 'var(--yuzu-accent)' : 'var(--yuzu-hairline)',
-              color: isComparing ? 'var(--yuzu-accent)' : 'var(--yuzu-text)',
-              borderRadius: 'var(--yuzu-control-radius)',
-            }}
-          >
-            <GitCompare className="w-3.5 h-3.5" />
-            <span>{isComparing ? 'Comparing' : 'Compare'}</span>
-          </button>
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => onToggleFavorite(item)}
             className="px-2.5 py-1 text-xs border inline-flex items-center gap-1 cursor-pointer"
             style={{
               backgroundColor: 'var(--yuzu-surface)',
-              borderColor: 'var(--yuzu-hairline)',
+              borderColor: item.isFavorited ? 'var(--yuzu-red)' : 'var(--yuzu-hairline)',
               color: item.isFavorited ? 'var(--yuzu-red)' : 'var(--yuzu-text)',
               borderRadius: 'var(--yuzu-control-radius)',
             }}
@@ -571,28 +581,76 @@ export function MarketplaceDetailView({
             <Link2 className="w-3.5 h-3.5" />
             <span>Share</span>
           </button>
-          {!item.isOfficial && (
+          <div ref={moreMenuRef} className="relative">
             <button
               type="button"
-              onClick={() =>
-                onOpenReportModal({
-                  targetKind: item.targetKind,
-                  targetId: item.targetId,
-                  targetTitle: item.title,
-                })
-              }
-              className="px-2.5 py-1 text-xs border inline-flex items-center gap-1 cursor-pointer"
+              onClick={() => {
+                setManageMenuOpen(false);
+                setMoreMenuOpen((prev) => !prev);
+              }}
+              aria-haspopup="menu"
+              aria-expanded={moreMenuOpen}
+              aria-label="More actions"
+              title="More actions"
+              className="p-1.5 border inline-flex items-center justify-center cursor-pointer"
               style={{
-                backgroundColor: 'var(--yuzu-surface)',
-                borderColor: 'var(--yuzu-hairline)',
-                color: 'var(--yuzu-text-muted)',
+                backgroundColor: moreMenuOpen ? 'var(--yuzu-surface-alt)' : 'var(--yuzu-surface)',
+                borderColor: moreMenuOpen ? 'var(--yuzu-border-strong)' : 'var(--yuzu-hairline)',
+                color: 'var(--yuzu-text)',
                 borderRadius: 'var(--yuzu-control-radius)',
               }}
             >
-              <Flag className="w-3.5 h-3.5" />
-              <span>Report</span>
+              <MoreHorizontal className="w-3.5 h-3.5" />
             </button>
-          )}
+            <AnimatedDropdown
+              open={moreMenuOpen}
+              role="menu"
+              className="absolute right-0 mt-1.5 w-48 max-w-[calc(100vw-2rem)] border py-1 z-40"
+              style={{
+                backgroundColor: 'var(--yuzu-surface)',
+                borderColor: 'var(--yuzu-border-strong)',
+                borderRadius: 'var(--yuzu-control-radius)',
+                boxShadow: 'var(--yuzu-shadow-elevated)',
+              }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!isComparing && compareFull}
+                onClick={() => {
+                  onToggleCompare(item);
+                  setMoreMenuOpen(false);
+                }}
+                className={menuRowClass}
+                style={{ color: isComparing ? 'var(--yuzu-accent)' : 'var(--yuzu-text)' }}
+              >
+                <GitCompare className="w-3.5 h-3.5 shrink-0" />
+                <span>{isComparing ? 'Remove from Compare' : 'Compare'}</span>
+              </button>
+              {!item.isOfficial && (
+                <>
+                  <div className="my-1 border-t" style={{ borderColor: 'var(--yuzu-hairline)' }} />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      onOpenReportModal({
+                        targetKind: item.targetKind,
+                        targetId: item.targetId,
+                        targetTitle: item.title,
+                      });
+                    }}
+                    className={menuRowClass}
+                    style={{ color: 'var(--yuzu-text-muted)' }}
+                  >
+                    <Flag className="w-3.5 h-3.5 shrink-0" />
+                    <span>Report Issue</span>
+                  </button>
+                </>
+              )}
+            </AnimatedDropdown>
+          </div>
         </div>
       </div>
 
@@ -743,84 +801,13 @@ export function MarketplaceDetailView({
             </div>
 
             {/* Management Secondary Controls */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {item.customWidgetDef && !item.installedExtension && (
-                <button
-                  type="button"
-                  onClick={() => onRegisterCustomWidgetAsExtension(item)}
-                  className="px-2.5 py-1.5 text-xs border inline-flex items-center gap-1 cursor-pointer"
-                  style={{
-                    backgroundColor: 'var(--yuzu-surface-alt)',
-                    borderColor: 'var(--yuzu-hairline)',
-                    color: 'var(--yuzu-text)',
-                    borderRadius: 'var(--yuzu-control-radius)',
-                  }}
-                >
-                  <Blocks className="w-3.5 h-3.5" />
-                  <span>Register as Extension</span>
-                </button>
-              )}
-              {item.installedExtension && (
-                <>
-                  {onPublishInstalledExtension &&
-                    (item.installedExtension.source === 'zip-import' ||
-                      item.installedExtension.source === 'local-dev') &&
-                    (!item.publishedExtension ||
-                      (currentUser && item.publishedExtension.authorUid === currentUser.uid)) && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => onPublishInstalledExtension(item)}
-                        className="px-2.5 py-1.5 text-xs font-semibold border inline-flex items-center gap-1 cursor-pointer disabled:opacity-55"
-                        style={{
-                          backgroundColor: 'var(--yuzu-accent-soft)',
-                          borderColor: 'var(--yuzu-accent)',
-                          color: 'var(--yuzu-accent-text)',
-                          borderRadius: 'var(--yuzu-control-radius)',
-                        }}
-                      >
-                        <Rocket className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{item.publishedExtension ? 'Publish Update' : 'Publish to Marketplace'}</span>
-                      </button>
-                    )}
+            {(canEditListing || hasManageMenuItems) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {canEditListing && (
                   <button
                     type="button"
-                    onClick={() =>
-                      onToggleEnableExtension(item.installedExtension!, !item.installedExtension!.enabled)
-                    }
-                    className="px-2.5 py-1.5 text-xs border inline-flex items-center gap-1 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--yuzu-surface-alt)',
-                      borderColor: 'var(--yuzu-hairline)',
-                      color: item.installedExtension.enabled ? 'var(--yuzu-green)' : 'var(--yuzu-text-muted)',
-                      borderRadius: 'var(--yuzu-control-radius)',
-                    }}
-                  >
-                    <Power className="w-3.5 h-3.5" />
-                    <span>{item.installedExtension.enabled ? 'Enabled' : 'Disabled'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onUninstallItem(item)}
-                    className="px-2.5 py-1.5 text-xs border inline-flex items-center gap-1 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--yuzu-surface-alt)',
-                      borderColor: 'var(--yuzu-hairline)',
-                      color: 'var(--yuzu-red)',
-                      borderRadius: 'var(--yuzu-control-radius)',
-                    }}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Uninstall</span>
-                  </button>
-                </>
-              )}
-              {isExtensionPackage && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onDownloadZip(item)}
-                    className="px-2.5 py-1.5 text-xs border inline-flex items-center gap-1 cursor-pointer"
+                    onClick={() => onEditPublishedExtension!(item)}
+                    className="px-3 py-1.5 text-xs font-medium border inline-flex items-center gap-1.5 cursor-pointer"
                     style={{
                       backgroundColor: 'var(--yuzu-surface-alt)',
                       borderColor: 'var(--yuzu-hairline)',
@@ -828,202 +815,421 @@ export function MarketplaceDetailView({
                       borderRadius: 'var(--yuzu-control-radius)',
                     }}
                   >
-                    <FileArchive className="w-3.5 h-3.5" />
-                    <span>.zip</span>
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Edit Listing</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onForkToDeveloperHub(item)}
-                    className="px-2.5 py-1.5 text-xs border inline-flex items-center gap-1 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--yuzu-surface-alt)',
-                      borderColor: 'var(--yuzu-hairline)',
-                      color: 'var(--yuzu-text)',
-                      borderRadius: 'var(--yuzu-control-radius)',
-                    }}
-                  >
-                    <Wrench className="w-3.5 h-3.5" />
-                    <span>Remix in Studio</span>
-                  </button>
-                </>
-              )}
-              {item.themeDef && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const json = serializeThemeExportJson(item.themeDef!);
-                      const blob = new Blob([json], { type: 'application/json' });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = `${item.themeDef!.id}.yuzu-theme.json`;
-                      a.click();
-                      URL.revokeObjectURL(url);
-                    }}
-                    className="px-2.5 py-1.5 text-xs border inline-flex items-center gap-1 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--yuzu-surface-alt)',
-                      borderColor: 'var(--yuzu-hairline)',
-                      color: 'var(--yuzu-text)',
-                      borderRadius: 'var(--yuzu-control-radius)',
-                    }}
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Export JSON</span>
-                  </button>
-                  {item.themeDef.origin === 'custom' && !isExtensionPackage && onPublishCustomTheme && currentUser && (
-                    <button
-                      type="button"
-                      onClick={() => onPublishCustomTheme(item.themeDef!)}
-                      className="px-2.5 py-1.5 text-xs border cursor-pointer"
-                      style={{
-                        backgroundColor: 'var(--yuzu-surface-alt)',
-                        borderColor: 'var(--yuzu-hairline)',
-                        color: 'var(--yuzu-accent-text)',
-                        borderRadius: 'var(--yuzu-control-radius)',
-                      }}
-                    >
-                      Publish to Store
-                    </button>
-                  )}
-                  {item.themeDef.origin === 'custom' && !isExtensionPackage && onDeleteCustomTheme && (
-                    <button
-                      type="button"
-                      onClick={() => onDeleteCustomTheme(item.themeDef!.id)}
-                      className="px-2.5 py-1.5 text-xs border cursor-pointer"
-                      style={{
-                        backgroundColor: 'var(--yuzu-surface-alt)',
-                        borderColor: 'var(--yuzu-hairline)',
-                        color: 'var(--yuzu-red)',
-                        borderRadius: 'var(--yuzu-control-radius)',
-                      }}
-                    >
-                      Delete Theme
-                    </button>
-                  )}
-                  {item.themeDef.origin === 'community' &&
-                    !isBuiltinCommunityTheme &&
-                    !item.publishedExtension &&
-                    !item.installedExtension &&
-                    onDeleteCommunityTheme &&
-                    (confirmLocalDelete === 'community-theme' ? (
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConfirmLocalDelete(null);
-                            onDeleteCommunityTheme(item.themeDef!.id);
-                          }}
-                          className="px-2.5 py-1.5 text-xs font-semibold border cursor-pointer"
-                          style={{
-                            backgroundColor: 'var(--yuzu-red)',
-                            borderColor: 'var(--yuzu-red)',
-                            color: '#FFFFFF',
-                            borderRadius: 'var(--yuzu-control-radius)',
-                          }}
-                        >
-                          Confirm Remove
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmLocalDelete(null)}
-                          className="px-2 py-1.5 text-xs border cursor-pointer"
-                          style={{
-                            backgroundColor: 'var(--yuzu-surface-alt)',
-                            borderColor: 'var(--yuzu-hairline)',
-                            color: 'var(--yuzu-text-muted)',
-                            borderRadius: 'var(--yuzu-control-radius)',
-                          }}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmLocalDelete('community-theme')}
-                        className="px-2.5 py-1.5 text-xs border inline-flex items-center gap-1 cursor-pointer"
-                        style={{
-                          backgroundColor: 'var(--yuzu-surface-alt)',
-                          borderColor: 'var(--yuzu-hairline)',
-                          color: 'var(--yuzu-red)',
-                          borderRadius: 'var(--yuzu-control-radius)',
-                        }}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Remove Local Theme</span>
-                      </button>
-                    ))}
-                </>
-              )}
-              {item.devProject &&
-                onDeleteDevProject &&
-                (confirmLocalDelete === 'dev-project' ? (
-                  <div className="inline-flex items-center gap-1">
+                )}
+
+                {hasManageMenuItems && (
+                  <div ref={manageMenuRef} className="relative">
                     <button
                       type="button"
                       onClick={() => {
-                        setConfirmLocalDelete(null);
-                        onDeleteDevProject(item.devProject!.id, item.title);
+                        setMoreMenuOpen(false);
+                        setManageMenuOpen((prev) => {
+                          if (prev) {
+                            setConfirmAdminDelete(false);
+                            setConfirmLocalDelete(null);
+                          }
+                          return !prev;
+                        });
                       }}
-                      className="px-2.5 py-1.5 text-xs font-semibold border cursor-pointer"
+                      aria-haspopup="menu"
+                      aria-expanded={manageMenuOpen}
+                      className="px-3 py-1.5 text-xs font-medium border inline-flex items-center gap-1.5 cursor-pointer"
                       style={{
-                        backgroundColor: 'var(--yuzu-red)',
-                        borderColor: 'var(--yuzu-red)',
-                        color: '#FFFFFF',
+                        backgroundColor: manageMenuOpen
+                          ? 'var(--yuzu-surface-hover)'
+                          : 'var(--yuzu-surface-alt)',
+                        borderColor: manageMenuOpen
+                          ? 'var(--yuzu-border-strong)'
+                          : 'var(--yuzu-hairline)',
+                        color: 'var(--yuzu-text)',
                         borderRadius: 'var(--yuzu-control-radius)',
                       }}
                     >
-                      Confirm Delete
+                      <span>{canEditListing || item.installedExtension || canAdminManage ? 'Manage' : 'Actions'}</span>
+                      <ChevronDown className="w-3.5 h-3.5 opacity-75" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmLocalDelete(null)}
-                      className="px-2 py-1.5 text-xs border cursor-pointer"
+
+                    <AnimatedDropdown
+                      open={manageMenuOpen}
+                      role="menu"
+                      className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-2rem)] border py-1 z-40"
                       style={{
-                        backgroundColor: 'var(--yuzu-surface-alt)',
-                        borderColor: 'var(--yuzu-hairline)',
-                        color: 'var(--yuzu-text-muted)',
+                        backgroundColor: 'var(--yuzu-surface)',
+                        borderColor: 'var(--yuzu-border-strong)',
                         borderRadius: 'var(--yuzu-control-radius)',
+                        boxShadow: 'var(--yuzu-shadow-elevated)',
                       }}
                     >
-                      Cancel
-                    </button>
+                      {hasStatusGroup && (
+                        <>
+                          {canPublishInstalled && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={isBusy}
+                              onClick={() => {
+                                closeManageMenu();
+                                onPublishInstalledExtension!(item);
+                              }}
+                              className={menuRowClass}
+                              style={{ color: 'var(--yuzu-accent)', fontWeight: 600 }}
+                            >
+                              <Rocket className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>
+                                {item.publishedExtension ? 'Publish Update' : 'Publish to Marketplace'}
+                              </span>
+                            </button>
+                          )}
+                          {canPublishCustomTheme && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                closeManageMenu();
+                                onPublishCustomTheme!(item.themeDef!);
+                              }}
+                              className={menuRowClass}
+                              style={{ color: 'var(--yuzu-accent)', fontWeight: 600 }}
+                            >
+                              <Rocket className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>Publish to Store</span>
+                            </button>
+                          )}
+                          {canRegisterCustomWidget && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                closeManageMenu();
+                                onRegisterCustomWidgetAsExtension(item);
+                              }}
+                              className={menuRowClass}
+                              style={{ color: 'var(--yuzu-text)' }}
+                            >
+                              <Blocks className="w-3.5 h-3.5 shrink-0" />
+                              <span>Register as Extension</span>
+                            </button>
+                          )}
+                          {item.installedExtension && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                onToggleEnableExtension(
+                                  item.installedExtension!,
+                                  !item.installedExtension!.enabled
+                                );
+                                closeManageMenu();
+                              }}
+                              className={menuRowClass}
+                              style={{
+                                color: item.installedExtension.enabled
+                                  ? 'var(--yuzu-green)'
+                                  : 'var(--yuzu-text-muted)',
+                              }}
+                            >
+                              <Power className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {item.installedExtension.enabled ? 'Enabled (click to disable)' : 'Disabled (click to enable)'}
+                              </span>
+                            </button>
+                          )}
+                        </>
+                      )}
+
+                      {hasStudioExportGroup && (
+                        <>
+                          {hasStatusGroup && (
+                            <div className="my-1 border-t" style={{ borderColor: 'var(--yuzu-hairline)' }} />
+                          )}
+                          {isExtensionPackage && (
+                            <>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  closeManageMenu();
+                                  onForkToDeveloperHub(item);
+                                }}
+                                className={menuRowClass}
+                                style={{ color: 'var(--yuzu-text)' }}
+                              >
+                                <Wrench className="w-3.5 h-3.5 shrink-0" />
+                                <span>Remix in Studio</span>
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  closeManageMenu();
+                                  onDownloadZip(item);
+                                }}
+                                className={menuRowClass}
+                                style={{ color: 'var(--yuzu-text)' }}
+                              >
+                                <FileArchive className="w-3.5 h-3.5 shrink-0" />
+                                <span>Download .zip</span>
+                              </button>
+                            </>
+                          )}
+                          {item.themeDef && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                const json = serializeThemeExportJson(item.themeDef!);
+                                const blob = new Blob([json], { type: 'application/json' });
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement('a');
+                                a.href = url;
+                                a.download = `${item.themeDef!.id}.yuzu-theme.json`;
+                                a.click();
+                                URL.revokeObjectURL(url);
+                                closeManageMenu();
+                              }}
+                              className={menuRowClass}
+                              style={{ color: 'var(--yuzu-text)' }}
+                            >
+                              <Download className="w-3.5 h-3.5 shrink-0" />
+                              <span>Export JSON</span>
+                            </button>
+                          )}
+                        </>
+                      )}
+
+                      {canAdminManage && (
+                        <>
+                          {(hasStatusGroup || hasStudioExportGroup) && (
+                            <div className="my-1 border-t" style={{ borderColor: 'var(--yuzu-hairline)' }} />
+                          )}
+                          <div
+                            className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide"
+                            style={{ color: 'var(--yuzu-text-subtle)' }}
+                          >
+                            Admin
+                          </div>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              onAdminToggleFeatured(
+                                item.publishedExtension!.id,
+                                !item.publishedExtension!.featured
+                              );
+                              closeManageMenu();
+                            }}
+                            title="Highlight this item in Discover Hero and recommendation rankings (Admin only)"
+                            className={menuRowClass}
+                            style={{
+                              color: item.featured ? 'var(--yuzu-accent)' : 'var(--yuzu-text)',
+                            }}
+                          >
+                            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                            <span>{item.featured ? 'Remove Featured' : 'Feature in Discover'}</span>
+                          </button>
+                          {onAdminDeletePublishedExtension &&
+                            (confirmAdminDelete ? (
+                              <div className="px-3 py-1.5 flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const pubId = item.publishedExtension!.id;
+                                    const name = item.publishedExtension!.displayName;
+                                    closeManageMenu();
+                                    onAdminDeletePublishedExtension(pubId, name);
+                                  }}
+                                  className="flex-1 px-2 py-1 text-[11px] font-semibold border cursor-pointer"
+                                  style={{
+                                    backgroundColor: 'var(--yuzu-red)',
+                                    borderColor: 'var(--yuzu-red)',
+                                    color: '#ffffff',
+                                    borderRadius: 'var(--yuzu-control-radius)',
+                                  }}
+                                >
+                                  Confirm Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmAdminDelete(false)}
+                                  className="px-2 py-1 text-[11px] border cursor-pointer"
+                                  style={{
+                                    backgroundColor: 'var(--yuzu-surface-alt)',
+                                    borderColor: 'var(--yuzu-hairline)',
+                                    color: 'var(--yuzu-text-muted)',
+                                    borderRadius: 'var(--yuzu-control-radius)',
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => setConfirmAdminDelete(true)}
+                                className={menuRowClass}
+                                style={{ color: 'var(--yuzu-red)' }}
+                              >
+                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>Delete Listing (Admin)</span>
+                              </button>
+                            ))}
+                        </>
+                      )}
+
+                      {hasDangerGroup && (
+                        <>
+                          {(hasStatusGroup || hasStudioExportGroup || canAdminManage) && (
+                            <div className="my-1 border-t" style={{ borderColor: 'var(--yuzu-hairline)' }} />
+                          )}
+                          {item.installedExtension && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                closeManageMenu();
+                                onUninstallItem(item);
+                              }}
+                              className={menuRowClass}
+                              style={{ color: 'var(--yuzu-red)' }}
+                            >
+                              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Uninstall</span>
+                            </button>
+                          )}
+                          {canDeleteCustomTheme && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                closeManageMenu();
+                                onDeleteCustomTheme!(item.themeDef!.id);
+                              }}
+                              className={menuRowClass}
+                              style={{ color: 'var(--yuzu-red)' }}
+                            >
+                              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Delete Theme</span>
+                            </button>
+                          )}
+                          {canDeleteCommunityTheme &&
+                            (confirmLocalDelete === 'community-theme' ? (
+                              <div className="px-3 py-1.5 flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const id = item.themeDef!.id;
+                                    closeManageMenu();
+                                    onDeleteCommunityTheme!(id);
+                                  }}
+                                  className="flex-1 px-2 py-1 text-[11px] font-semibold border cursor-pointer"
+                                  style={{
+                                    backgroundColor: 'var(--yuzu-red)',
+                                    borderColor: 'var(--yuzu-red)',
+                                    color: '#FFFFFF',
+                                    borderRadius: 'var(--yuzu-control-radius)',
+                                  }}
+                                >
+                                  Confirm Remove
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmLocalDelete(null)}
+                                  className="px-2 py-1 text-[11px] border cursor-pointer"
+                                  style={{
+                                    backgroundColor: 'var(--yuzu-surface-alt)',
+                                    borderColor: 'var(--yuzu-hairline)',
+                                    color: 'var(--yuzu-text-muted)',
+                                    borderRadius: 'var(--yuzu-control-radius)',
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => setConfirmLocalDelete('community-theme')}
+                                className={menuRowClass}
+                                style={{ color: 'var(--yuzu-red)' }}
+                              >
+                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>Remove Local Theme</span>
+                              </button>
+                            ))}
+                          {canDeleteDevProject &&
+                            (confirmLocalDelete === 'dev-project' ? (
+                              <div className="px-3 py-1.5 flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const id = item.devProject!.id;
+                                    const title = item.title;
+                                    closeManageMenu();
+                                    onDeleteDevProject!(id, title);
+                                  }}
+                                  className="flex-1 px-2 py-1 text-[11px] font-semibold border cursor-pointer"
+                                  style={{
+                                    backgroundColor: 'var(--yuzu-red)',
+                                    borderColor: 'var(--yuzu-red)',
+                                    color: '#FFFFFF',
+                                    borderRadius: 'var(--yuzu-control-radius)',
+                                  }}
+                                >
+                                  Confirm Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmLocalDelete(null)}
+                                  className="px-2 py-1 text-[11px] border cursor-pointer"
+                                  style={{
+                                    backgroundColor: 'var(--yuzu-surface-alt)',
+                                    borderColor: 'var(--yuzu-hairline)',
+                                    color: 'var(--yuzu-text-muted)',
+                                    borderRadius: 'var(--yuzu-control-radius)',
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => setConfirmLocalDelete('dev-project')}
+                                className={menuRowClass}
+                                style={{ color: 'var(--yuzu-red)' }}
+                              >
+                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>Delete Draft</span>
+                              </button>
+                            ))}
+                          {canDeleteCustomWidget && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                closeManageMenu();
+                                onDeleteCustomWidgetDef!(item.customWidgetDef!.id);
+                              }}
+                              className={menuRowClass}
+                              style={{ color: 'var(--yuzu-red)' }}
+                            >
+                              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Delete Custom Widget</span>
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </AnimatedDropdown>
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmLocalDelete('dev-project')}
-                    className="px-2.5 py-1.5 text-xs border inline-flex items-center gap-1 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--yuzu-surface-alt)',
-                      borderColor: 'var(--yuzu-hairline)',
-                      color: 'var(--yuzu-red)',
-                      borderRadius: 'var(--yuzu-control-radius)',
-                    }}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete Draft</span>
-                  </button>
-                ))}
-              {item.customWidgetDef && onDeleteCustomWidgetDef && (
-                <button
-                  type="button"
-                  onClick={() => onDeleteCustomWidgetDef(item.customWidgetDef!.id)}
-                  className="px-2.5 py-1.5 text-xs border inline-flex items-center gap-1 cursor-pointer"
-                  style={{
-                    backgroundColor: 'var(--yuzu-surface-alt)',
-                    borderColor: 'var(--yuzu-hairline)',
-                    color: 'var(--yuzu-red)',
-                    borderRadius: 'var(--yuzu-control-radius)',
-                  }}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete Custom Widget</span>
-                </button>
-              )}
-            </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </section>

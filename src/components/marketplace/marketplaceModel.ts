@@ -321,7 +321,7 @@ function isCustomWidgetTaggedExtension(ext: {
   );
 }
 
-function buildThemeDefFromExtension(params: {
+export function buildThemeDefFromExtension(params: {
   id: string;
   name: string;
   author: string;

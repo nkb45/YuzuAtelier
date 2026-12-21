@@ -10,6 +10,7 @@ import {
   ProjectData,
   ProjectTemplateKind,
   ProjectType,
+  StartupScreen,
   WorkspaceLayout,
 } from '../types';
 import { createDefaultConnectionGraph, sanitizeConnectionGraph } from './connectionEngine';
@@ -114,6 +115,32 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   widgetAddOrder: [],
   connectionTemplates: INITIAL_CONNECTION_TEMPLATES,
 };
+
+export function normalizeStartupScreen(value: unknown): 'home' | 'ide' {
+  if (value === 'ide' || value === 'last-project') return 'ide';
+  return 'home';
+}
+
+export function resolveStartupProjectId(
+  projects: ProjectData[],
+  settings: Pick<GlobalSettings, 'startupScreen' | 'lastActiveProjectId'>
+): string | null {
+  if (normalizeStartupScreen(settings.startupScreen) !== 'ide') {
+    return null;
+  }
+  const activeProjects = projects.filter((p) => p.trashedAt === null);
+  if (activeProjects.length === 0) return null;
+  if (
+    settings.lastActiveProjectId &&
+    activeProjects.some((p) => p.id === settings.lastActiveProjectId)
+  ) {
+    return settings.lastActiveProjectId;
+  }
+  const sorted = [...activeProjects].sort(
+    (a, b) => (b.lastOpenedAt || b.updatedAt || 0) - (a.lastOpenedAt || a.updatedAt || 0)
+  );
+  return sorted[0]?.id ?? null;
+}
 
 export function mergeGlobalSettings(raw?: Partial<GlobalSettings> | null): GlobalSettings {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
@@ -292,10 +319,7 @@ export function mergeGlobalSettings(raw?: Partial<GlobalSettings> | null): Globa
       src.aiRequireReviewConfirm,
       DEFAULT_GLOBAL_SETTINGS.aiRequireReviewConfirm
     ),
-    startupScreen:
-      src.startupScreen === 'home' || src.startupScreen === 'last-project'
-        ? src.startupScreen
-        : DEFAULT_GLOBAL_SETTINGS.startupScreen,
+    startupScreen: normalizeStartupScreen(src.startupScreen) as StartupScreen,
     lastActiveProjectId:
       typeof src.lastActiveProjectId === 'string' ? src.lastActiveProjectId.slice(0, 128) : null,
     autoSaveLayout: bool(src.autoSaveLayout, DEFAULT_GLOBAL_SETTINGS.autoSaveLayout),

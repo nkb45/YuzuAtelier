@@ -15,6 +15,8 @@ import {
   LayoutDashboard,
   Package,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
   Plus,
   RefreshCw,
@@ -182,7 +184,27 @@ export function DeveloperHubView({
   const [sdkTestResult, setSdkTestResult] = useState<string>('');
   const [showVisualGuide, setShowVisualGuide] = useState(false);
   const [visualGuideTab, setVisualGuideTab] = useState<DeveloperGuideTabId>('overview');
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('yuzucode_devhub_sidebar_open');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
   const zipInputRef = useRef<HTMLInputElement | null>(null);
+
+  const toggleSidebar = () => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('yuzucode_devhub_sidebar_open', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const openVisualGuideForSection = (overrideTab?: DeveloperGuideTabId) => {
     const inferred: DeveloperGuideTabId =
@@ -605,12 +627,46 @@ export function DeveloperHubView({
       className="h-screen w-screen flex flex-col overflow-hidden text-xs"
       style={{ backgroundColor: 'var(--yuzu-bg)', color: 'var(--yuzu-text)' }}
     >
+      {/* Shared hidden ZIP import input */}
+      <input
+        ref={zipInputRef}
+        type="file"
+        accept=".zip,.yuzu-ext.zip"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleImportZipFile(f);
+          e.target.value = '';
+        }}
+      />
+
       {/* Top Bar */}
       <header
         className="h-12 px-3 sm:px-4 border-b flex items-center justify-between gap-2 shrink-0"
         style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
       >
         <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-expanded={sidebarOpen}
+            aria-controls="yuzu-devhub-sidebar"
+            aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+            title={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+            className="p-1.5 border flex items-center justify-center cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)] shrink-0"
+            style={{
+              backgroundColor: sidebarOpen ? 'var(--yuzu-surface)' : 'var(--yuzu-active-tint)',
+              borderColor: 'var(--yuzu-hairline)',
+              color: 'var(--yuzu-text)',
+            }}
+          >
+            {sidebarOpen ? (
+              <PanelLeftClose className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <PanelLeftOpen className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+          </button>
+
           <button
             type="button"
             onClick={onBackToIde}
@@ -667,10 +723,16 @@ export function DeveloperHubView({
         </div>
       </header>
 
-      {/* Body with Dedicated Developer Sidebar */}
+      {/* Body with Collapsible Dedicated Developer Sidebar */}
       <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
         <aside
-          className="w-full md:w-56 border-b md:border-b-0 md:border-r flex md:flex-col overflow-x-auto md:overflow-y-auto shrink-0 p-2 gap-0.5"
+          id="yuzu-devhub-sidebar"
+          aria-hidden={!sidebarOpen}
+          className={
+            sidebarOpen
+              ? 'w-full md:w-56 max-h-40 md:max-h-none border-b md:border-b-0 md:border-r flex md:flex-col overflow-x-auto md:overflow-y-auto shrink-0 p-2 gap-0.5 transition-[width,max-height,opacity,padding] duration-200 ease-out opacity-100'
+              : 'w-full md:w-0 max-h-0 md:max-h-none border-b-0 md:border-r-0 flex md:flex-col overflow-hidden shrink-0 p-0 gap-0.5 transition-[width,max-height,opacity,padding] duration-200 ease-out opacity-0 pointer-events-none'
+          }
           style={{ backgroundColor: 'var(--yuzu-sidebar-bg)', borderColor: 'var(--yuzu-hairline)' }}
         >
           {NAV_ITEMS.map((item) => {
@@ -679,6 +741,7 @@ export function DeveloperHubView({
               <button
                 key={item.id}
                 type="button"
+                tabIndex={sidebarOpen ? 0 : -1}
                 onClick={() => setSection(item.id)}
                 className="px-2.5 py-2 text-left font-medium flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 rounded-[var(--yuzu-control-radius)] hover:bg-[var(--yuzu-hover-tint)]"
                 style={{
@@ -1379,17 +1442,6 @@ export function DeveloperHubView({
                   </p>
                 </div>
                 <div>
-                  <input
-                    ref={zipInputRef}
-                    type="file"
-                    accept=".zip"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handleImportZipFile(f);
-                      e.target.value = '';
-                    }}
-                  />
                   <button
                     type="button"
                     onClick={() => zipInputRef.current?.click()}
@@ -1563,26 +1615,38 @@ export function DeveloperHubView({
                     Publish your widgets, plugins, and themes directly to the YuzuCode Marketplace under your username with a custom HTTPS icon URL.
                   </p>
                 </div>
-                {projects.length > 0 && (
-                  <label className="space-y-1 min-w-[240px]">
-                    <span className="text-[10px] uppercase tracking-wider font-semibold block" style={{ color: 'var(--yuzu-text-muted)' }}>
-                      Project to Publish
-                    </span>
-                    <select
-                      aria-label="Project to publish"
-                      value={activeProject?.id || ''}
-                      onChange={(e) => setActiveProjectId(e.target.value || null)}
-                      className="w-full px-2.5 py-1.5 border rounded-[var(--yuzu-control-radius)]"
-                      style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
-                    >
-                      {projects.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.manifest.displayName} ({p.kind} · v{p.manifest.version})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
+                <div className="flex flex-wrap items-end gap-2">
+                  {projects.length > 0 && (
+                    <label className="space-y-1 min-w-[240px]">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold block" style={{ color: 'var(--yuzu-text-muted)' }}>
+                        Project to Publish
+                      </span>
+                      <select
+                        aria-label="Project to publish"
+                        value={activeProject?.id || ''}
+                        onChange={(e) => setActiveProjectId(e.target.value || null)}
+                        className="w-full px-2.5 py-1.5 border rounded-[var(--yuzu-control-radius)]"
+                        style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                      >
+                        {projects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.manifest.displayName} ({p.kind} · v{p.manifest.version})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => zipInputRef.current?.click()}
+                    className="px-3 py-1.5 border font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--yuzu-hover-tint)] rounded-[var(--yuzu-control-radius)] shrink-0"
+                    style={{ backgroundColor: 'var(--yuzu-surface)', borderColor: 'var(--yuzu-hairline)' }}
+                    title="Import a .zip / .yuzuext.zip extension package to publish"
+                  >
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Import ZIP</span>
+                  </button>
+                </div>
               </div>
 
               {!user ? (
@@ -1652,6 +1716,15 @@ export function DeveloperHubView({
                       style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
                     >
                       New Plugin
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => zipInputRef.current?.click()}
+                      className="px-3 py-1.5 border font-medium inline-flex items-center gap-1.5 cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                      style={{ backgroundColor: 'var(--yuzu-bg)', borderColor: 'var(--yuzu-hairline)' }}
+                    >
+                      <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Import ZIP</span>
                     </button>
                   </div>
                 </div>

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeEffectiveThemeColors, OFFICIAL_THEMES } from '../data/themes';
-import { mergeGlobalSettings } from './storage';
+import { createEmptyProject, mergeGlobalSettings, normalizeStartupScreen, resolveStartupProjectId } from './storage';
 import {
   deriveCustomTheme,
   formatKeyboardEventToShortcut,
@@ -136,4 +136,63 @@ test('validateThemeDefinition and mergeGlobalSettings preserve dotted extension 
   assert.equal(merged.communityThemes[0]?.id, 'theme.yuzu.atelier-4pck');
   assert.equal(merged.communityThemes[0]?.authorUid, 'user_abc123');
 });
+
+test('normalizeStartupScreen and mergeGlobalSettings support home, ide, and legacy last-project', () => {
+  assert.equal(normalizeStartupScreen('home'), 'home');
+  assert.equal(normalizeStartupScreen('ide'), 'ide');
+  assert.equal(normalizeStartupScreen('last-project'), 'ide');
+  assert.equal(normalizeStartupScreen('unknown'), 'home');
+  assert.equal(mergeGlobalSettings({ startupScreen: 'ide' }).startupScreen, 'ide');
+  assert.equal(mergeGlobalSettings({ startupScreen: 'last-project' }).startupScreen, 'ide');
+  assert.equal(mergeGlobalSettings({}).startupScreen, 'home');
+});
+
+test('resolveStartupProjectId selects lastActiveProjectId or falls back to latest active project when startupScreen is ide', () => {
+  const mkProj = (name: string) =>
+    createEmptyProject({
+      name,
+      description: '',
+      type: 'multi-file',
+      icon: 'FolderCode',
+      color: '#D97706',
+      tags: [],
+    });
+  const p1 = mkProj('Older');
+  p1.updatedAt = 1000;
+  p1.lastOpenedAt = 1000;
+  const p2 = mkProj('Newer');
+  p2.updatedAt = 2000;
+  p2.lastOpenedAt = 2000;
+  const trashed = mkProj('Trashed');
+  trashed.trashedAt = 3000;
+
+  assert.equal(
+    resolveStartupProjectId([p1, p2], { startupScreen: 'home', lastActiveProjectId: p1.id }),
+    null
+  );
+  assert.equal(
+    resolveStartupProjectId([p1, p2], { startupScreen: 'ide', lastActiveProjectId: p1.id }),
+    p1.id
+  );
+  assert.equal(
+    resolveStartupProjectId([p1, p2, trashed], { startupScreen: 'ide', lastActiveProjectId: trashed.id }),
+    p2.id
+  );
+  assert.equal(
+    resolveStartupProjectId([p1, p2], { startupScreen: 'last-project', lastActiveProjectId: null }),
+    p2.id
+  );
+  assert.equal(
+    resolveStartupProjectId([trashed], { startupScreen: 'ide', lastActiveProjectId: null }),
+    null
+  );
+});
+
+test('searchSettingsItems finds startup screen setting by home or ide keywords', () => {
+  const ideHits = searchSettingsItems('ide');
+  assert.ok(ideHits.some((h) => h.id === 'set-ws-startup'));
+  const homeHits = searchSettingsItems('home');
+  assert.ok(homeHits.some((h) => h.id === 'set-ws-startup'));
+});
+
 

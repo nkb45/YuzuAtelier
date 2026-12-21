@@ -4,7 +4,7 @@ export type ThemeId = string;
 export type ThemeOrigin = 'official' | 'community' | 'custom';
 export type ThemeTone = 'light' | 'dark' | 'colorful';
 export type UiDensity = 'compact' | 'comfortable' | 'spacious';
-export type StartupScreen = 'home' | 'last-project';
+export type StartupScreen = 'home' | 'ide' | 'last-project';
 export type DefaultLayoutPreset = 'blank' | 'standard-cpp' | 'competitive';
 
 export type LayoutPresetId =

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import {
   ArrowLeft,
   Blocks,
@@ -173,6 +174,39 @@ const PRIMARY_NAV_ITEMS: Array<{
   { id: 'library', label: 'My Library', Icon: Library },
 ];
 
+const MARKETPLACE_TAB_ORDER: Record<CanonicalMarketplaceTab, number> = {
+  discover: 0,
+  widgets: 1,
+  plugins: 2,
+  themes: 3,
+  'custom-widgets': 4,
+  library: 5,
+  search: 6,
+};
+
+const MARKETPLACE_EASE = [0.22, 1, 0.36, 1] as const;
+
+const viewSlideVariants = {
+  enter: ({ direction, isInitial }: { direction: number; isInitial: boolean }) =>
+    isInitial
+      ? { opacity: 0, y: 18, x: 0, scale: 0.994 }
+      : { opacity: 0, x: direction >= 0 ? 36 : -36, y: 0, scale: 1 },
+  center: {
+    opacity: 1,
+    x: 0,
+    y: 0,
+    scale: 1,
+    transition: { duration: 0.24, ease: MARKETPLACE_EASE },
+  },
+  exit: ({ direction }: { direction: number; isInitial: boolean }) => ({
+    opacity: 0,
+    x: direction >= 0 ? -24 : 24,
+    y: 0,
+    scale: 1,
+    transition: { duration: 0.14, ease: MARKETPLACE_EASE },
+  }),
+};
+
 export function ExtensionMarketplaceView({
   initialTab = 'discover',
   initialFocusExtensionId = null,
@@ -248,6 +282,10 @@ export function ExtensionMarketplaceView({
   const [selectedItemUid, setSelectedItemUid] = useState<string | null>(null);
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
 
+  const [tabDirection, setTabDirection] = useState(1);
+  const hasInteractedRef = useRef(false);
+  const prevTabRef = useRef<CanonicalMarketplaceTab>(initialNormalized.tab);
+
   const [devProjects, setDevProjects] = useState<ExtensionDevProject[]>([]);
   const [localPermissionsList, setLocalPermissionsList] = useState<ExtensionPermissionRecord[]>([]);
   const [localVersionsList, setLocalVersionsList] = useState<ExtensionVersionRecord[]>([]);
@@ -309,14 +347,21 @@ export function ExtensionMarketplaceView({
   // Sync URL-initiated tab updates
   useEffect(() => {
     const norm = normalizeMarketplaceTab(initialTab);
+    if (norm.tab !== prevTabRef.current) {
+      hasInteractedRef.current = true;
+      setTabDirection(
+        MARKETPLACE_TAB_ORDER[norm.tab] >= MARKETPLACE_TAB_ORDER[prevTabRef.current] ? 1 : -1
+      );
+      prevTabRef.current = norm.tab;
+    }
     setActiveTab(norm.tab);
     if (norm.librarySubTab) setLibrarySubTab(norm.librarySubTab);
   }, [initialTab]);
 
-  // Reset scroll position whenever navigating between Marketplace tabs, items, collections, or library sub-tabs
+  // Reset scroll position when switching library sub-tabs (main view switches scroll in AnimatePresence onExitComplete)
   useEffect(() => {
     scrollMarketplaceToTop('auto');
-  }, [activeTab, selectedItemUid, activeCollectionId, librarySubTab, scrollMarketplaceToTop]);
+  }, [librarySubTab, scrollMarketplaceToTop]);
 
   // Load local dev projects, permissions, versions, reviews, collections & admin check
   const loadStoreMetadata = useCallback(async () => {
@@ -506,6 +551,8 @@ export function ExtensionMarketplaceView({
 
   const handleSelectItem = useCallback(
     (item: MarketplaceItem) => {
+      hasInteractedRef.current = true;
+      setTabDirection(1);
       setSelectedItemUid(item.uid);
       setSearchFocused(false);
       onRecordStoreView?.(item.uid);
@@ -515,6 +562,15 @@ export function ExtensionMarketplaceView({
 
   const handleNavigateTab = useCallback(
     (tab: CanonicalMarketplaceTab, filterPatch?: Partial<MarketplaceFilterState>) => {
+      hasInteractedRef.current = true;
+      const fromOrder = MARKETPLACE_TAB_ORDER[prevTabRef.current] ?? 0;
+      const toOrder = MARKETPLACE_TAB_ORDER[tab] ?? 0;
+      if (selectedItemUid || activeCollectionId) {
+        setTabDirection(toOrder >= fromOrder ? 1 : -1);
+      } else if (toOrder !== fromOrder) {
+        setTabDirection(toOrder > fromOrder ? 1 : -1);
+      }
+      prevTabRef.current = tab;
       setSelectedItemUid(null);
       setActiveCollectionId(null);
       setActiveTab(tab);
@@ -526,9 +582,8 @@ export function ExtensionMarketplaceView({
           query: tab === 'search' ? prev.query : '',
         }));
       }
-      scrollMarketplaceToTop('auto');
     },
-    [scrollMarketplaceToTop]
+    [selectedItemUid, activeCollectionId]
   );
 
   const handleSubmitSearch = useCallback(
@@ -539,6 +594,9 @@ export function ExtensionMarketplaceView({
         const updated = recordMarketplaceSearchHistory(nextQ);
         setSearchHistory(updated);
       }
+      hasInteractedRef.current = true;
+      setTabDirection(1);
+      prevTabRef.current = 'search';
       setSelectedItemUid(null);
       setActiveCollectionId(null);
       setActiveTab('search');
@@ -995,6 +1053,11 @@ export function ExtensionMarketplaceView({
           'ok',
           `「${parsed.manifest.displayName}」をインポートしました。マイライブラリまたは開発者ハブから公開できます。`
         );
+        hasInteractedRef.current = true;
+        setTabDirection(
+          MARKETPLACE_TAB_ORDER.library >= MARKETPLACE_TAB_ORDER[prevTabRef.current] ? 1 : -1
+        );
+        prevTabRef.current = 'library';
         setActiveTab('library');
         setLibrarySubTab('installed');
       } catch (err: unknown) {
@@ -1201,8 +1264,23 @@ export function ExtensionMarketplaceView({
     [selectedItem, localVersionsList]
   );
 
+  const activeViewKey = selectedItem
+    ? `detail:${selectedItem.uid}`
+    : activeCollection
+    ? `collection:${activeCollection.id}`
+    : `tab:${activeTab}`;
+
+  const viewMotionCustom = {
+    direction: tabDirection,
+    isInitial: !hasInteractedRef.current,
+  };
+
   return (
-    <div
+    <MotionConfig reducedMotion="user">
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.2, ease: MARKETPLACE_EASE }}
       className="h-screen w-screen flex flex-col overflow-hidden"
       style={{ backgroundColor: 'var(--yuzu-bg)', color: 'var(--yuzu-text)' }}
     >
@@ -1220,7 +1298,10 @@ export function ExtensionMarketplaceView({
       />
 
       {/* Global Header */}
-      <header
+      <motion.header
+        initial={{ opacity: 0, y: -10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.24, ease: MARKETPLACE_EASE }}
         className="shrink-0 z-30 border-b"
         style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
       >
@@ -1508,9 +1589,8 @@ export function ExtensionMarketplaceView({
                     e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
                     handleNavigateTab(id);
                   }}
-                  className="px-3.5 py-2.5 text-xs whitespace-nowrap shrink-0 border-b-2 inline-flex items-center gap-1.5 cursor-pointer"
+                  className="relative px-3.5 py-2.5 text-xs whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   style={{
-                    borderColor: active ? 'var(--yuzu-accent)' : 'transparent',
                     color: active ? 'var(--yuzu-text)' : 'var(--yuzu-text-muted)',
                     fontWeight: active ? 600 : 500,
                   }}
@@ -1530,25 +1610,38 @@ export function ExtensionMarketplaceView({
                       {updatableCount}
                     </span>
                   )}
+                  {active && (
+                    <motion.span
+                      layoutId="yuzu-marketplace-tab-underline"
+                      transition={{ type: 'spring', stiffness: 460, damping: 36, mass: 0.7 }}
+                      className="absolute left-0 right-0 bottom-0 h-[2px]"
+                      style={{ backgroundColor: 'var(--yuzu-accent)' }}
+                    />
+                  )}
                 </button>
               );
             })}
             {activeTab === 'search' && !selectedItem && (
               <button
                 type="button"
-                className="px-3.5 py-2.5 text-xs whitespace-nowrap border-b-2 inline-flex items-center gap-1.5 font-semibold"
+                className="relative px-3.5 py-2.5 text-xs whitespace-nowrap inline-flex items-center gap-1.5 font-semibold"
                 style={{
-                  borderColor: 'var(--yuzu-accent)',
                   color: 'var(--yuzu-text)',
                 }}
               >
                 <Search className="w-3.5 h-3.5" />
                 <span>Search Results</span>
+                <motion.span
+                  layoutId="yuzu-marketplace-tab-underline"
+                  transition={{ type: 'spring', stiffness: 460, damping: 36, mass: 0.7 }}
+                  className="absolute left-0 right-0 bottom-0 h-[2px]"
+                  style={{ backgroundColor: 'var(--yuzu-accent)' }}
+                />
               </button>
             )}
           </nav>
         </div>
-      </header>
+      </motion.header>
 
       {/* Active Live Theme Preview Bar */}
       {previewTheme && (
@@ -1601,6 +1694,19 @@ export function ExtensionMarketplaceView({
         className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden"
       >
         <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-20">
+        <AnimatePresence
+          mode="wait"
+          custom={viewMotionCustom}
+          onExitComplete={() => scrollMarketplaceToTop('auto')}
+        >
+          <motion.div
+            key={activeViewKey}
+            custom={viewMotionCustom}
+            variants={viewSlideVariants}
+            initial="enter"
+            animate="center"
+            exit="exit"
+          >
         {selectedItem ? (
           <MarketplaceDetailView
             item={selectedItem}
@@ -1618,7 +1724,11 @@ export function ExtensionMarketplaceView({
             isComparing={compareIds.includes(selectedItem.uid)}
             compareFull={compareIds.length >= 4}
             backLabel={`Back to ${activeCollection ? activeCollection.title : activeTab === 'library' ? 'My Library' : activeTab}`}
-            onBack={() => setSelectedItemUid(null)}
+            onBack={() => {
+              hasInteractedRef.current = true;
+              setTabDirection(-1);
+              setSelectedItemUid(null);
+            }}
             onSelectItem={handleSelectItem}
             onPrimaryAction={(it) => void handlePrimaryAction(it)}
             onUninstallItem={(it) => void handleUninstallItem(it)}
@@ -1683,19 +1793,27 @@ export function ExtensionMarketplaceView({
             }}
             onDeleteCustomTheme={(themeId) => {
               onDeleteCustomTheme(themeId);
+              hasInteractedRef.current = true;
+              setTabDirection(-1);
               setSelectedItemUid(null);
             }}
             onDeleteCommunityTheme={(themeId) => {
               onDeleteCommunityTheme(themeId);
+              hasInteractedRef.current = true;
+              setTabDirection(-1);
               setSelectedItemUid(null);
             }}
             onDeleteCustomWidgetDef={(defId) => {
               onDeleteCustomWidgetDef?.(defId);
+              hasInteractedRef.current = true;
+              setTabDirection(-1);
               setSelectedItemUid(null);
             }}
             onDeleteDevProject={(projectId, title) => {
               void deleteDevProject(projectId)
                 .then(async () => {
+                  hasInteractedRef.current = true;
+                  setTabDirection(-1);
                   setSelectedItemUid(null);
                   await loadStoreMetadata();
                   emitNotice('ok', `Draft "${title}" deleted.`);
@@ -1717,6 +1835,8 @@ export function ExtensionMarketplaceView({
             onAdminDeletePublishedExtension={(pubId, displayName) => {
               void deletePublishedExtension(pubId)
                 .then(() => {
+                  hasInteractedRef.current = true;
+                  setTabDirection(-1);
                   setSelectedItemUid(null);
                   onRefreshAll();
                   emitNotice('ok', `「${displayName}」をマーケットプレイスから削除しました。`);
@@ -1746,6 +1866,8 @@ export function ExtensionMarketplaceView({
             onOpenCreatorProfile={(uidOrHandle, name) => onOpenCreatorProfile?.(uidOrHandle, name)}
             onNavigateTab={handleNavigateTab}
             onOpenCollection={(col) => {
+              hasInteractedRef.current = true;
+              setTabDirection(1);
               setActiveCollectionId(col.id);
               setFilters(DEFAULT_MARKETPLACE_FILTERS);
             }}
@@ -1798,13 +1920,19 @@ export function ExtensionMarketplaceView({
             onToggleCompare={handleToggleCompare}
             onPreviewTheme={onStartPreviewTheme}
             onOpenCreatorProfile={(uidOrHandle, name) => onOpenCreatorProfile?.(uidOrHandle, name)}
-            onCloseCollection={() => setActiveCollectionId(null)}
+            onCloseCollection={() => {
+              hasInteractedRef.current = true;
+              setTabDirection(-1);
+              setActiveCollectionId(null);
+            }}
             onOpenDeveloperHub={(sec) => onOpenDeveloperHub(sec)}
             onOpenZipImport={() => zipInputRef.current?.click()}
             onOpenThemeImport={() => setThemeImportOpen(true)}
             onOpenCustomWidgetCreator={() => setQuickCustomWidgetOpen(true)}
           />
         )}
+          </motion.div>
+        </AnimatePresence>
         </div>
       </main>
 
@@ -1880,12 +2008,15 @@ export function ExtensionMarketplaceView({
           emitNotice('ok', msg);
         }}
         onDeleted={(_id, msg) => {
+          hasInteractedRef.current = true;
+          setTabDirection(-1);
           setSelectedItemUid(null);
           onRefreshAll();
           emitNotice('ok', msg);
         }}
         onNotice={emitNotice}
       />
-    </div>
+    </motion.div>
+    </MotionConfig>
   );
 }

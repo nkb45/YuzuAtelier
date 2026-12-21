@@ -59,6 +59,7 @@ import {
   validateSocialHandle,
 } from '../utils/publicProfileUtils';
 import { ExtensionIcon } from './IconResolver';
+import { buildThemeDefFromExtension } from './marketplace/marketplaceModel';
 import { AnimatedModal } from './ui';
 
 export type PublicProfileModalTab = 'profile' | 'edit' | 'directory';
@@ -312,12 +313,45 @@ export function PublicProfileModal({
 
   const creatorThemes = useMemo(() => {
     if (!effectiveTargetUid) return [];
-    return publishedThemes.filter((t) => t.authorUid === effectiveTargetUid);
-  }, [publishedThemes, effectiveTargetUid]);
+    const byId = new Map<string, ThemeDefinition>();
+    for (const t of publishedThemes) {
+      if (t.authorUid === effectiveTargetUid) {
+        byId.set(t.id, t);
+      }
+    }
+    for (const ext of publishedExtensions) {
+      if (ext.authorUid !== effectiveTargetUid || ext.status !== 'published' || ext.kind !== 'theme') {
+        continue;
+      }
+      const themeId = ext.extensionId || ext.id;
+      if (byId.has(themeId)) continue;
+      const converted = buildThemeDefFromExtension({
+        id: themeId,
+        name: ext.displayName || ext.name,
+        author: ext.author,
+        authorUid: ext.authorUid,
+        description: ext.description || 'Community theme for YuzuCode.',
+        origin: 'community',
+        version: ext.version,
+        updatedAt: ext.updatedAt,
+        tags: ext.tags || [],
+        likeCount: ext.likeCount || 0,
+        themeDoc: ext.themeDoc,
+        manifestTheme: ext.manifest.theme,
+        files: ext.filesMap,
+      });
+      if (converted) {
+        byId.set(themeId, converted);
+      }
+    }
+    return Array.from(byId.values());
+  }, [publishedThemes, publishedExtensions, effectiveTargetUid]);
 
   const creatorExtensions = useMemo(() => {
     if (!effectiveTargetUid) return [];
-    return publishedExtensions.filter((e) => e.authorUid === effectiveTargetUid);
+    return publishedExtensions.filter(
+      (e) => e.authorUid === effectiveTargetUid && e.status === 'published' && e.kind !== 'theme'
+    );
   }, [publishedExtensions, effectiveTargetUid]);
 
   useEffect(() => {
@@ -895,8 +929,19 @@ export function PublicProfileModal({
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {filteredDirectory.map((creator) => {
-                    const themeCount = publishedThemes.filter((t) => t.authorUid === creator.uid).length;
-                    const extCount = publishedExtensions.filter((e) => e.authorUid === creator.uid).length;
+                    const creatorPubExts = publishedExtensions.filter(
+                      (e) => e.authorUid === creator.uid && e.status === 'published'
+                    );
+                    const themeExtIds = new Set(
+                      creatorPubExts
+                        .filter((e) => e.kind === 'theme')
+                        .map((e) => e.extensionId || e.id)
+                    );
+                    const legacyThemeCount = publishedThemes.filter(
+                      (t) => t.authorUid === creator.uid && !themeExtIds.has(t.id)
+                    ).length;
+                    const themeCount = legacyThemeCount + themeExtIds.size;
+                    const extCount = creatorPubExts.filter((e) => e.kind !== 'theme').length;
                     const creatorBanner = resolveProfileBannerStyle(
                       creator.bannerColor,
                       creator.uid || creator.handle || creator.displayName
@@ -1835,7 +1880,7 @@ export function PublicProfileModal({
                         </div>
                         <div className="text-[11px] flex items-center gap-1.5" style={{ color: 'var(--yuzu-text-muted)' }}>
                           <Blocks className="w-3 h-3" style={{ color: 'var(--yuzu-accent)' }} aria-hidden="true" />
-                          <span>Extensions{totalInstalls > 0 ? ` · ${totalInstalls} installs` : ''}</span>
+                          <span>Widgets &amp; Plugins{totalInstalls > 0 ? ` · ${totalInstalls} installs` : ''}</span>
                         </div>
                       </div>
                       <div

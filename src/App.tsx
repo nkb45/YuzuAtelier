@@ -159,7 +159,9 @@ import {
   deleteProjectFromDb,
   loadAllProjects,
   loadGlobalSettings,
+  normalizeStartupScreen,
   replaceAllBackupData,
+  resolveStartupProjectId,
   saveGlobalSettings,
   saveProjectToDb,
   validateBackupPayload,
@@ -200,8 +202,46 @@ type FullScreenPortalState =
   | { view: 'marketplace'; tab: MarketplaceTab; focusId?: string | null }
   | { view: 'devhub'; section: DeveloperHubSection; projectId?: string | null };
 
+function buildStarterIdeProject(s: GlobalSettings): ProjectData {
+  const baseProj = createEmptyProject({
+    name: 'Main Project',
+    description: 'Default IDE workspace project',
+    type: 'multi-file',
+    icon: 'FolderCode',
+    color: '#D97706',
+    tags: ['cpp'],
+    template: 'hello-world',
+    compilerDefaults: {
+      standard: s.defaultCppStandard,
+      options: s.defaultCompilerOptions,
+      cpuTimeLimitSec: s.defaultExecutionTimeoutSec,
+      stdin: s.defaultStdin,
+    },
+    defaultRowHeight: s.defaultWidgetRowHeight,
+  });
+  const available = [...STANDARD_LAYOUT_PRESETS, ...s.customLayouts];
+  const fallbackLayoutId =
+    s.defaultLayoutId || mapLegacyPresetToLayoutId(s.defaultLayoutPreset) || 'layout-default';
+  const chosenLayout =
+    available.find((l) => l.id === fallbackLayoutId) ||
+    available.find((l) => l.id === 'layout-default') ||
+    STANDARD_LAYOUT_PRESETS[0];
+  const workspace = buildWorkspaceFromSavedLayout({
+    layout: chosenLayout,
+    files: baseProj.files,
+    rowHeight: s.defaultWidgetRowHeight,
+    headerMode: s.defaultPanelHeaderMode,
+    preserveWidgetStates: false,
+  });
+  return {
+    ...baseProj,
+    activeLayoutId: chosenLayout.id,
+    workspace,
+  };
+}
+
 export default function App() {
-  const { user, openAuthModal } = useAuth();
+  const { user, authReady, authModalOpen, openAuthModal } = useAuth();
   const [projects, setProjects] = useState<ProjectData[]>([]);
   const [settings, setSettings] = useState<GlobalSettings>(DEFAULT_GLOBAL_SETTINGS);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -398,6 +438,9 @@ export default function App() {
   installedExtensionsRef.current = installedExtensions;
   const extensionPermissionsMapRef = useRef<Record<string, ExtensionPermissionId[]>>(extensionPermissionsMap);
   extensionPermissionsMapRef.current = extensionPermissionsMap;
+  const pendingMarketplaceRef = useRef<{ tab: MarketplaceTab; focusId?: string | null } | null>(null);
+  const userNavigatedHomeRef = useRef(false);
+  const startupIdeHandledRef = useRef(false);
 
   const showNotice = useCallback((kind: 'ok' | 'err', text: string) => {
     setToast({ kind, text });
@@ -488,11 +531,18 @@ export default function App() {
 
   const openMarketplaceView = useCallback(
     (tab: MarketplaceTab = 'discover', focusId?: string | null) => {
+      if (!user) {
+        pendingMarketplaceRef.current = { tab, focusId: focusId || null };
+        showNotice('err', 'Please sign in to open the Marketplace.');
+        openAuthModal('signin');
+        return;
+      }
+      pendingMarketplaceRef.current = null;
       const next: FullScreenPortalState = { view: 'marketplace', tab, focusId: focusId || null };
       setFullScreenView(next);
       syncPortalQueryToUrl(next);
     },
-    [syncPortalQueryToUrl]
+    [openAuthModal, showNotice, syncPortalQueryToUrl, user]
   );
 
   const openDeveloperHubView = useCallback(
@@ -526,7 +576,15 @@ export default function App() {
         if (viewParam === 'marketplace') {
           const tabParam = (params.get('tab') as MarketplaceTab | null) || 'discover';
           const extParam = params.get('ext');
-          setFullScreenView({ view: 'marketplace', tab: tabParam, focusId: extParam });
+          if (authReady && !user) {
+            pendingMarketplaceRef.current = { tab: tabParam, focusId: extParam };
+            setFullScreenView(null);
+            syncPortalQueryToUrl(null);
+            showNotice('err', 'Sign in is required to open the Marketplace.');
+            openAuthModal('signin');
+          } else {
+            setFullScreenView({ view: 'marketplace', tab: tabParam, focusId: extParam });
+          }
         } else if (viewParam === 'devhub') {
           const secParam = (params.get('section') as DeveloperHubSection | null) || 'overview';
           const projParam = params.get('project');
@@ -539,7 +597,39 @@ export default function App() {
     checkUrlQueries();
     window.addEventListener('popstate', checkUrlQueries);
     return () => window.removeEventListener('popstate', checkUrlQueries);
-  }, []);
+  }, [authReady, openAuthModal, showNotice, syncPortalQueryToUrl, user]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user) {
+      if (fullScreenView?.view === 'marketplace') {
+        pendingMarketplaceRef.current = {
+          tab: fullScreenView.tab,
+          focusId: fullScreenView.focusId || null,
+        };
+        setFullScreenView(null);
+        syncPortalQueryToUrl(null);
+        showNotice('err', 'Sign in is required to open the Marketplace.');
+        openAuthModal('signin');
+        return;
+      }
+      if (!authModalOpen) {
+        pendingMarketplaceRef.current = null;
+      }
+      return;
+    }
+    if (pendingMarketplaceRef.current) {
+      const pending = pendingMarketplaceRef.current;
+      pendingMarketplaceRef.current = null;
+      const next: FullScreenPortalState = {
+        view: 'marketplace',
+        tab: pending.tab,
+        focusId: pending.focusId || null,
+      };
+      setFullScreenView(next);
+      syncPortalQueryToUrl(next);
+    }
+  }, [authModalOpen, authReady, fullScreenView, openAuthModal, showNotice, syncPortalQueryToUrl, user]);
 
   // Load projects & settings from IndexedDB on mount
   useEffect(() => {
@@ -553,14 +643,11 @@ export default function App() {
         if (!mounted) return;
         setProjects(loadedProjects);
         setSettings(loadedSettings);
-        if (
-          loadedSettings.startupScreen === 'last-project' &&
-          loadedSettings.lastActiveProjectId &&
-          loadedProjects.some(
-            (p) => p.id === loadedSettings.lastActiveProjectId && p.trashedAt === null
-          )
-        ) {
-          setActiveProjectId(loadedSettings.lastActiveProjectId);
+        const startupProjectId = !userNavigatedHomeRef.current
+          ? resolveStartupProjectId(loadedProjects, loadedSettings)
+          : null;
+        if (startupProjectId) {
+          setActiveProjectId(startupProjectId);
         }
       } catch (err: unknown) {
         showNotice('err', err instanceof Error ? err.message : 'Failed to load data from IndexedDB.');
@@ -742,12 +829,11 @@ export default function App() {
           if (currActiveId && nextProjects.some((p) => p.id === currActiveId && p.trashedAt === null)) {
             return currActiveId;
           }
-          if (
-            nextSettings.startupScreen === 'last-project' &&
-            nextSettings.lastActiveProjectId &&
-            nextProjects.some((p) => p.id === nextSettings.lastActiveProjectId && p.trashedAt === null)
-          ) {
-            return nextSettings.lastActiveProjectId;
+          if (!userNavigatedHomeRef.current) {
+            const startupProjectId = resolveStartupProjectId(nextProjects, nextSettings);
+            if (startupProjectId) {
+              return startupProjectId;
+            }
           }
           return null;
         });
@@ -1212,6 +1298,37 @@ export default function App() {
     [settings.customLayouts]
   );
 
+  // If startup screen is configured to open IDE directly, ensure an active project opens even if none existed yet
+  useEffect(() => {
+    if (!isLoaded || !authReady) return;
+    const expectsCloudHydrate = Boolean(user && user.emailVerified && isOnline);
+    if (expectsCloudHydrate && cloudSyncState !== 'synced' && cloudSyncState !== 'error') {
+      return;
+    }
+    if (startupIdeHandledRef.current) return;
+    startupIdeHandledRef.current = true;
+    if (userNavigatedHomeRef.current || activeProjectRef.current) return;
+
+    const currentSettings = latestSettingsRef.current;
+    if (normalizeStartupScreen(currentSettings.startupScreen) !== 'ide') return;
+
+    const currentProjects = latestProjectsRef.current;
+    const resolvedId = resolveStartupProjectId(currentProjects, currentSettings);
+    if (resolvedId) {
+      setActiveProjectId(resolvedId);
+      if (currentSettings.lastActiveProjectId !== resolvedId) {
+        updateGlobalSettings((s) => ({ ...s, lastActiveProjectId: resolvedId }));
+      }
+      return;
+    }
+
+    const starter = buildStarterIdeProject(currentSettings);
+    setProjects((prev) => [starter, ...prev]);
+    setActiveProjectId(starter.id);
+    updateGlobalSettings((s) => ({ ...s, lastActiveProjectId: starter.id }));
+    void saveProjectToDb(starter).catch(() => undefined);
+  }, [authReady, cloudSyncState, isLoaded, isOnline, updateGlobalSettings, user]);
+
   const syncDirtyEditorsNow = useCallback((): ProjectData | null => {
     const edits = new Map<string, string>();
     for (const actions of Object.values(editorActionsRef.current)) {
@@ -1242,6 +1359,7 @@ export default function App() {
 
   const openProjectById = useCallback(
     (pid: string, layoutId?: string) => {
+      userNavigatedHomeRef.current = false;
       if (activeProjectRef.current && activeProjectRef.current.id !== pid) {
         const flushedPrev = syncDirtyEditorsNow();
         if (flushedPrev && dirtyProjectRef.current?.id === flushedPrev.id) {
@@ -3776,6 +3894,7 @@ export default function App() {
         run: () => {
           void flushProjectSave();
           closeFullScreenView();
+          userNavigatedHomeRef.current = true;
           setActiveProjectId(null);
         },
       },
@@ -4228,7 +4347,7 @@ export default function App() {
 
   return (
     <>
-      {fullScreenView?.view === 'marketplace' ? (
+      {fullScreenView?.view === 'marketplace' && user ? (
         <Suspense fallback={<FullScreenFallback />}>
           <ExtensionMarketplaceView
             initialTab={fullScreenView.tab}
@@ -4511,6 +4630,8 @@ export default function App() {
             onNotice={showNotice}
           />
         </Suspense>
+      ) : fullScreenView?.view === 'marketplace' ? (
+        <FullScreenFallback />
       ) : fullScreenView?.view === 'devhub' ? (
         <Suspense fallback={<FullScreenFallback />}>
           <DeveloperHubView
@@ -4605,6 +4726,7 @@ export default function App() {
             bottomPanelOpen={bottomPanelOpen}
             onGoHome={() => {
               void flushProjectSave();
+              userNavigatedHomeRef.current = true;
               setActiveProjectId(null);
             }}
             onSwitchProject={(pid) => openProjectById(pid)}
@@ -4644,6 +4766,7 @@ export default function App() {
               showConnectionEditor={showConnectionEditor}
               onGoHome={() => {
                 void flushProjectSave();
+                userNavigatedHomeRef.current = true;
                 setActiveProjectId(null);
               }}
               onAddWidget={(type) => addWidgetToWorkspace(type)}
@@ -5160,7 +5283,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-9 right-4 z-50 px-3.5 py-2 border shadow-xl backdrop-blur-sm flex items-center gap-2 text-xs font-medium max-w-md"
+          className="fixed bottom-9 right-4 z-[60] px-3.5 py-2 border shadow-xl backdrop-blur-sm flex items-center gap-2 text-xs font-medium max-w-md"
           style={{
             backgroundColor: toast.kind === 'err' ? 'var(--yuzu-red-soft)' : 'var(--yuzu-surface)',
             borderColor: toast.kind === 'err' ? 'var(--yuzu-red)' : 'var(--yuzu-border)',
