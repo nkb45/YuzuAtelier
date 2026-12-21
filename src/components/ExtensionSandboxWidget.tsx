@@ -7,6 +7,7 @@ import {
 } from '../extensions/runtimeHost';
 import { buildSandboxHostUrl, buildWidgetSandboxSrcdoc, SandboxThemeSnapshot } from '../extensions/sandboxFrame';
 import type { ExtensionPermissionId, InstalledExtensionRecord, WidgetBreakpointId } from '../extensions/types';
+import { NativeVisualWidgetRenderer } from './NativeVisualWidgetRenderer';
 
 export interface SandboxTelemetrySnapshot {
   state: Record<string, unknown>;
@@ -27,6 +28,7 @@ export interface ExtensionSandboxWidgetProps {
   theme: SandboxThemeSnapshot;
   reloadKey?: number;
   forcedBreakpoint?: WidgetBreakpointId;
+  renderMode?: 'auto' | 'native' | 'sandbox';
   onLog?: (level: 'info' | 'warn' | 'error', message: string, detail?: string) => void;
   onStateTelemetry?: (snapshot: SandboxTelemetrySnapshot) => void;
 }
@@ -40,6 +42,7 @@ export function ExtensionSandboxWidget({
   theme,
   reloadKey = 0,
   forcedBreakpoint,
+  renderMode = 'auto',
   onLog,
   onStateTelemetry,
 }: ExtensionSandboxWidgetProps) {
@@ -126,13 +129,15 @@ export function ExtensionSandboxWidget({
     setEmptyPreview(false);
     receivedFrameSignalRef.current = false;
     htmlSentRef.current = false;
+    if (renderMode === 'native') return;
+    const delayMs = renderMode === 'auto' ? 1800 : 3500;
     const timer = window.setTimeout(() => {
       if (!receivedFrameSignalRef.current) {
         setFrameTimedOut(true);
       }
-    }, 3500);
+    }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [frameKey]);
+  }, [frameKey, renderMode]);
 
   const sendHtmlToSandbox = () => {
     if (htmlSentRef.current) return;
@@ -348,9 +353,13 @@ export function ExtensionSandboxWidget({
     );
   }
 
+  const showNativeFallback =
+    renderMode === 'native' || (renderMode === 'auto' && frameTimedOut);
+  const mountIframe = renderMode !== 'native';
+
   return (
     <div className="relative h-full w-full flex flex-col overflow-hidden">
-      {runtimeError && (
+      {runtimeError && !showNativeFallback && (
         <div
           className="px-2.5 py-1 border-b text-[11px] flex items-center justify-between gap-2 shrink-0"
           style={{
@@ -369,7 +378,7 @@ export function ExtensionSandboxWidget({
           </button>
         </div>
       )}
-      {frameTimedOut && (
+      {frameTimedOut && renderMode === 'sandbox' && (
         <div
           className="px-2.5 py-1.5 border-b text-[11px] flex items-center justify-between gap-2 shrink-0"
           style={{
@@ -390,16 +399,59 @@ export function ExtensionSandboxWidget({
           </button>
         </div>
       )}
-      <iframe
-        key={frameKey}
-        ref={iframeRef}
-        title={`${extension.manifest.displayName} sandbox`}
-        sandbox="allow-scripts"
-        src={sandboxHostUrl}
-        onLoad={sendHtmlToSandbox}
-        className="flex-1 w-full h-full border-0 bg-transparent"
-      />
-      {emptyPreview && !runtimeError && !frameTimedOut && (
+      {showNativeFallback && (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <NativeVisualWidgetRenderer
+              extension={extension}
+              theme={resolvedTheme}
+              initialState={initialState}
+              allowNetwork={allowNetwork}
+              forcedBreakpoint={forcedBreakpoint}
+              bridge={bridge}
+              onStateTelemetry={onStateTelemetry}
+            />
+          </div>
+          {renderMode === 'auto' && (
+            <div
+              className="px-2.5 py-1 border-t text-[10px] flex items-center justify-between gap-2 shrink-0"
+              style={{
+                backgroundColor: 'var(--yuzu-surface-alt)',
+                borderColor: 'var(--yuzu-hairline)',
+                color: 'var(--yuzu-text-muted)',
+              }}
+            >
+              <span className="truncate">
+                Showing native preview (sandbox frame blocked or slow)
+              </span>
+              <button
+                type="button"
+                onClick={() => setManualRetry((n) => n + 1)}
+                className="font-semibold underline shrink-0 cursor-pointer"
+                style={{ color: 'var(--yuzu-accent)' }}
+              >
+                Retry Sandbox
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {mountIframe && (
+        <iframe
+          key={frameKey}
+          ref={iframeRef}
+          title={`${extension.manifest.displayName} sandbox`}
+          sandbox="allow-scripts"
+          src={sandboxHostUrl}
+          onLoad={sendHtmlToSandbox}
+          className={
+            showNativeFallback
+              ? 'absolute w-px h-px opacity-0 pointer-events-none border-0 -left-full'
+              : 'flex-1 w-full h-full border-0 bg-transparent'
+          }
+        />
+      )}
+      {!showNativeFallback && emptyPreview && !runtimeError && !frameTimedOut && (
         <div
           className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center text-xs gap-1 pointer-events-none"
           style={{ color: 'var(--yuzu-text-muted)' }}

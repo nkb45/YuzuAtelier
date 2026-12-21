@@ -1,5 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { Monitor, RotateCcw, Sliders, Smartphone, Tablet } from 'lucide-react';
+import {
+  ChevronUp,
+  GripHorizontal,
+  Maximize2,
+  Monitor,
+  RotateCcw,
+  Settings2,
+  Sliders,
+  Smartphone,
+  Tablet,
+  X,
+} from 'lucide-react';
 import type { ExtensionHostBridge } from '../../../extensions/runtimeHost';
 import type { SandboxThemeSnapshot } from '../../../extensions/sandboxFrame';
 import type {
@@ -16,6 +27,7 @@ import {
   resolveRootLayoutForBreakpoint,
 } from '../../../extensions/widgetStudioModel';
 import { ExtensionSandboxWidget } from '../../ExtensionSandboxWidget';
+import { ExtensionIcon } from '../../IconResolver';
 import { flattenVisualHierarchy, updateVisualNodeInTree } from '../visualTreeUtils';
 
 interface ResponsiveWorkspaceProps {
@@ -303,16 +315,43 @@ export function ResponsiveWorkspace({
               ...frameWidthStyle,
               backgroundColor: 'var(--yuzu-surface)',
               borderColor: 'var(--yuzu-border-strong)',
+              boxShadow: 'var(--yuzu-shadow)',
             }}
           >
-            <ExtensionSandboxWidget
-              extension={previewRecord}
-              grantedPermissions={project.manifest.permissions}
-              bridge={bridge}
-              theme={theme}
-              reloadKey={reloadKey}
-              forcedBreakpoint={activeBp}
-            />
+            <div
+              className="px-2.5 h-7 border-b flex items-center justify-between gap-2 shrink-0 select-none"
+              style={{ backgroundColor: 'var(--yuzu-header-bg)', borderColor: 'var(--yuzu-hairline)' }}
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                <GripHorizontal className="w-3 h-3 shrink-0 opacity-45" style={{ color: 'var(--yuzu-text-muted)' }} aria-hidden="true" />
+                <span className="w-3.5 h-3.5 shrink-0 overflow-hidden inline-flex items-center justify-center">
+                  <ExtensionIcon
+                    name={project.manifest.icon}
+                    iconUrl={project.manifest.iconUrl}
+                    alt=""
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--yuzu-accent)' }}
+                  />
+                </span>
+                <span className="text-[11px] font-semibold truncate">{project.manifest.displayName}</span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0 opacity-45" style={{ color: 'var(--yuzu-text-muted)' }} aria-hidden="true">
+                <ChevronUp className="w-2.5 h-2.5" />
+                <Maximize2 className="w-2.5 h-2.5" />
+                <Settings2 className="w-2.5 h-2.5" />
+                <X className="w-2.5 h-2.5" />
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <ExtensionSandboxWidget
+                extension={previewRecord}
+                grantedPermissions={project.manifest.permissions}
+                bridge={bridge}
+                theme={theme}
+                reloadKey={reloadKey}
+                forcedBreakpoint={activeBp}
+              />
+            </div>
           </div>
         </div>
 
