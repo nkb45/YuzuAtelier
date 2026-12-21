@@ -228,11 +228,21 @@ export function validateThemeDefinition(
   const tone: ThemeTone =
     rawTone === 'light' || rawTone === 'dark' || rawTone === 'colorful' ? rawTone : 'light';
 
-  const rawId = typeof candidate.id === 'string' ? candidate.id.trim().replace(/[^a-zA-Z0-9_-]/g, '') : '';
-  const safeId =
-    rawId && !['yuzu-light', 'yuzu-dark', 'yuzu-citrus'].includes(rawId)
-      ? rawId
-      : `custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const rawId =
+    typeof candidate.id === 'string'
+      ? candidate.id
+          .trim()
+          .replace(/[^a-zA-Z0-9._-]/g, '')
+          .replace(/\.{2,}/g, '.')
+          .replace(/^\.+|\.+$/g, '')
+          .slice(0, 100)
+      : '';
+  const isUnsafeId =
+    !rawId ||
+    ['yuzu-light', 'yuzu-dark', 'yuzu-citrus', '__proto__', 'constructor', 'prototype'].includes(rawId);
+  const safeId = !isUnsafeId
+    ? rawId
+    : `custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
   const tags = Array.isArray(candidate.tags)
     ? candidate.tags
@@ -247,12 +257,18 @@ export function validateThemeDefinition(
       ? candidate.publishedThemeId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
       : undefined;
 
+  const authorUid =
+    typeof candidate.authorUid === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(candidate.authorUid.trim())
+      ? candidate.authorUid.trim()
+      : undefined;
+
   return {
     valid: true,
     theme: {
       id: safeId,
       name,
       author: sanitizeText(candidate.author, 'Local User', 48),
+      ...(authorUid ? { authorUid } : {}),
       description: sanitizeText(candidate.description, 'Imported YuzuCode theme.', 240),
       origin,
       tone,

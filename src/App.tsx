@@ -1035,33 +1035,100 @@ export default function App() {
   }, [refreshPublishedThemes]);
 
   const extensionThemes = useMemo<ThemeDefinition[]>(() => {
-    const out: ThemeDefinition[] = [];
+    const byId = new Map<string, ThemeDefinition>();
+    const pushExtTheme = (params: {
+      id: string;
+      name: string;
+      author: string;
+      authorUid?: string;
+      description: string;
+      version: string;
+      updatedAt: string;
+      tags: string[];
+      likeCount?: number;
+      tdColors?: Partial<ThemeDefinition['colors']>;
+      tdTone?: ThemeDefinition['tone'];
+      files?: Record<string, { content: string }>;
+    }) => {
+      let rawColors = params.tdColors;
+      let rawTone = params.tdTone;
+      if ((!rawColors || typeof rawColors !== 'object') && params.files?.['theme.json']?.content) {
+        try {
+          const parsed = JSON.parse(params.files['theme.json'].content) as {
+            baseTone?: ThemeDefinition['tone'];
+            tone?: ThemeDefinition['tone'];
+            colors?: Partial<ThemeDefinition['colors']>;
+          };
+          if (parsed && typeof parsed === 'object') {
+            if (parsed.colors && typeof parsed.colors === 'object') rawColors = parsed.colors;
+            if (!rawTone && (parsed.baseTone || parsed.tone)) rawTone = parsed.baseTone || parsed.tone;
+          }
+        } catch {
+          // ignore malformed theme.json
+        }
+      }
+      if (!rawColors || typeof rawColors !== 'object' || !rawColors.accent) return;
+      const tdTone: ThemeDefinition['tone'] =
+        rawTone === 'light' || rawTone === 'dark' || rawTone === 'colorful' ? rawTone : 'dark';
+      const accentTokens = deriveAccentTokens(rawColors.accent);
+      byId.set(params.id, {
+        id: params.id,
+        name: params.name,
+        author: params.author || 'Extension Author',
+        authorUid: params.authorUid,
+        description: params.description || 'Extension theme package.',
+        tone: tdTone,
+        origin: 'community',
+        version: params.version || '1.0.0',
+        updatedAt: params.updatedAt,
+        tags: params.tags.length ? params.tags : ['extension', tdTone],
+        likeCount: params.likeCount,
+        colors: {
+          ...(rawColors as ThemeDefinition['colors']),
+          accentHover: rawColors.accentHover || rawColors.accent,
+          accentSoft: rawColors.accentSoft || accentTokens?.accentSoft || 'rgba(217, 119, 6, 0.14)',
+          accentText: rawColors.accentText || accentTokens?.accentText || '#ffffff',
+        },
+      });
+    };
+
+    for (const pub of publishedExtensions) {
+      if (pub.kind !== 'theme' || pub.status !== 'published') continue;
+      pushExtTheme({
+        id: pub.extensionId,
+        name: pub.displayName || pub.name,
+        author: pub.author,
+        authorUid: pub.authorUid,
+        description: pub.description,
+        version: pub.version,
+        updatedAt: pub.updatedAt,
+        tags: pub.tags || [],
+        likeCount: pub.likeCount,
+        tdColors: pub.themeDoc?.colors || pub.manifest.theme?.colors,
+        tdTone: pub.themeDoc?.baseTone || pub.manifest.theme?.tone,
+        files: pub.filesMap,
+      });
+    }
+
     for (const ext of installedExtensions) {
       if (ext.kind !== 'theme' || !ext.enabled) continue;
-      const tdColors = ext.themeDoc?.colors || ext.manifest.theme?.colors;
-      if (!tdColors) continue;
-      const tdTone = ext.themeDoc?.baseTone || ext.manifest.theme?.tone || 'dark';
-      const accentTokens = deriveAccentTokens(tdColors.accent);
-      out.push({
+      pushExtTheme({
         id: ext.id,
         name: ext.manifest.displayName || ext.manifest.name,
         author: ext.manifest.author || 'Extension Author',
+        authorUid: ext.authorUid || ext.manifest.authorUid,
         description: ext.manifest.description || 'Extension theme package.',
-        tone: tdTone,
-        origin: 'community',
         version: ext.installedVersion || ext.manifest.version || '1.0.0',
         updatedAt: new Date(ext.updatedAt || Date.now()).toISOString().slice(0, 10),
-        tags: ext.manifest.tags?.length ? ext.manifest.tags : ['extension', tdTone],
-        colors: {
-          ...tdColors,
-          accentHover: tdColors.accentHover || tdColors.accent,
-          accentSoft: tdColors.accentSoft || accentTokens?.accentSoft || 'rgba(217, 119, 6, 0.14)',
-          accentText: tdColors.accentText || accentTokens?.accentText || '#ffffff',
-        },
+        tags: ext.manifest.tags || [],
+        tdColors: ext.themeDoc?.colors || ext.manifest.theme?.colors,
+        tdTone: ext.themeDoc?.baseTone || ext.manifest.theme?.tone,
+        files: ext.files,
       });
     }
-    return out;
-  }, [installedExtensions]);
+
+    return Array.from(byId.values());
+  }, [publishedExtensions, installedExtensions]);
 
   const installedExtensionWidgets = useMemo(
     () => installedExtensions.filter((ext) => ext.kind === 'widget' && ext.enabled),

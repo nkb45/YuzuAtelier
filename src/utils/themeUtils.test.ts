@@ -115,3 +115,25 @@ test('computeEffectiveThemeColors applies overrides without mutating base theme'
   assert.equal(OFFICIAL_THEMES[0].colors.accent, '#D97706');
 });
 
+test('validateThemeDefinition and mergeGlobalSettings preserve dotted extension theme IDs and authorUid', () => {
+  const dottedTheme = {
+    ...OFFICIAL_THEMES[1],
+    id: 'theme.yuzu.atelier-4pck',
+    origin: 'community' as const,
+    authorUid: 'user_abc123',
+  };
+  const res = validateThemeDefinition(dottedTheme);
+  assert.equal(res.valid, true);
+  if (res.valid) {
+    assert.equal(res.theme.id, 'theme.yuzu.atelier-4pck');
+    assert.equal(res.theme.authorUid, 'user_abc123');
+  }
+  const merged = mergeGlobalSettings({
+    theme: 'theme.yuzu.atelier-4pck',
+    communityThemes: [dottedTheme],
+  });
+  assert.equal(merged.theme, 'theme.yuzu.atelier-4pck');
+  assert.equal(merged.communityThemes[0]?.id, 'theme.yuzu.atelier-4pck');
+  assert.equal(merged.communityThemes[0]?.authorUid, 'user_abc123');
+});
+

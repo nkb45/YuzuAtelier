@@ -301,7 +301,21 @@ export async function publishExtensionProjectToStore(
     ? sanitizeDocId(project.publishedExtensionId)
     : mintFreshId();
 
+  const priorityOrder = new Map<string, number>([
+    ['manifest.json', 0],
+    [project.manifest.entry, 1],
+    ['README.md', 2],
+    ['visual-widget.json', 3],
+    ['plugin-workflow.json', 4],
+    ['theme-tokens.json', 5],
+  ]);
   const rawFilesList = Object.values(project.files)
+    .sort((a, b) => {
+      const pa = priorityOrder.get(a.path) ?? 100;
+      const pb = priorityOrder.get(b.path) ?? 100;
+      if (pa !== pb) return pa - pb;
+      return a.path.localeCompare(b.path);
+    })
     .slice(0, 40)
     .map((f) => ({
       path: String(f.path || 'README.md').slice(0, 120) || 'README.md',

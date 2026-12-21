@@ -394,6 +394,15 @@ export function DeveloperHubView({
     try {
       const buf = new Uint8Array(await file.arrayBuffer());
       const imported = await importExtensionZipPackage(buf);
+      const existingProj = projects.find(
+        (p) => p.id === imported.manifest.id || p.manifest.id === imported.manifest.id
+      );
+      const ownPublished =
+        user && existingProj?.publishedExtensionId
+          ? publishedExtensions.find(
+              (pe) => pe.id === existingProj.publishedExtensionId && pe.authorUid === user.uid
+            )
+          : undefined;
       const devProj: ExtensionDevProject = {
         id: imported.manifest.id,
         kind: imported.manifest.kind,
@@ -402,8 +411,11 @@ export function DeveloperHubView({
         visualWidget: imported.visualWidget,
         pluginWorkflow: imported.pluginWorkflow,
         themeDoc: imported.themeDoc,
-        publishStatus: 'draft',
-        createdAt: Date.now(),
+        publishStatus: ownPublished ? 'published' : 'draft',
+        ...(ownPublished
+          ? { publishedExtensionId: ownPublished.id, publishedVersion: ownPublished.version }
+          : {}),
+        createdAt: existingProj?.createdAt || Date.now(),
         updatedAt: Date.now(),
       };
       await saveDevProject(devProj);
@@ -417,7 +429,10 @@ export function DeveloperHubView({
       });
       await reloadAll();
       setActiveProjectId(devProj.id);
-      onNotice('ok', `Imported and installed "${imported.manifest.displayName}" v${imported.manifest.version}!`);
+      onNotice(
+        'ok',
+        `Imported and installed "${imported.manifest.displayName}" v${imported.manifest.version}! Open the Publishing tab to publish it.`
+      );
     } catch (err) {
       onNotice('err', err instanceof Error ? err.message : 'ZIP import failed.');
     }
@@ -466,10 +481,14 @@ export function DeveloperHubView({
       const preparedManifest = {
         ...activeProject.manifest,
         author: creatorAuthorName,
-        ...(creatorAuthorHandle ? { authorHandle: creatorAuthorHandle } : {}),
         authorUid: user.uid,
         iconUrl: trimmedIconUrl || undefined,
       };
+      if (creatorAuthorHandle) {
+        preparedManifest.authorHandle = creatorAuthorHandle;
+      } else {
+        delete preparedManifest.authorHandle;
+      }
       const preparedProj: ExtensionDevProject = {
         ...activeProject,
         manifest: preparedManifest,
@@ -1419,6 +1438,56 @@ export function DeveloperHubView({
                             </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
+                            {(inst.source === 'zip-import' || inst.source === 'local-dev') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const existingProj = projects.find(
+                                    (p) => p.id === inst.id || p.manifest.id === inst.id
+                                  );
+                                  const openPublish = async () => {
+                                    if (!existingProj) {
+                                      const devProj: ExtensionDevProject = {
+                                        id: inst.id,
+                                        kind: inst.kind,
+                                        manifest: structuredClone(inst.manifest),
+                                        files: structuredClone(inst.files),
+                                        visualWidget: inst.visualWidget
+                                          ? structuredClone(inst.visualWidget)
+                                          : undefined,
+                                        pluginWorkflow: inst.pluginWorkflow
+                                          ? structuredClone(inst.pluginWorkflow)
+                                          : undefined,
+                                        themeDoc: inst.themeDoc
+                                          ? structuredClone(inst.themeDoc)
+                                          : undefined,
+                                        publishStatus: 'draft',
+                                        createdAt: inst.installedAt || Date.now(),
+                                        updatedAt: Date.now(),
+                                      };
+                                      await saveDevProject(devProj);
+                                      await reloadAll();
+                                      setActiveProjectId(devProj.id);
+                                    } else {
+                                      setActiveProjectId(existingProj.id);
+                                    }
+                                    setSection('publishing');
+                                  };
+                                  void openPublish().catch((err) =>
+                                    onNotice('err', err instanceof Error ? err.message : 'Failed to open Publishing.')
+                                  );
+                                }}
+                                className="px-2.5 py-1 border font-semibold flex items-center gap-1 cursor-pointer rounded-[var(--yuzu-control-radius)]"
+                                style={{
+                                  backgroundColor: 'var(--yuzu-accent-soft)',
+                                  borderColor: 'var(--yuzu-accent)',
+                                  color: 'var(--yuzu-accent-text)',
+                                }}
+                              >
+                                <Rocket className="w-3 h-3" aria-hidden="true" />
+                                Publish
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => void setExtensionEnabled(inst.id, !inst.enabled).then(reloadAll)}

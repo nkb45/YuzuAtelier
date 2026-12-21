@@ -8,6 +8,7 @@ import {
   PackageCheck,
   Power,
   RefreshCw,
+  Rocket,
   Trash2,
   Upload,
   Wrench,
@@ -39,6 +40,7 @@ interface MarketplaceLibraryViewProps {
   onUninstallItem: (item: MarketplaceItem) => void;
   onUpdateAll: (updatableItems: MarketplaceItem[]) => void;
   onInstallDevProject: (proj: ExtensionDevProject) => void;
+  onPublishInstalledExtension?: (item: MarketplaceItem) => void;
   onRegisterCustomWidgetAsExtension: (item: MarketplaceItem) => void;
   onClearRecentlyViewed: () => void;
   onPreviewTheme: (theme: ThemeDefinition) => void;
@@ -65,6 +67,7 @@ export function MarketplaceLibraryView({
   onUninstallItem,
   onUpdateAll,
   onInstallDevProject,
+  onPublishInstalledExtension,
   onRegisterCustomWidgetAsExtension,
   onClearRecentlyViewed,
   onPreviewTheme,
@@ -337,6 +340,26 @@ export function MarketplaceLibraryView({
                     </button>
                     {item.installedExtension && (
                       <>
+                        {onPublishInstalledExtension &&
+                          !item.publishedExtension &&
+                          (item.installedExtension.source === 'zip-import' ||
+                            item.installedExtension.source === 'local-dev') && (
+                            <button
+                              type="button"
+                              disabled={busyIds.has(item.uid)}
+                              onClick={() => onPublishInstalledExtension(item)}
+                              className="px-2.5 py-1 text-xs font-semibold border inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              style={{
+                                backgroundColor: 'var(--yuzu-accent-soft)',
+                                borderColor: 'var(--yuzu-accent)',
+                                color: 'var(--yuzu-accent-text)',
+                                borderRadius: 'var(--yuzu-control-radius)',
+                              }}
+                            >
+                              <Rocket className="w-3 h-3" aria-hidden="true" />
+                              <span>Publish</span>
+                            </button>
+                          )}
                         <button
                           type="button"
                           onClick={() =>

@@ -16,6 +16,7 @@ import {
   Palette,
   Play,
   Power,
+  Rocket,
   RotateCcw,
   ShieldCheck,
   Sparkles,
@@ -99,6 +100,7 @@ interface MarketplaceDetailViewProps {
   onToggleLikeStoreItem: (item: MarketplaceItem) => void;
   onPreviewTheme: (theme: ThemeDefinition) => void;
   onPublishCustomTheme?: (theme: ThemeDefinition) => void;
+  onPublishInstalledExtension?: (item: MarketplaceItem) => void;
   onDeleteCustomTheme?: (themeId: string) => void;
   onDeleteCustomWidgetDef?: (defId: string) => void;
   onAdminToggleFeatured: (publishedDocId: string, nextFeatured: boolean) => void;
@@ -145,6 +147,7 @@ export function MarketplaceDetailView({
   onToggleLikeStoreItem,
   onPreviewTheme,
   onPublishCustomTheme,
+  onPublishInstalledExtension,
   onDeleteCustomTheme,
   onDeleteCustomWidgetDef,
   onAdminToggleFeatured,
@@ -682,6 +685,27 @@ export function MarketplaceDetailView({
               )}
               {item.installedExtension && (
                 <>
+                  {onPublishInstalledExtension &&
+                    (item.installedExtension.source === 'zip-import' ||
+                      item.installedExtension.source === 'local-dev') &&
+                    (!item.publishedExtension ||
+                      (currentUser && item.publishedExtension.authorUid === currentUser.uid)) && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => onPublishInstalledExtension(item)}
+                        className="px-2.5 py-1.5 text-xs font-semibold border inline-flex items-center gap-1 cursor-pointer disabled:opacity-55"
+                        style={{
+                          backgroundColor: 'var(--yuzu-accent-soft)',
+                          borderColor: 'var(--yuzu-accent)',
+                          color: 'var(--yuzu-accent-text)',
+                          borderRadius: 'var(--yuzu-control-radius)',
+                        }}
+                      >
+                        <Rocket className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{item.publishedExtension ? 'Publish Update' : 'Publish to Marketplace'}</span>
+                      </button>
+                    )}
                   <button
                     type="button"
                     onClick={() =>

@@ -37,10 +37,12 @@ import type {
   ExtensionVersionRecord,
   InstalledExtensionRecord,
 } from '../../extensions/types';
+import { validateExtensionProject } from '../../extensions/validator';
 import { buildExtensionZipPackage, importExtensionZipPackage } from '../../extensions/zipPackage';
 import {
   fetchPublishedExtensionVersions,
   HydratedPublishedExtension,
+  publishExtensionProjectToStore,
   PublishedExtensionVersionSnapshot,
   recordPublishedExtensionInstall,
   setPublishedExtensionFeaturedAdmin,
@@ -948,6 +950,31 @@ export function ExtensionMarketplaceView({
       try {
         const buffer = new Uint8Array(await file.arrayBuffer());
         const parsed = await importExtensionZipPackage(buffer);
+        const existingProj = devProjects.find(
+          (p) => p.id === parsed.manifest.id || p.manifest.id === parsed.manifest.id
+        );
+        const ownPublished =
+          user && existingProj?.publishedExtensionId
+            ? publishedExtensions.find(
+                (pe) => pe.id === existingProj.publishedExtensionId && pe.authorUid === user.uid
+              )
+            : undefined;
+        const devProj: ExtensionDevProject = {
+          id: parsed.manifest.id,
+          kind: parsed.manifest.kind,
+          manifest: parsed.manifest,
+          files: parsed.files,
+          visualWidget: parsed.visualWidget,
+          pluginWorkflow: parsed.pluginWorkflow,
+          themeDoc: parsed.themeDoc,
+          publishStatus: ownPublished ? 'published' : 'draft',
+          ...(ownPublished
+            ? { publishedExtensionId: ownPublished.id, publishedVersion: ownPublished.version }
+            : {}),
+          createdAt: existingProj?.createdAt || Date.now(),
+          updatedAt: Date.now(),
+        };
+        await saveDevProject(devProj);
         await installExtensionPackage({
           manifest: parsed.manifest,
           files: parsed.files,
@@ -957,14 +984,154 @@ export function ExtensionMarketplaceView({
           source: 'zip-import',
         });
         onRefreshAll();
-        emitNotice('ok', `Imported & installed "${parsed.manifest.displayName}".`);
+        void loadStoreMetadata();
+        emitNotice(
+          'ok',
+          `「${parsed.manifest.displayName}」をインポートしました。マイライブラリまたは開発者ハブから公開できます。`
+        );
         setActiveTab('library');
         setLibrarySubTab('installed');
       } catch (err: unknown) {
         emitNotice('err', err instanceof Error ? err.message : 'Invalid .yuzu-ext.zip package.');
       }
     },
-    [onRefreshAll, emitNotice]
+    [devProjects, publishedExtensions, user, onRefreshAll, loadStoreMetadata, emitNotice]
+  );
+
+  const handlePublishInstalledExtension = useCallback(
+    async (item: MarketplaceItem) => {
+      const local = item.installedExtension;
+      if (!local) return;
+      if (!user) {
+        openAuthModal('signin');
+        return;
+      }
+      if (!user.emailVerified) {
+        openAuthModal('verify');
+        emitNotice('warn', '拡張機能・テーマを公開する前にメールアドレスの認証を完了してください。');
+        return;
+      }
+
+      const authorName =
+        (user.displayName || myAuthorHandle || user.email?.split('@')[0] || 'Creator')
+          .replace(/[<>]/g, '')
+          .trim()
+          .slice(0, 48) || 'Creator';
+      const existingProj = devProjects.find(
+        (p) => p.id === local.id || p.manifest.id === local.id
+      );
+      const ownedPublishedId =
+        item.publishedExtension?.authorUid === user.uid
+          ? item.publishedExtension.id
+          : existingProj?.publishedExtensionId &&
+            publishedExtensions.some(
+              (pe) => pe.id === existingProj.publishedExtensionId && pe.authorUid === user.uid
+            )
+          ? existingProj.publishedExtensionId
+          : undefined;
+
+      const preparedManifest = {
+        ...structuredClone(local.manifest),
+        author: authorName,
+        authorUid: user.uid,
+      };
+      if (myAuthorHandle) {
+        preparedManifest.authorHandle = myAuthorHandle;
+      } else {
+        delete preparedManifest.authorHandle;
+      }
+
+      const preparedFiles = structuredClone(local.files);
+      preparedFiles['manifest.json'] = {
+        path: 'manifest.json',
+        content: JSON.stringify(preparedManifest, null, 2),
+        language: 'json',
+        updatedAt: Date.now(),
+      };
+
+      const preparedProj: ExtensionDevProject = {
+        id: local.id,
+        kind: local.kind,
+        manifest: preparedManifest,
+        files: preparedFiles,
+        visualWidget: local.visualWidget ? structuredClone(local.visualWidget) : undefined,
+        pluginWorkflow: local.pluginWorkflow ? structuredClone(local.pluginWorkflow) : undefined,
+        themeDoc: local.themeDoc ? structuredClone(local.themeDoc) : undefined,
+        publishStatus: ownedPublishedId ? 'published' : 'draft',
+        ...(ownedPublishedId ? { publishedExtensionId: ownedPublishedId } : {}),
+        createdAt: existingProj?.createdAt || local.installedAt || Date.now(),
+        updatedAt: Date.now(),
+      };
+
+      const report = validateExtensionProject(preparedProj);
+      if (!report.canPublish) {
+        await saveDevProject(preparedProj);
+        void loadStoreMetadata();
+        const blocker = report.issues.find((i) => i.severity === 'critical' || i.severity === 'error');
+        const detail =
+          blocker?.message ||
+          (!preparedManifest.description?.trim()
+            ? 'manifest.json に説明文（description）を入力してください。'
+            : '検証エラーが発生しました。');
+        emitNotice(
+          'err',
+          `公開前の検証で問題が見つかりました: ${detail}（開発者ハブの Publishing タブから修正できます）`
+        );
+        return;
+      }
+
+      markBusy(item.uid, true);
+      try {
+        await saveDevProject(preparedProj);
+        const published = await publishExtensionProjectToStore(preparedProj, user, {
+          changelog: preparedManifest.changelog?.trim() || `Release v${preparedManifest.version}`,
+          authorName,
+        });
+        await saveDevProject({
+          ...preparedProj,
+          publishStatus: 'published',
+          publishedExtensionId: published.id,
+          publishedVersion: published.version,
+          updatedAt: Date.now(),
+        });
+        onRefreshAll();
+        void loadStoreMetadata();
+        emitNotice(
+          'ok',
+          `「${published.displayName}」v${published.version} をマーケットプレイスに公開しました！`
+        );
+      } catch (err: unknown) {
+        const raw = err instanceof Error ? err.message : '公開に失敗しました。';
+        let msg = raw;
+        if (raw.startsWith('{')) {
+          try {
+            const parsed = JSON.parse(raw) as { error?: string; path?: string | null };
+            if (parsed.error && /permission|insufficient/i.test(parsed.error)) {
+              const loc = parsed.path ? ` (${parsed.path})` : '';
+              msg = `権限不足のため公開できませんでした${loc}。メール認証が完了しているか確認し、一度再ログインしてお試しください。`;
+            } else if (parsed.error) {
+              msg = parsed.path ? `${parsed.error} (${parsed.path})` : parsed.error;
+            }
+          } catch {
+            // keep raw
+          }
+        }
+        emitNotice('err', msg);
+      } finally {
+        markBusy(item.uid, false);
+      }
+    },
+    [
+      user,
+      myAuthorHandle,
+      devProjects,
+      publishedExtensions,
+      openAuthModal,
+      markBusy,
+      onRefreshAll,
+      loadStoreMetadata,
+      emitNotice,
+    ]
   );
 
   const handleInstallDevProject = useCallback(
@@ -1504,6 +1671,7 @@ export function ExtensionMarketplaceView({
                   }
                 : undefined
             }
+            onPublishInstalledExtension={(it) => void handlePublishInstalledExtension(it)}
             onDeleteCustomTheme={onDeleteCustomTheme}
             onDeleteCustomWidgetDef={onDeleteCustomWidgetDef}
             onAdminToggleFeatured={(pubId, nextFeatured) => {
@@ -1559,6 +1727,7 @@ export function ExtensionMarketplaceView({
             onUninstallItem={(it) => void handleUninstallItem(it)}
             onUpdateAll={(list) => void handleUpdateAll(list)}
             onInstallDevProject={(proj) => void handleInstallDevProject(proj)}
+            onPublishInstalledExtension={(it) => void handlePublishInstalledExtension(it)}
             onRegisterCustomWidgetAsExtension={(it) =>
               void handleRegisterCustomWidgetAsExtension(it)
             }
